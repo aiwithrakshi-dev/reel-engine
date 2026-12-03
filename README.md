@@ -238,8 +238,9 @@ reel-engine/
 | `ref_devices.py` | slate, news stack + NEW sticker, face grid, badge, @mention prompt card |
 | `master.py` | −14 LUFS integrated, true-peak limiter (ceiling −2.9 dBTP before AAC) |
 
-The render script (timeline) is per reel. Copy `examples/day4_android_studio/render_day4.py` (current layout, with `stack()`,
-`chest_row()`, `ctile()` and the TLOG completion audit) and replace the segment blocks for the new video.
+The render script (timeline) is per reel. Copy `examples/day4_android_studio/render_day4_60.py` (the 60 fps template:
+current layout with `stack()`, `chest_row()`, `ctile()`, the hook, the face guard and the TLOG completion audit) and
+replace the segment blocks for the new video. `render_day4.py` next to it is the older 30 fps build, kept for reference.
 
 ---
 
