@@ -11,6 +11,7 @@
 Prints PASS only when 1 and 2 pass; the visual review is done by eye on the sheets.
 """
 import sys, os, json, re, subprocess
+if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 import numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 from captions import chunk_words

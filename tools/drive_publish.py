@@ -93,4 +93,5 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('pkg', nargs='?'); ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--sync-memory', action='store_true'); a = ap.parse_args()
     if a.sync_memory: sync_memory()
+    elif not a.pkg: ap.error('give the package folder built by tools/reel_package.py (e.g. pkg/), or use --sync-memory')
     else: publish(a.pkg, a.dry_run)

@@ -9,6 +9,7 @@ Computes: face zone in reel px (incl. the punch-in growth), dy, punch cut list, 
 (so every word is typed >= 0.25 s before the next beat), reel duration (VO end + 0.82 s hard ending), end hit.
 """
 import sys, os, json, math
+if len(sys.argv) < 3 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # needs <reel_dir> and plan.json: show the usage above
 
 rd, planp = sys.argv[1], sys.argv[2]
 prep = json.load(open(os.path.join(rd, 'prep.json'))); plan = json.load(open(planp))

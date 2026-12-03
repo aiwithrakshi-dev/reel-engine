@@ -4,6 +4,7 @@
   python3 tools/remix_audio.py <reel_dir>      -> rebuilds the mix from job.json, muxes it into reel.mp4 (-c:v copy)
 """
 import sys, os, json, subprocess
+if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 from template_render import build_audio
 from templates import TEMPLATES

@@ -12,6 +12,7 @@ into the mix, then checks (SKILL.md §6 + 9f):
 Writes <reel_dir>/qc/audio_report.md and prints AUDIO PASS / AUDIO FIX.
 """
 import sys, os, json, subprocess
+if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 import numpy as np, soundfile as sf, pyloudnorm as pyln
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 

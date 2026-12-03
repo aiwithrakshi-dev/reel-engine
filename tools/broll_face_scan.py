@@ -8,6 +8,7 @@ models/. Haar gives false positives on server racks and mics, so LOOK at the fla
 or swap the clip for real faces. Exit 1 if anything is flagged.
 """
 import sys, os, json, cv2, numpy as np
+if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: nothing was scanned, so don't report CLEAN
 HERE = os.path.dirname(os.path.abspath(__file__))
 casc = cv2.CascadeClassifier(os.path.join(HERE, '..', 'models', 'haarcascade_frontalface_default.xml'))
 
