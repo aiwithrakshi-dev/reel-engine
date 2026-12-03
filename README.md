@@ -183,7 +183,7 @@ Pick one with `HOOK=<name>` when rendering, or preview them on a new reel with
 | [`samples/day7_kling4_temp2_60fps_preview.mp4`](samples/day7_kling4_temp2_60fps_preview.mp4) | **/temp-2** Day 7 reel (Kling 4.0): English, 60 fps, 35.2 s, letterbox_open hook, white explainer pages, minimal captions |
 | [`samples/day24_gemini4_temp1_60fps_preview.mp4`](samples/day24_gemini4_temp1_60fps_preview.mp4) | **/temp-1** Day 24 reel (Gemini 4): English, 60 fps, 37.5 s, strip_slam hook, captions, dialogue-first mix |
 | [`samples/day4_android_studio_byoa_60fps_preview.mp4`](samples/day4_android_studio_byoa_60fps_preview.mp4) | Day 4 reel built with this engine: English, 1080×1920 **60 fps**, 40 s, safe-zone layout v3 |
-| [`samples/hooks_preview_60fps.mp4`](samples/hooks_preview_60fps.mp4) | All 10 hook openers on Day 4 frames, 60 fps |
+| [`samples/hooks_preview_60fps.mp4`](samples/hooks_preview_60fps.mp4) | All 11 hook openers on Day 4 frames, 60 fps |
 | [`samples/sample_reel_chatgpt_gif_update.mp4`](samples/sample_reel_chatgpt_gif_update.mp4) | Sample reel from Rakshith ("ChatGPT GIF update", 26.5 s) |
 
 These are compressed web previews so they fit in git. Full-quality masters (133–363 MB, incl. 4K) are kept in Drive, not in the repo.

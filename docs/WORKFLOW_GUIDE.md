@@ -75,7 +75,7 @@ Every readable element stays inside **x 65–960, y 270–1250**.
 - His room stays behind him (darkened 20 %, desaturated 20 %, lightly blurred). Keywords are red #E3121B 3D italic
   Inter Tight. Labels are white italic, 20 px above the word.
 - Effects come only from the house library, and every jump cut is hidden by one. Motion is snappy and stepped.
-- **Hook:** pick one of the 10 openers in `engine/hooks.py` that wasn't used in the last 5 reels (`hook_log.md`),
+- **Hook:** pick one of the 11 openers in `engine/hooks.py` that wasn't used in the last 5 reels (`hook_log.md`),
   matched to the topic's energy, and log it on delivery.
 - Text types at 1 frame per letter and is fully typed at least 0.25 s before any cut.
 - Music: news/launch 120–135 BPM trap; tutorial 85–105 lo-fi; story 70–95 cinematic; business 100–118 house.
