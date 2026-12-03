@@ -1,0 +1,133 @@
+"""Tests for the pure caption helpers in engine/captions.py: chunking, Kannada phrase timing, glossary fixes, SRT export.
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+They need only what captions.py already imports (NumPy + Pillow): no fonts, media, models or ffmpeg, and nothing is
+rendered. The rules they pin down are the caption rules in AGENTS.md / SKILL.md: one line of at most 5 words and
+30 characters, never on screen before the word is spoken, ASR spellings fixed from the reel's glossary.
+"""
+import json, os, sys, tempfile, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'engine'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from captions import chunk_words, phrases_to_chunks, write_srt, apply_glossary
+
+DAY4 = os.path.join(ROOT, 'examples', 'day4_android_studio')
+
+
+def load(name):
+    with open(os.path.join(DAY4, name), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def day4_words():
+    return [tuple(w) for w in load('words_en.json')]
+
+
+def even(words, step=0.2, start=0.0):
+    """['a', 'b'] -> [('a', 0.0, 0.2), ('b', 0.2, 0.4)]: back-to-back words, no pauses."""
+    return [(w, start + i * step, start + (i + 1) * step) for i, w in enumerate(words)]
+
+
+class ChunkWords(unittest.TestCase):
+    def test_day4_transcript_keeps_the_one_line_limits(self):
+        chunks = chunk_words(day4_words())
+        self.assertGreater(len(chunks), 10)
+        for c in chunks:
+            self.assertLessEqual(len(c['words']), 5, c['text'])
+            self.assertLessEqual(len(c['text']), 30, c['text'])
+
+    def test_day4_transcript_loses_no_words(self):
+        words = day4_words()
+        chunks = chunk_words(words)
+        self.assertEqual(' '.join(c['text'] for c in chunks), ' '.join(w[0].strip() for w in words if w[0].strip()))
+
+    def test_caption_never_starts_before_its_first_word(self):
+        chunks = chunk_words(day4_words())
+        for c in chunks:
+            self.assertEqual(c['start'], c['words'][0][1], c['text'])
+        for a, b in zip(chunks, chunks[1:]):          # and never overlaps the next caption
+            self.assertLessEqual(a['end'], b['start'] + 1e-9, (a['text'], b['text']))
+
+    def test_breaks_after_punctuation(self):
+        chunks = chunk_words(even(['It', 'is', 'stable.', 'Try', 'it', 'today']))
+        self.assertEqual([c['text'] for c in chunks], ['It is stable.', 'Try it today'])
+
+    def test_breaks_on_a_pause(self):
+        words = [('one', 0.0, 0.2), ('two', 0.2, 0.4), ('three', 0.7, 0.9)]     # 0.3 s pause before "three"
+        self.assertEqual([c['text'] for c in chunk_words(words)], ['one two', 'three'])
+
+    def test_trailing_function_word_moves_to_the_next_line(self):
+        words = even(['Claude', 'works', 'inside', 'the', 'Android', 'Studio', 'editor'])
+        self.assertEqual([c['text'] for c in chunk_words(words, max_words=4)],
+                         ['Claude works inside', 'the Android Studio editor'])
+
+    def test_short_caption_is_held_but_never_past_the_next_one(self):
+        far = chunk_words([('Wow.', 0.0, 0.1), ('Next', 1.0, 1.2), ('line', 1.2, 1.4)])
+        self.assertAlmostEqual(far[0]['end'], 0.45)       # held for min_dur so it does not flicker
+        near = chunk_words([('Wow.', 0.0, 0.1), ('Next', 0.3, 0.5), ('line', 0.5, 0.7)])
+        self.assertAlmostEqual(near[0]['end'], 0.3)       # the next caption starts first, so the hold stops there
+
+    def test_blank_words_are_skipped(self):
+        chunks = chunk_words([('Hello', 0.0, 0.2), ('  ', 0.2, 0.3), ('there', 0.3, 0.5)])
+        self.assertEqual([c['text'] for c in chunks], ['Hello there'])
+
+
+class PhrasesToChunks(unittest.TestCase):
+    PHRASE = ('ಕ್ಲಿಂಗ್ 4.0', 'Kling 4.0 makes one 30 second video in a single take', 10.0, 14.0)
+
+    def test_english_stays_inside_the_kannada_span(self):
+        chunks = phrases_to_chunks([self.PHRASE])
+        self.assertEqual(chunks[0]['start'], 10.0)        # never early
+        self.assertAlmostEqual(chunks[-1]['words'][-1][2], 14.0)
+        for c in chunks:
+            self.assertGreaterEqual(c['start'], 10.0)
+            self.assertLessEqual(c['end'], 14.0 + 1e-9)
+            self.assertLessEqual(len(c['words']), 5, c['text'])
+            self.assertLessEqual(len(c['text']), 30, c['text'])
+
+    def test_english_text_is_kept_whole(self):
+        chunks = phrases_to_chunks([self.PHRASE])
+        self.assertEqual(' '.join(c['text'] for c in chunks), self.PHRASE[1])
+
+
+class Glossary(unittest.TestCase):
+    def setUp(self):
+        self.glossary = load('glossary.json')
+
+    def test_day4_glossary_fixes_asr_spellings(self):
+        chunks = chunk_words([('Juni', 0.0, 0.3), ('and', 0.3, 0.4), ('Anti', 0.4, 0.6), ('-Gravity', 0.6, 1.0)])
+        fixed = apply_glossary(chunks, self.glossary)[0]
+        self.assertEqual(fixed['text'], 'Junie and Antigravity')
+        self.assertEqual([w[0] for w in fixed['words']], ['Junie', 'and', 'Antigravity'])
+        self.assertEqual(fixed['words'][0][1], 0.0)       # merged tokens are spread over the same span
+        self.assertAlmostEqual(fixed['words'][-1][2], 1.0)
+
+    def test_only_whole_words_are_replaced(self):
+        chunks = apply_glossary(chunk_words(even(['Junior', 'devs'])), self.glossary)
+        self.assertEqual(chunks[0]['text'], 'Junior devs')
+
+
+class Srt(unittest.TestCase):
+    def write(self, chunks):
+        fd, path = tempfile.mkstemp(suffix='.srt'); os.close(fd)
+        self.addCleanup(os.remove, path)
+        write_srt(chunks, path)
+        return path
+
+    def test_timestamps_and_layout(self):
+        path = self.write([{'start': 0.9996, 'end': 3661.5, 'text': 'Bring Your Own Agent,'}])
+        with open(path, encoding='utf-8') as f:
+            self.assertEqual(f.read(), '1\n00:00:01,000 --> 01:01:01,500\nBring Your Own Agent\n\n')
+
+    def test_day4_srt_passes_the_qc_caption_check(self):
+        from qc_audit import srt_check                    # the check tools/qc_audit.py runs on a delivery
+        chunks = chunk_words(day4_words())
+        cues, long_lines = srt_check(self.write(chunks))
+        self.assertEqual((cues, long_lines), (len(chunks), 0))
+
+
+if __name__ == '__main__':
+    unittest.main()
