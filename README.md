@@ -201,22 +201,26 @@ reel-engine/
 ├── README.md                     ← you are here
 ├── AGENTS.md                     ← instructions for ANY coding agent (Codex, Cursor, Gemini CLI, Copilot, Aider…)
 ├── CLAUDE.md                     ← pointer for Claude Code / Claude
-├── skill/aiwithrakshith-kinetic-reel-editor/
-│   ├── SKILL.md                  ← the full editing rulebook (v4): the source of truth
-│   └── references/               ← one .md per topic (generated from SKILL.md) + hook_log.md
+├── setup.sh                      ← one-command setup: Python deps, fonts, matte model, then tools/doctor.py
+├── skill/
+│   ├── aiwithrakshith-kinetic-reel-editor/
+│   │   ├── SKILL.md              ← the full editing rulebook (v6): the source of truth
+│   │   └── references/           ← one .md per topic (generated from SKILL.md) + hook_log.md
+│   └── aiwithrakshith-reel-templates/SKILL.md          ← the /temp-N template router
 ├── prompts/universal_system_prompt.md                  ← paste into ChatGPT / Gemini / Claude / any chat LLM
-├── engine/                       ← reusable Python engine (NumPy / OpenCV / Pillow + ffmpeg)
+├── engine/                       ← reusable Python engine (NumPy / OpenCV / Pillow + ffmpeg), listed below
+├── templates/                    ← README + one TEMPLATE.md per template (generated from engine/templates.py)
+├── memory/                       ← content log, lessons and the generated CONTEXT.md every agent reads first
+├── assets/plan.json              ← target plan for the private Magnific asset library
 ├── examples/
 │   ├── kling40/                  ← approved Kling 4.0 Kannada reel timeline (v1 layout)
-│   └── day4_android_studio/      ← approved Day 4 English reel (v3 safe-zone layout, 30 + 60 fps renders) + facts + post text
+│   ├── day4_android_studio/      ← approved Day 4 English reel (v3 safe-zone layout, 30 + 60 fps renders) + facts + post text
+│   ├── day24_gemini4/            ← Day 24 English reel on /temp-1: job, render, audio, post.json, facts, QC report
+│   ├── day7_kling4_temp2/        ← Day 7 English reel on /temp-2: job, post.json, captions, facts, QC report
+│   └── templates_demo/           ← demo job files for the templates (Day 4 footage)
 ├── samples/                      ← compressed sample reels (web previews)
-├── tools/
-│   ├── safe_zone_check.py        ← Instagram safe-zone audit sheets for any reel
-│   ├── script_gen.py             ← transcript → full edit script (EDL, captions, hook, checks, IG caption)
-│   ├── qc_audit.py               ← one-command delivery audit → qc_report.md
-│   ├── hook_preview.py           ← preview every hook on a reel's own frames
-│   └── build_skill_refs.py       ← regenerate references/*.md from SKILL.md
-├── docs/                         ← layout notes and change history
+├── tools/                        ← command-line tools, listed below
+├── docs/                         ← workflow guide, Instagram rulebook, audits, layout notes and change history
 └── requirements.txt
 ```
 
@@ -237,10 +241,41 @@ reel-engine/
 | `kannada_text.py` | Kannada + Kanglish rendering (RAQM), conjunct-safe type-on, italic shear |
 | `ref_devices.py` | slate, news stack + NEW sticker, face grid, badge, @mention prompt card |
 | `master.py` | −14 LUFS integrated, true-peak limiter (ceiling −2.9 dBTP before AAC) |
+| `templates.py` | The 16 template specs (`/temp-1` … `/temp-16`): the single source the renderer and the generated docs in `templates/` read |
+| `template_render.py` | Job-driven template renderer: test frames, 60 fps video, audio mix and `--full`; every readable box is checked against the safe zone and the face oval |
+| `template_t1.py` | `/temp-1` Red Kinetic as a job-driven template (no per-reel script needed) |
+| `template_styles_b.py` | Templates `/temp-8` … `/temp-16`, mixed into the same renderer |
+| `assets.py` | Asset resolver: `icon:<theme>/<n>`, `vector:<theme>/<n>` and `photo:<theme>/<n>` job references → files from the private library in `work/assets` |
+| `paths.py` | One place for every path (work, fonts, models), with the `REEL_*` environment overrides |
 
 The render script (timeline) is per reel. Copy `examples/day4_android_studio/render_day4_60.py` (the 60 fps template:
 current layout with `stack()`, `chest_row()`, `ctile()`, the hook, the face guard and the TLOG completion audit) and
 replace the segment blocks for the new video. `render_day4.py` next to it is the older 30 fps build, kept for reference.
+
+### Tools (`tools/`)
+| File | What it does |
+|---|---|
+| `script_gen.py` | Transcript → full edit script (EDL, captions, hook, checks, IG caption) |
+| `prep_reel.py` | Preps one raw video for a job-driven template render: tightened A-roll, cleaned VO, reel-time words, face measurement |
+| `make_job.py` | Builds a template `job.json` from the `prep_reel.py` output + a short plan |
+| `fetch_media.py` | Downloads official media from a product page or blog post, with `sources.csv` and a contact sheet |
+| `broll_face_scan.py` | Scans every B-roll window a plan uses for faces and black/flash frames |
+| `hook_preview.py` | Previews every hook on a reel's own frames |
+| `safe_zone_check.py` | Instagram safe-zone audit sheets for any reel |
+| `qc_audit.py` | One-command delivery audit → `qc_report.md` |
+| `batch_audit.py` | Audit gate for a finished template reel: `qc_audit.py`, a Whisper dialogue check on the final mix, and visual sheets |
+| `audio_audit.py` | Audio audit for a template reel: voice, music and SFX stems measured separately, then the final mix |
+| `remix_audio.py` | Re-mixes only the audio of a rendered reel, without re-rendering the picture |
+| `reel_outputs.py`, `dm_doc.js` | The five final outputs: thumbnail, 4K master, caption, DM reply and the watermarked DM document |
+| `reel_package.py` | Builds the publish package for the Drive day folder (video, thumbnail, caption and timeline) |
+| `drive_publish.py` | Uploads a package to Google Drive, caption and timeline as Google Docs |
+| `log_delivery.py` | Logs a delivered template reel: `hook_log.md` row, `memory/content_log.json`, rebuilt `CONTEXT.md` |
+| `memory.py` | Reel memory: rebuild `CONTEXT.md`, suggest the next template + hook, log a reel, add a lesson |
+| `magnific_library.py` | Builds and syncs the private Magnific/Freepik asset library (build / upload / pull / index) |
+| `doctor.py` | Checks that this machine can render every template (must print READY) |
+| `lint_guard.py` | Fails if a text layer is composited without going through the alignment guard |
+| `build_skill_refs.py` | Regenerates `references/*.md` from `SKILL.md` (`--check` to verify) |
+| `template_docs.py` | Writes `templates/` from `engine/templates.py` |
 
 ---
 
