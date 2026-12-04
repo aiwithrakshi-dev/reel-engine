@@ -79,7 +79,7 @@ def write_context():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['context', 'suggest', 'log', 'lesson']); ap.add_argument('arg', nargs='?')
-    ap.add_argument('--energy', default='high'); a = ap.parse_args()
+    ap.add_argument('--energy', default='high', choices=['high', 'medium', 'calm', 'any']); a = ap.parse_args()
     if a.cmd == 'log' and not a.arg: ap.error('log needs the package manifest, e.g. tools/memory.py log pkg/manifest.json')
     if a.cmd == 'lesson' and not (a.arg or '').strip(): ap.error('lesson needs the lesson text, e.g. tools/memory.py lesson "text"')
     if a.cmd == 'context': print(write_context())
