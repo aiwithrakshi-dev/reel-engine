@@ -3,14 +3,25 @@
 
   python3 tools/broll_face_scan.py <reel_dir> [<reel_dir> ...]
 
-Checks each scene / clip window (image or video, after `crop`) every 0.25 s with the OpenCV frontal-face cascade in
-models/. Haar gives false positives on server racks and mics, so LOOK at the flagged frames, then move `in`, add `crop`
-or swap the clip for real faces. Exit 1 if anything is flagged.
+Checks each scene / clip window (image or video, after `crop`) every 0.25 s with the OpenCV frontal-face cascade
+(models/haarcascade_frontalface_default.xml, else the copy in OpenCV's data folder). Haar gives false positives on server
+racks and mics, so LOOK at the flagged frames, then move `in`, add `crop` or swap the clip for real faces. Exit 1 if
+anything is flagged.
 """
 import sys, os, json, cv2, numpy as np
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: nothing was scanned, so don't report CLEAN
 HERE = os.path.dirname(os.path.abspath(__file__))
-casc = cv2.CascadeClassifier(os.path.join(HERE, '..', 'models', 'haarcascade_frontalface_default.xml'))
+CASCADE = 'haarcascade_frontalface_default.xml'   # models/ first, else the copy in OpenCV's own data folder
+if not hasattr(cv2, 'CascadeClassifier'):
+    sys.exit(f'OpenCV {cv2.__version__} has no cv2.CascadeClassifier (the opencv-python-headless 5.x wheels leave it out).\n'
+             f'  pip install "opencv-python-headless<5"   (or opencv-contrib-python-headless)')
+cascade = next((p for p in [os.path.join(HERE, '..', 'models', CASCADE)] +
+                ([os.path.join(cv2.data.haarcascades, CASCADE)] if hasattr(getattr(cv2, 'data', None), 'haarcascades') else [])
+                if os.path.exists(p)), None)
+if not cascade:   # an empty classifier stops every scan with "(-215:Assertion failed) !empty() in function 'detectMultiScale'"
+    sys.exit(f"face model {CASCADE} is not in models/ or in OpenCV's data folder. From the repo root:\n"
+             f'  mkdir -p models && curl -fsSL https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/{CASCADE} -o models/{CASCADE}')
+casc = cv2.CascadeClassifier(cascade)
 
 def faces(img, crop):
     if crop:

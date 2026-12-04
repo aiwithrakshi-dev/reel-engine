@@ -15,7 +15,19 @@ import numpy as np, cv2, soundfile as sf
 
 ap = argparse.ArgumentParser(); ap.add_argument('raw'); ap.add_argument('asr'); ap.add_argument('out')
 ap.add_argument('--gap', type=float, default=0.32); ap.add_argument('--pad', type=float, default=0.10)
-a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+a = ap.parse_args()
+# face model for the measurement at the end: find it now, before the ffmpeg pass, so a missing one costs nothing
+CASCADE = 'haarcascade_frontalface_default.xml'   # models/ first, else the copy in OpenCV's own data folder
+if not hasattr(cv2, 'CascadeClassifier'):
+    sys.exit(f'OpenCV {cv2.__version__} has no cv2.CascadeClassifier (the opencv-python-headless 5.x wheels leave it out).\n'
+             f'  pip install "opencv-python-headless<5"   (or opencv-contrib-python-headless)')
+cascade = next((p for p in [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', CASCADE)] +
+                ([os.path.join(cv2.data.haarcascades, CASCADE)] if hasattr(getattr(cv2, 'data', None), 'haarcascades') else [])
+                if os.path.exists(p)), None)
+if not cascade:
+    sys.exit(f"face model {CASCADE} is not in models/ or in OpenCV's data folder. From the repo root:\n"
+             f'  mkdir -p models && curl -fsSL https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/{CASCADE} -o models/{CASCADE}')
+os.makedirs(a.out, exist_ok=True)
 
 probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
                     'stream=r_frame_rate,width,height:format=duration', '-of', 'json', a.raw]))
@@ -69,7 +81,7 @@ subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', a.raw, '-filter_complex', f
 
 # ---- face measurement (source px)
 cap = cv2.VideoCapture(a.raw); N = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-casc = cv2.CascadeClassifier(next(p for p in (os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'haarcascade_frontalface_default.xml'), getattr(cv2, 'data', None) and cv2.data.haarcascades + 'haarcascade_frontalface_default.xml') if p and os.path.exists(p)))
+casc = cv2.CascadeClassifier(cascade)
 boxes = []
 for k in np.linspace(0.08, 0.92, 9):
     cap.set(cv2.CAP_PROP_POS_FRAMES, int(N * k)); ok, fr = cap.read()
