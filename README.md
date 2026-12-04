@@ -343,7 +343,7 @@ Every agent reads `memory/CONTEXT.md` first (recent reels, blocked hooks, lesson
 | **OpenAI Codex / ChatGPT agent, Cursor, GitHub Copilot agent, Gemini CLI, Aider, Windsurf, Cline** | Open the repo. Agents read `AGENTS.md`, which points to `SKILL.md` and the engine. |
 | **Chat-only LLMs** (ChatGPT, Gemini, DeepSeek, Grok, Mistral, Llama… without a shell) | Paste `prompts/universal_system_prompt.md` as the system/custom instructions and attach `SKILL.md`. The model plans the EDL, captions, facts and post text; run the engine locally to render. |
 
-**Agent capabilities needed for a full render:** a Linux/macOS shell with Python 3.10+ and ffmpeg, about 8 GB RAM,
+**Agent capabilities needed for a full render:** a Linux/macOS shell with Python 3.9+ and ffmpeg, about 8 GB RAM,
 web search/fetch for research, and file upload/download. A GPU isn't needed (matting runs on CPU, ~0.35 s/frame).
 Models without these can still produce the plan, the facts, the captions/SRT and the post copy.
 
