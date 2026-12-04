@@ -220,6 +220,7 @@ reel-engine/
 │   └── templates_demo/           ← demo job files for the templates (Day 4 footage)
 ├── samples/                      ← compressed sample reels (web previews)
 ├── tools/                        ← command-line tools, listed below
+├── tests/                        ← unit tests for the caption and QC helpers: python3 -m unittest discover -s tests
 ├── docs/                         ← workflow guide, Instagram rulebook, audits, layout notes and change history
 └── requirements.txt
 ```

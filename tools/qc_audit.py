@@ -32,7 +32,8 @@ def loudness(path):
 def tlog_holds(paths, fps=30):
     T = {}
     for p in paths:
-        for k, v in json.load(open(p)).items():
+        with open(p) as f: log = json.load(f)
+        for k, v in log.items():
             if k in T: T[k]['last'] = max(T[k]['last'], v['last'])
             else: T[k] = dict(v)
     rows = []
@@ -49,7 +50,8 @@ def recent_hooks(n=5):
 
 
 def srt_check(path):
-    blocks = open(path, encoding='utf-8').read().strip().split('\n\n'); long_ = 0; n = 0
+    with open(path, encoding='utf-8') as f: blocks = f.read().strip().split('\n\n')
+    long_ = 0; n = 0
     for b in blocks:
         lines = b.split('\n')
         if len(lines) >= 3:

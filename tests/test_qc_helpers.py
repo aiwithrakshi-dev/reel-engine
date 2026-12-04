@@ -1,0 +1,125 @@
+"""Tests for the pure QC helpers that decide PASS / FIX on a delivery: tools/qc_audit.py (headline holds from the
+typing logs, SRT line lengths) and tools/reel_outputs.py (the Instagram caption checks on post.json).
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+They need only the standard library and Pillow (imported by reel_outputs.py): no fonts, media, ffmpeg or Node, and
+nothing is rendered or written outside a temporary folder.
+"""
+import copy, json, os, sys, tempfile, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'engine'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from qc_audit import tlog_holds, srt_check
+from reel_outputs import caption_checks
+
+POSTS = [os.path.join(ROOT, 'examples', d, 'post.json') for d in ('day24_gemini4', 'day7_kling4_temp2')]
+
+
+class TempFiles(unittest.TestCase):
+    def write(self, text, suffix):
+        fd, path = tempfile.mkstemp(suffix=suffix)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(text)
+        self.addCleanup(os.remove, path)
+        return path
+
+    def tlog(self, entries):
+        return self.write(json.dumps(entries), '.tlog.json')
+
+
+class TlogHolds(TempFiles):
+    """A tlog entry is {text, start, full, last, gone} in 30-fps frames (render_day4_60.py's word_on)."""
+
+    def test_hold_runs_from_fully_typed_to_the_dissolve(self):
+        path = self.tlog({'h1': {'text': 'ANDROID', 'start': 0, 'full': 10, 'last': 40, 'gone': 30}})
+        self.assertEqual(tlog_holds([path]), [('ANDROID', round(20 / 30, 2))])
+
+    def test_without_a_dissolve_the_hold_runs_to_the_last_frame_drawn(self):
+        path = self.tlog({'h1': {'text': 'STUDIO', 'start': 0, 'full': 10, 'last': 40, 'gone': None}})
+        self.assertEqual(tlog_holds([path]), [('STUDIO', round(31 / 30, 2))])
+
+    def test_a_headline_split_over_two_render_parts_uses_its_last_frame_in_either(self):
+        part1 = self.tlog({'h1': {'text': 'CODEX', 'start': 100, 'full': 110, 'last': 119, 'gone': None}})
+        part2 = self.tlog({'h1': {'text': 'CODEX', 'start': 100, 'full': 110, 'last': 160, 'gone': None}})
+        self.assertEqual(tlog_holds([part1, part2]), [('CODEX', round(51 / 30, 2))])
+        self.assertEqual(tlog_holds([part2, part1]), [('CODEX', round(51 / 30, 2))])
+
+    def test_rows_come_in_screen_order(self):
+        path = self.tlog({'b': {'text': 'SECOND', 'start': 90, 'full': 95, 'last': 120, 'gone': None},
+                          'a': {'text': 'FIRST', 'start': 0, 'full': 5, 'last': 60, 'gone': None}})
+        self.assertEqual([t for t, _ in tlog_holds([path])], ['FIRST', 'SECOND'])
+
+    def test_a_short_hold_is_reported_under_the_quarter_second_rule(self):
+        path = self.tlog({'h1': {'text': 'TOO FAST', 'start': 0, 'full': 10, 'last': 15, 'gone': None}})
+        (_, hold), = tlog_holds([path])
+        self.assertEqual(hold, 0.2)
+        self.assertLess(hold, 0.25)                       # qc_audit marks this headline FIX
+
+
+class SrtCheck(TempFiles):
+    def test_counts_cues_and_lines_over_30_characters(self):
+        path = self.write('1\n00:00:00,000 --> 00:00:01,000\nShort line\n\n'
+                          '2\n00:00:01,000 --> 00:00:02,000\nThis caption line is far too long to read\n\n', '.srt')
+        self.assertEqual(srt_check(path), (2, 1))
+
+    def test_exactly_30_characters_is_allowed(self):
+        path = self.write('1\n00:00:00,000 --> 00:00:01,000\n' + 'x' * 30 + '\n', '.srt')
+        self.assertEqual(srt_check(path), (1, 0))
+
+
+class CaptionChecks(unittest.TestCase):
+    def setUp(self):
+        with open(POSTS[0], encoding='utf-8') as f:
+            self.post = json.load(f)
+
+    def failed(self, post):
+        return [name for name, ok in caption_checks(post) if not ok]
+
+    def edited(self, **changes):
+        post = copy.deepcopy(self.post); post.update(changes)
+        return post
+
+    def test_shipped_posts_pass_every_check(self):
+        for path in POSTS:
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(self.failed(json.load(f)), [], path)
+
+    def test_first_line_over_125_characters(self):
+        first = self.post['caption'][0]
+        post = self.edited(caption=[first + ' ' + 'x' * (125 - len(first))] + self.post['caption'][1:])
+        self.assertEqual(self.failed(post), ['first line <= 125 chars (shows before "more")'])
+
+    def test_main_keyword_missing_from_the_first_line(self):
+        self.assertEqual(self.failed(self.edited(seo_keywords=['Kling 4.0'])), ['main keyword in the first line'])
+
+    def test_caption_length_is_two_to_four_lines(self):
+        c = self.post['caption']
+        self.assertIn('2-4 short lines (minimum caption)', self.failed(self.edited(caption=[c[0], c[1], c[1], c[1], c[-1]])))
+        self.assertIn('2-4 short lines (minimum caption)', self.failed(self.edited(caption=[c[0] + ' ' + c[-1]])))
+
+    def test_cta_must_use_the_comment_keyword(self):
+        self.assertEqual(self.failed(self.edited(keyword='GUIDE')), ['CTA uses the comment keyword'])
+        self.assertEqual(self.failed(self.edited(keyword='')), ['CTA uses the comment keyword'])
+
+    def test_hashtags_three_to_five_lowercase(self):
+        name = '3-5 hashtags, lowercase'
+        self.assertEqual(self.failed(self.edited(hashtags=['#Gemini4', '#aitools', '#aiwithrakshith'])), [name])
+        self.assertEqual(self.failed(self.edited(hashtags=['#aitools', '#aiwithrakshith'])), [name])
+        self.assertEqual(self.failed(self.edited(hashtags=['#a', '#b', '#c', '#d', '#e', '#aiwithrakshith'])), [name])
+        self.assertEqual(self.failed(self.edited(hashtags=['#aitools', 'gemini4', '#aiwithrakshith'])), [name])
+
+    def test_hashtags_end_with_the_brand_tag(self):
+        tags = self.post['hashtags']
+        self.assertEqual(self.failed(self.edited(hashtags=tags[-1:] + tags[:-1])), ['ends with #aiwithrakshith'])
+
+    def test_alt_text_needs_at_least_40_characters(self):
+        self.assertEqual(self.failed(self.edited(alt_text='Rakshith talks about Gemini.')), ['alt text present (SEO)'])
+        post = copy.deepcopy(self.post); del post['alt_text']
+        self.assertEqual(self.failed(post), ['alt text present (SEO)'])
+
+
+if __name__ == '__main__':
+    unittest.main()
