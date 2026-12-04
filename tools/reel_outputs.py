@@ -11,11 +11,13 @@
   python3 tools/reel_outputs.py --video final.mp4 --post post.json --out pkg/ [--thumb cover.png | --thumb-t 2.4] [--no-4k]
 
 post.json:
-  { "slug": "day24_gemini4", "keyword": "MODEL",
+  { "slug": "day24_gemini4", "keyword": "MODEL", "seo_keywords": ["Gemini 4"],
     "caption": ["hook line with the main keyword", "one fact", "Comment MODEL ... CTA"], "hashtags": ["#gemini4", ...],
     "alt_text": "...", "pinned_comment": "...", "dm_message": "... {link} ...",
     "thumb_title": "optional cover title (templates without an on-screen headline)", "thumb_sub": "optional line",
     "dm_doc": { ...spec for tools/dm_doc.js... } }
+seo_keywords: the main search keyword(s); the first caption line must contain one. Without it the check falls back to
+the line's own first word, which always passes, so set it on every post.
 """
 import argparse, json, os, re, shutil, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
