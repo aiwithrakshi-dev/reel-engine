@@ -303,11 +303,14 @@ def main():
     ap.add_argument('--words'); ap.add_argument('--phrases'); ap.add_argument('--islands')
     ap.add_argument('--lang', default='en', choices=['en', 'kn']); ap.add_argument('--brand', default='global', choices=['global', 'kannada'])
     ap.add_argument('--energy', default='auto', choices=['auto', 'high', 'medium', 'calm']); ap.add_argument('--business', action='store_true')
-    ap.add_argument('--hook'); ap.add_argument('--hook-log', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skill',
+    ap.add_argument('--hook', choices=sorted(HOOKS), metavar='HOOK', help='opener from engine/hooks.py (default: picked by energy, not one of the last 5)')
+    ap.add_argument('--hook-log', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skill',
                     'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md'))
     ap.add_argument('--glossary'); ap.add_argument('--caption-style', default='karaoke', choices=['karaoke', 'chip'])
     ap.add_argument('--interactive', action='store_true'); ap.add_argument('--out', default='plan')
     a = ap.parse_args()
+    if a.lang == 'kn' and not a.phrases: ap.error('--lang kn needs --phrases phrases.json')
+    if a.lang == 'en' and not a.words: ap.error('needs --words words.json (Kannada video: --lang kn --phrases phrases.json)')
     isl = load_islands(a.islands); gl = json.load(open(a.glossary)) if a.glossary else {}
     if a.lang == 'kn':
         ph = json.load(open(a.phrases)); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
