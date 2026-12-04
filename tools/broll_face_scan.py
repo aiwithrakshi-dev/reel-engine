@@ -5,8 +5,9 @@
 
 Checks each scene / clip window (image or video, after `crop`) every 0.25 s with the OpenCV frontal-face cascade
 (models/haarcascade_frontalface_default.xml, else the copy in OpenCV's data folder). Haar gives false positives on server
-racks and mics, so LOOK at the flagged frames, then move `in`, add `crop` or swap the clip for real faces. Exit 1 if
-anything is flagged.
+racks and mics, so LOOK at the flagged frames, then move `in`, add `crop` or swap the clip for real faces. A scene
+`image` may be a file or an asset-library reference ('photo:studio-desk/2'); one that can't be found or read is flagged
+too, so a window that was never scanned can't pass as CLEAN. Exit 1 if anything is flagged.
 """
 import sys, os, json, cv2, numpy as np
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: nothing was scanned, so don't report CLEAN
@@ -22,6 +23,18 @@ if not cascade:   # an empty classifier stops every scan with "(-215:Assertion f
     sys.exit(f"face model {CASCADE} is not in models/ or in OpenCV's data folder. From the repo root:\n"
              f'  mkdir -p models && curl -fsSL https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/{CASCADE} -o models/{CASCADE}')
 casc = cv2.CascadeClassifier(cascade)
+sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
+
+def source(ref):
+    """The file to scan for a scene's `image`: the path itself, or the library file a reference such as
+    'photo:studio-desk/2' points to (engine/assets.py, resolved the way the renderer does). None if neither exists."""
+    if os.path.exists(ref): return ref
+    if ':' in ref:
+        import assets   # a missing module (Pillow) should say so, not read as "not found"
+        try: path = assets.pick(ref)
+        except Exception: return None   # no such theme or index in the library
+        return path if isinstance(path, str) and os.path.exists(path) else None
+    return None
 
 def faces(img, crop):
     if crop:
@@ -37,7 +50,11 @@ for rd in sys.argv[1:]:
         for c in (s.get('clips') or [s]):
             du = c.get('dur', s['t1'] - acc); shots.append((c, du)); acc += du
         for c, du in shots:
-            img, hits = c['image'], []
+            ref, hits = c.get('image'), []
+            if not ref: continue                          # a scene without B-roll (title card): nothing to scan
+            img = source(ref)
+            if img is None:                               # don't let a window that was never scanned pass as CLEAN
+                flag += 1; print(f'{os.path.basename(rd)}  {ref}  -> not scanned: not found (as a file or in the asset library)'); continue
             if img.endswith(('.mp4', '.mov', '.webm')):
                 cap = cv2.VideoCapture(img); fps = cap.get(5) or 30
                 for t in np.arange(0, du, 0.25):
@@ -56,7 +73,8 @@ for rd in sys.argv[1:]:
                 if dark: flag += 1; print(f'{os.path.basename(rd)}  {img}  in {c.get("in", 0)}  -> black/ended frames at {dark[:6]}')
             else:
                 f = cv2.imread(img)
-                if f is not None and faces(f, c.get('crop')): hits.append('image')
+                if f is None: flag += 1; print(f'{os.path.basename(rd)}  {img}  -> not scanned: OpenCV cannot read this image'); continue
+                if faces(f, c.get('crop')): hits.append('image')
             if hits: flag += 1; print(f'{os.path.basename(rd)}  {img}  in {c.get("in", 0)}  -> faces at {hits[:8]}')
 print('FACE SCAN', 'CLEAN' if not flag else f'{flag} window(s) to look at')
 sys.exit(1 if flag else 0)
