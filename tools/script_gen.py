@@ -43,9 +43,10 @@ DEVICE_SFX = {'neon_streak': 'zap', 'halftone_ring': 'whoosh + boom', 'vertical_
 # ------------------------------------------------------------------ inputs
 def load_islands(path):
     if not path: return None
-    if path.endswith('.json'): isl = json.load(open(path))
+    with open(path) as f: src = f.read()
+    if path.endswith('.json'): isl = json.loads(src)
     else:
-        ns = {}; exec(compile(open(path).read(), path, 'exec'), ns); isl = ns['ISL']
+        ns = {}; exec(compile(src, path, 'exec'), ns); isl = ns['ISL']
     out, t = [], 0.0
     for a, b in isl:
         a2 = math.floor(a / 0.04 + 1e-6) * 0.04; b2 = math.ceil(b / 0.04 - 1e-6) * 0.04
@@ -158,10 +159,11 @@ def detect_energy(words):
 def recent_hooks(log_path, n=5):
     if not log_path or not os.path.exists(log_path): return []
     hooks = []
-    for line in open(log_path, encoding='utf-8'):
-        if line.startswith('|') and '`' in line:
-            m = re.findall(r'`(\w+)`', line)
-            if m and m[0] in HOOKS: hooks.append(m[0])
+    with open(log_path, encoding='utf-8') as f:
+        for line in f:
+            if line.startswith('|') and '`' in line:
+                m = re.findall(r'`(\w+)`', line)
+                if m and m[0] in HOOKS: hooks.append(m[0])
     return hooks[:n]
 
 

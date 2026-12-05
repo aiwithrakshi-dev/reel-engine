@@ -17,7 +17,8 @@ LOG, LESSONS, CTX = (os.path.join(MEM, f) for f in ('content_log.json', 'lessons
 
 
 def load():
-    try: return json.load(open(LOG))
+    try:
+        with open(LOG) as f: return json.load(f)
     except Exception: return {'reels': []}
 
 
