@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Upload a reel package (tools/reel_package.py) to Google Drive:
+"""Upload a reel package (tools/reel_package.py) to Google Drive: exactly the files its manifest.json lists.
 
   Social Media / 2026-11 November / Day 21 - 2026-11-21 / <reel title> /
       <slug>_60fps.mp4, <slug>_thumbnail.jpg, <slug>_thumbnail_grid.jpg,
-      <title> — Caption (Google Doc), <title> — Timeline (Google Doc), <title> — QC report (Google Doc)
+      <title> — Caption (Google Doc), <title> — Timeline (Google Doc, with the QC table when packaged with --qc)
+      packaged with --post, also: <slug>_4k_60fps.mp4 (unless --no-4k), <title> — DM reply (Google Doc),
+      and the DM document as .pdf + .docx (uploaded as files, not converted)
+  qc_report.md stays in the package folder; it is not uploaded as a Doc of its own.
 
   python3 tools/drive_publish.py pkg/                 # upload, print folder link, log to memory
   python3 tools/drive_publish.py pkg/ --dry-run       # show what would be created
