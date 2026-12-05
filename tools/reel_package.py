@@ -85,12 +85,15 @@ def qc_html(md):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--job'); ap.add_argument('--template', type=int)
+    ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--job')
+    ap.add_argument('--template', type=int, choices=sorted(TEMPLATES), metavar='N', help='template number (1-16) when there is no --job')
     ap.add_argument('--title', required=True); ap.add_argument('--caption'); ap.add_argument('--qc')
     ap.add_argument('--post', help='post.json: SEO caption, alt text, pinned comment, DM message + DM document spec (tools/reel_outputs.py)')
     ap.add_argument('--no-4k', action='store_true')
     ap.add_argument('--thumb-t', type=float); ap.add_argument('--thumb'); ap.add_argument('--date', default=datetime.date.today().isoformat())
     ap.add_argument('--brand', default='global'); ap.add_argument('--out', required=True); a = ap.parse_args()
+    # checked before anything is copied: without a caption the package used to stop half-built with a TypeError
+    if not (a.caption or a.post): ap.error('needs the Instagram caption: --caption caption.txt or --post post.json')
     job = json.load(open(a.job)) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
