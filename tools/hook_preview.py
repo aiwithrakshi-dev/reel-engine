@@ -14,8 +14,11 @@ W, H = 1080, 1920
 def read_frames(path, start, n):
     cmd = ['ffmpeg', '-v', 'error', '-ss', str(start), '-i', path, '-vf', f'fps=60,scale={W}:{H}', '-frames:v', str(n),
            '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
-    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3)
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode: sys.exit(f'cannot read {path}: {r.stderr.decode(errors="replace").strip() or f"ffmpeg exit {r.returncode}"}')
+    frames = np.frombuffer(r.stdout, np.uint8).reshape(-1, H, W, 3)
+    if not len(frames): sys.exit(f'no frames in {path} from {start} s on (is --start past the end?)')
+    return frames
 
 def label(img, text):
     im = Image.fromarray(img); d = ImageDraw.Draw(im)

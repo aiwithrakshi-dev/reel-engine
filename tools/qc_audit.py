@@ -16,9 +16,10 @@ HOOK_LOG = os.path.join(HERE, '..', 'skill', 'aiwithrakshith-kinetic-reel-editor
 
 
 def probe(path):
-    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames'
-                          ':format=duration,size', '-of', 'json', path], capture_output=True, text=True, check=True).stdout
-    return json.loads(out)
+    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames'
+                        ':format=duration,size', '-of', 'json', path], capture_output=True, text=True)
+    if r.returncode: sys.exit(f'cannot read {path}: {r.stderr.strip() or f"ffprobe exit {r.returncode}"}')
+    return json.loads(r.stdout)
 
 
 def loudness(path):
@@ -65,7 +66,8 @@ def main():
     ap.add_argument('--srt'); ap.add_argument('--cover'); ap.add_argument('--sheets'); ap.add_argument('--out', default='qc_report.md')
     a = ap.parse_args(); R = []
     def chk(name, ok, detail): R.append((name, ok, detail))
-    info = probe(a.video); v = next(s for s in info['streams'] if s['codec_type'] == 'video')
+    info = probe(a.video); v = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
+    if v is None: sys.exit(f'{a.video} has no video stream')
     au = next((s for s in info['streams'] if s['codec_type'] == 'audio'), None)
     dur = float(info['format']['duration']); size = int(info['format']['size']); nf = int(v.get('nb_frames', 0) or 0)
     chk('Resolution 1080×1920', (v['width'], v['height']) == (1080, 1920), f"{v['width']}×{v['height']}")

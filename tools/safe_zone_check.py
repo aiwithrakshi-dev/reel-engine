@@ -7,7 +7,7 @@ Writes qc/safe_zone_sheet_XX.png (frames with the green safe box, red outer marg
 3:4 profile-grid crop in cyan) so every frame can be checked by eye. Nothing readable may sit
 outside the green box.
 """
-import argparse, os, subprocess, json
+import argparse, os, subprocess, json, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,10 +17,15 @@ GRID = (0, 240, 1080, 1680)      # 3:4 profile-grid centre crop
 
 
 def probe(path):
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path],
-                         capture_output=True, text=True, check=True).stdout
-    return json.loads(out)
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"cannot read {path}: {r.stderr.strip() or f'ffprobe exit {r.returncode}'}")
+    info = json.loads(r.stdout)
+    if not info.get("streams"):
+        sys.exit(f"{path} has no video stream")
+    return info
 
 
 def frames(path, fps):
