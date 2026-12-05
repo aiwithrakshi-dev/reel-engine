@@ -12,8 +12,18 @@ import sys, os, json, math
 if len(sys.argv) < 3 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # needs <reel_dir> and plan.json: show the usage above
 
 rd, planp = sys.argv[1], sys.argv[2]
+missing = [p for p in (os.path.join(rd, 'prep.json'), os.path.join(rd, 'words.json')) if not os.path.isfile(p)]
+if missing: sys.exit(f"{' and '.join(missing)} not found: run tools/prep_reel.py raw.mp4 asr.json {rd} first")
+if not os.path.isfile(planp): sys.exit(f'{planp} not found')
 prep = json.load(open(os.path.join(rd, 'prep.json'))); plan = json.load(open(planp))
 words = json.load(open(os.path.join(rd, 'words.json')))
+# name every missing or wrong plan.json entry at once (each one used to be a KeyError / IndexError in the maths below)
+bad = [k for k in ('hook', 'music', 'headlines') if k not in plan]
+bad += [f'headlines[{i}].{k}' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big', 'label_t', 'big_t') if k not in h]
+bad += [f'scenes[{i}].{k}' for i, s in enumerate(plan.get('scenes', [])) for k in ('t0', 't1') if k not in s]
+bad = [f'missing {k}' for k in bad] + [f'word_fix "{k}" is not a word index (words.json has {len(words)} words: 0-{len(words) - 1})'
+                                       for k in plan.get('word_fix', {}) if not str(k).isdigit() or int(k) >= len(words)]
+if bad: sys.exit(f'{planp}:\n  ' + '\n  '.join(bad) + '\n(plan.json format: run tools/make_job.py with no arguments)')
 for k, v in plan.get('word_fix', {}).items(): words[int(k)][0] = v
 words = [w for w in words if w[0].strip()]
 vo_end = max(w[2] for w in words)
