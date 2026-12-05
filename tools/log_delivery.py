@@ -10,8 +10,14 @@ import sys, os, json, argparse, datetime, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import memory
 
-ap = argparse.ArgumentParser(); ap.add_argument('reel_dir'); ap.add_argument('--date', default=datetime.date.today().isoformat())
-ap.add_argument('--energy', default='high'); ap.add_argument('--notes', default=''); ap.add_argument('--brand', default='aiwithrakshith.global')
+def iso_date(s):   # the logs are sorted by this string, so it must be YYYY-MM-DD ("5 Dec" would sort above every real date)
+    try: return datetime.datetime.strptime(s, '%Y-%m-%d').date().isoformat()
+    except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
+
+
+ap = argparse.ArgumentParser(); ap.add_argument('reel_dir'); ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat())
+ap.add_argument('--energy', default='high', choices=['high', 'medium', 'calm'], help="the topic energy column of hook_log.md")
+ap.add_argument('--notes', default=''); ap.add_argument('--brand', default='aiwithrakshith.global')
 a = ap.parse_args()
 job = json.load(open(os.path.join(a.reel_dir, 'job.json')))
 music = os.path.splitext(os.path.basename(job.get('music', '')))[0]
