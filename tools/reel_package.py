@@ -77,6 +77,11 @@ def timeline_html(title, job, spec, meta, qc=None):
             + (qc_html(qc) if qc else '') + '</body></html>')
 
 
+def iso_date(s):   # names the Drive day folder; a bad one used to fail only at the very end, after the 4K master
+    try: return datetime.datetime.strptime(s, '%Y-%m-%d').date().isoformat()
+    except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
+
+
 def qc_html(md):
     rows = [l.strip().strip('|').split('|') for l in md.splitlines() if l.startswith('|') and '---' not in l][1:]
     res = next((l.replace('*', '') for l in md.splitlines() if 'Result' in l), '')
@@ -90,10 +95,13 @@ def main():
     ap.add_argument('--title', required=True); ap.add_argument('--caption'); ap.add_argument('--qc')
     ap.add_argument('--post', help='post.json: SEO caption, alt text, pinned comment, DM message + DM document spec (tools/reel_outputs.py)')
     ap.add_argument('--no-4k', action='store_true')
-    ap.add_argument('--thumb-t', type=float); ap.add_argument('--thumb'); ap.add_argument('--date', default=datetime.date.today().isoformat())
+    ap.add_argument('--thumb-t', type=float); ap.add_argument('--thumb'); ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat())
     ap.add_argument('--brand', default='global'); ap.add_argument('--out', required=True); a = ap.parse_args()
     # checked before anything is copied: without a caption the package used to stop half-built with a TypeError
     if not (a.caption or a.post): ap.error('needs the Instagram caption: --caption caption.txt or --post post.json')
+    missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
+                                         ('thumb', a.thumb)] if p and not os.path.isfile(p)]
+    if missing: ap.error('file not found: ' + ', '.join(missing))
     job = json.load(open(a.job)) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
