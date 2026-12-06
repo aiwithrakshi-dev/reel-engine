@@ -27,15 +27,39 @@ cascade = next((p for p in [os.path.join(os.path.dirname(os.path.abspath(__file_
 if not cascade:
     sys.exit(f"face model {CASCADE} is not in models/ or in OpenCV's data folder. From the repo root:\n"
              f'  mkdir -p models && curl -fsSL https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/{CASCADE} -o models/{CASCADE}')
-os.makedirs(a.out, exist_ok=True)
 
-probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
-                    'stream=r_frame_rate,width,height:format=duration', '-of', 'json', a.raw]))
-num, den = map(int, probe['streams'][0]['r_frame_rate'].split('/')); fps = num / den
+# ---- inputs, checked before out_dir is created: a bad raw.mp4 or asr.json used to end in a traceback
+r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,r_frame_rate,width,height:format=duration',
+                    '-of', 'json', a.raw], capture_output=True, text=True)
+if r.returncode: sys.exit(f'cannot read {a.raw}: {r.stderr.strip() or f"ffprobe exit {r.returncode}"}')
+probe = json.loads(r.stdout); kinds = [s.get('codec_type') for s in probe.get('streams', [])]
+if 'video' not in kinds or 'audio' not in kinds: sys.exit(f"{a.raw} has no {'video' if 'video' not in kinds else 'audio'} stream")
+num, den = map(int, next(s for s in probe['streams'] if s['codec_type'] == 'video')['r_frame_rate'].split('/')); fps = num / den
 dur = float(probe['format']['duration'])
 
+
+def load_words(path):
+    """[(w, s, e)] from asr.json, or exit with what is wrong with the file."""
+    try:
+        with open(path, encoding='utf-8') as f: data = json.load(f)
+    except OSError as e: sys.exit(f'cannot read {path}: {e.strerror}')
+    except ValueError as e: sys.exit(f'{path} is not valid JSON: {e}')
+    segs = data.get('segments') if isinstance(data, dict) else None
+    if not isinstance(segs, list): sys.exit(f'{path} has no "segments" list; expected {{"segments": [{{"words": [{{"w", "s", "e"}}]}}]}}')
+    out = []
+    for i, s in enumerate(segs):
+        for w in (s.get('words') or []) if isinstance(s, dict) else []:
+            if not (isinstance(w, dict) and {'w', 's', 'e'} <= set(w)):
+                got = ', '.join(sorted(w)) if isinstance(w, dict) else type(w).__name__
+                sys.exit(f'{path}: segment {i} has a word with keys {got}; every word needs w (text), s and e (start, end in seconds)')
+            if w['w'].strip(): out.append((w['w'].strip(), float(w['s']), float(w['e'])))
+    if not out: sys.exit(f'{path} has no words: transcribe the raw file with word timestamps (faster-whisper word_timestamps=True)')
+    return out
+
+
 # ---- speech islands from word timings (more reliable than an energy gate for his room tone)
-words = [(w['w'].strip(), float(w['s']), float(w['e'])) for s in json.load(open(a.asr))['segments'] for w in s['words'] if w['w'].strip()]
+words = load_words(a.asr)
+os.makedirs(a.out, exist_ok=True)
 isl = []
 for w, s, e in words:
     s0, e0 = max(0.0, s - a.pad), min(dur, e + a.pad + 0.02)
