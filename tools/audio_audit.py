@@ -104,7 +104,6 @@ mask = float(np.mean(dd < 4)) * 100 if voiced.sum() else 0
 worst = [round(float(x), 1) for x in tc[voiced][dd < 4][:8]]
 row('SFX', 'never masks a word (SFX within 4 LU of the voice while talking)', mask <= 3,
     f'{mask:.1f} % of voiced windows (<= 3 %)' + (f'; at {worst} s' if worst else ''), warn=mask <= 6)
-row('Music', 'under the voice while talking (target ~20 dB)', True, 'see above') if False else None
 # ---- FINAL MIX
 if os.path.exists('reel.mp4'):
     fm = os.path.join(st, 'final.wav')
