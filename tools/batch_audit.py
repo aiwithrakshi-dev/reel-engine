@@ -25,10 +25,15 @@ def ts(x): h = int(x // 3600); m = int(x % 3600 // 60); s = x % 60; return f'{h:
 with open(os.path.join(rd, 'captions.srt'), 'w') as f:
     for i, c in enumerate(chunks, 1): f.write(f"{i}\n{ts(c['start'])} --> {ts(c['end'])}\n{c['text']}\n\n")
 
+rep_path = os.path.join(rd, 'qc_report.md')
+if os.path.exists(rep_path): os.remove(rep_path)   # a report left by an earlier run must never stand in for this one
 r = subprocess.run([sys.executable, os.path.join(HERE, 'qc_audit.py'), reel, '--hook', job['hook'], '--srt', os.path.join(rd, 'captions.srt'),
-                    '--out', os.path.join(rd, 'qc_report.md')], capture_output=True, text=True)
-rep = open(os.path.join(rd, 'qc_report.md')).read() if os.path.exists(os.path.join(rd, 'qc_report.md')) else r.stdout + r.stderr
-fails = [l for l in rep.splitlines() if re.search(r'\bFIX\b|\bFAIL\b', l)]
+                    '--out', rep_path], capture_output=True, text=True)
+if os.path.exists(rep_path):
+    with open(rep_path, encoding='utf-8') as f: fails = [l for l in f.read().splitlines() if re.search(r'\bFIX\b|\bFAIL\b', l)]
+else:   # qc_audit stopped before writing its report (unreadable reel, crash): that is a failure, not a pass
+    why = (r.stderr.strip() or r.stdout.strip() or f'exit {r.returncode}').splitlines()[-1]
+    fails = [f'qc_audit.py wrote no report (exit {r.returncode}): {why}']
 
 # ---- dialogue intelligibility on the final mix
 wav = os.path.join(qc, 'final16k.wav')
