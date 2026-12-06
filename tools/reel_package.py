@@ -24,7 +24,9 @@ CSS = ('body{font-family:Arial,sans-serif;font-size:11pt;color:#111} h1{font-siz
 def slugify(s): return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')[:48]
 
 
-def fmt(t): return f'{int(t // 60)}:{t % 60:05.2f}'
+def fmt(t):   # m:ss.cc; seconds that round up to 60.00 carry into the minute (59.996 -> 1:00.00, not 0:60.00)
+    s = f'{t % 60:05.2f}'
+    return f'{int(t // 60) + 1}:00.00' if s == '60.00' else f'{int(t // 60)}:{s}'
 
 
 def thumbnail(video, t, out, grid_out):
