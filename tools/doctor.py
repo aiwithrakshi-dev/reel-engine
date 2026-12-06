@@ -18,14 +18,20 @@ for m in ['numpy', 'cv2', 'PIL', 'soundfile', 'pyloudnorm', 'scipy', 'regex']:
 for m in ['onnxruntime', 'faster_whisper', 'googleapiclient']:
     try: importlib.import_module(m); print(f'  OK  optional {m}')
     except Exception: print(f'  --  optional {m} missing (matte / transcription / Drive API)')
-from PIL import features
-line(bool(features.check('raqm')), 'Pillow RAQM (Kannada shaping)')
-from paths import FONT_DIRS
-from template_render import FONT_FILES
+# the checks below import Pillow and the engine (numpy, cv2): with a module missing they used to crash the doctor
+# before the font list and the NOT READY line, so a fresh machine never got as far as the ./setup.sh hint
+try:
+    from PIL import features; line(bool(features.check('raqm')), 'Pillow RAQM (Kannada shaping)')
+except ImportError as e: line(False, f'Pillow RAQM (Kannada shaping): {e}')
 import subprocess as _sp
 line(_sp.run([sys.executable, os.path.join(ROOT, "tools", "lint_guard.py")], capture_output=True).returncode == 0, "guard lint: every text layer goes through the alignment check")
-for f in sorted(set(FONT_FILES.values()) | {'NotoSansKannada%5Bwdth,wght%5D.ttf'}):
-    line(any(os.path.exists(os.path.join(d, f)) for d in FONT_DIRS), f'font {f}')
+try:
+    from paths import FONT_DIRS
+    from template_render import FONT_FILES
+except ImportError as e: line(False, f'fonts not checked: the engine needs {e.name or e} first')
+else:
+    for f in sorted(set(FONT_FILES.values()) | {'NotoSansKannada%5Bwdth,wght%5D.ttf'}):
+        line(any(os.path.exists(os.path.join(d, f)) for d in FONT_DIRS), f'font {f}')
 try:
     import templates, face_guard, hooks, captions, template_render, template_styles_b; line(len(templates.TEMPLATES) >= 16 and len(hooks.HOOKS) >= 11, f'{len(templates.TEMPLATES)} templates, {len(hooks.HOOKS)} hooks')
 except Exception as e: line(False, f'engine import: {e}')
