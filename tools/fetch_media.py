@@ -53,8 +53,9 @@ for i, u in enumerate(urls):
     if ext in ('.mp4', '.webm', '.gif', '.mov'):
         cap = cv2.VideoCapture(p); n = cap.get(cv2.CAP_PROP_FRAME_COUNT); cap.set(cv2.CAP_PROP_POS_FRAMES, int(n // 3)); ok, im = cap.read()
     else:
-        if ext == '.webp' or ext == '.gif':
+        if ext == '.webp':   # .gif is read as a video above
             q = p + '.png'; subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-frames:v', '1', q]); im = cv2.imread(q)
+            if os.path.exists(q): os.remove(q)   # decoded only for the size check and the sheet; not a source file
         else: im = cv2.imread(p)
         ok = im is not None
     if not ok or im is None or im.shape[1] < a.minw: os.remove(p); continue
