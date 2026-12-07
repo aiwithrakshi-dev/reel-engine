@@ -171,10 +171,15 @@ def pull(a):
         if not f['name'].endswith(('.zip', '.jpg', '.png', '.mp4')): continue
         dest = os.path.join(LIB, '_drive', f['name']); os.makedirs(os.path.dirname(dest), exist_ok=True)
         if os.path.exists(dest): continue
-        req = svc.files().get_media(fileId=f['id']); fh = io.FileIO(dest, 'wb'); dl = MediaIoBaseDownload(fh, req)
-        while not dl.next_chunk()[1]: pass
+        # Download to .part and rename only once the file is complete (and unpacked): a pull that stopped half-way used to
+        # leave a truncated file under the final name, which every later pull skipped and never unpacked.
+        part = dest + '.part'; req = svc.files().get_media(fileId=f['id'])
+        with io.FileIO(part, 'wb') as fh:
+            dl = MediaIoBaseDownload(fh, req)
+            while not dl.next_chunk()[1]: pass
         if dest.endswith('.zip'):
-            typ = f['name'].split('_')[0]; zipfile.ZipFile(dest).extractall(os.path.join(LIB, typ if typ.endswith('s') else typ + 's'))
+            typ = f['name'].split('_')[0]; zipfile.ZipFile(part).extractall(os.path.join(LIB, typ if typ.endswith('s') else typ + 's'))
+        os.replace(part, dest)
         print('pulled', f['name'])
 
 
