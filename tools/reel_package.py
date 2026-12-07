@@ -21,7 +21,8 @@ CSS = ('body{font-family:Arial,sans-serif;font-size:11pt;color:#111} h1{font-siz
        'th{background:#f1f1f1;text-align:left} .k{color:#E3121B;font-weight:bold}')
 
 
-def slugify(s): return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')[:48]
+def slugify(s):   # the 48-character cut never ends in '_'; a title with no a-z/0-9 (all Kannada) gives 'reel', not ''
+    return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')[:48].rstrip('_') or 'reel'
 
 
 def fmt(t):   # m:ss.cc; seconds that round up to 60.00 carry into the minute (59.996 -> 1:00.00, not 0:60.00)

@@ -28,6 +28,14 @@ class Slugify(unittest.TestCase):
     def test_never_longer_than_48_characters(self):
         self.assertEqual(len(slugify('word ' * 30)), 48)
 
+    def test_the_cut_at_48_characters_does_not_leave_a_trailing_underscore(self):
+        slug = slugify('abc def ghi jkl mno pqr stu vwx yza bcd efg hij k lmn')   # the 48th character is a space
+        self.assertEqual(slug, 'abc_def_ghi_jkl_mno_pqr_stu_vwx_yza_bcd_efg_hij')
+
+    def test_a_title_with_no_latin_letters_or_digits_still_names_the_files(self):
+        self.assertEqual(slugify('ವಾಟ್ಸಾಪ್ ಆರ್ಡರ್ ಸಿಸ್ಟಮ್'), 'reel')
+        self.assertEqual(slugify('—!'), 'reel')
+
 
 class IsoDate(unittest.TestCase):
     def test_a_yyyy_mm_dd_date_is_kept(self):
