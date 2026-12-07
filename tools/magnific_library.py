@@ -121,6 +121,7 @@ def png512(svg):
 
 def index():
     rows = list(csv.DictReader(open(MANIFEST))) if os.path.exists(MANIFEST) else []
+    os.makedirs(LIB, exist_ok=True)   # no library yet: a first build stopped by the cap, or `index` before any pull/build
     with open(INDEX, 'w', newline='') as f:
         w = csv.DictWriter(f, FIELDS); w.writeheader(); [w.writerow(r) for r in rows]
     return INDEX
