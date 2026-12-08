@@ -1,5 +1,6 @@
 """Tests for tools/memory.py `suggest`: the next template and the free hooks that memory/CONTEXT.md and
-`python3 tools/memory.py suggest` hand to every agent before an edit.
+`python3 tools/memory.py suggest` hand to every agent before an edit; and that a content log it cannot read is never
+logged over.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -82,6 +83,27 @@ class Suggest(unittest.TestCase):
         s = memory.suggest('high')
         self.assertEqual(s['blocked_hooks'], [])
         self.assertEqual(s['hooks'], [h for h, v in HOOKS.items() if v[2] == 'high'][:4])     # engine/hooks.py order
+
+
+class BrokenLog(unittest.TestCase):
+    TEXT = '{"reels": [\n<<<<<<< HEAD\n {"date": "2026-12-01", "title": "a reel", "hook": "neg_flash"}\n'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        patch = mock.patch.object(memory, 'LOG', os.path.join(tmp.name, 'content_log.json'))
+        patch.start(); self.addCleanup(patch.stop)
+        with open(memory.LOG, 'w', encoding='utf-8') as f:
+            f.write(self.TEXT)
+
+    def test_logging_a_reel_stops_and_leaves_the_log_as_it_was(self):
+        with self.assertRaises(SystemExit):
+            memory.log_reel({'date': '2026-12-08', 'title': 'new reel', 'hook': 'zoom_punch'})
+        with open(memory.LOG, encoding='utf-8') as f:
+            self.assertEqual(f.read(), self.TEXT)
+
+    def test_suggest_stops_instead_of_blocking_no_hooks(self):
+        with self.assertRaises(SystemExit):
+            memory.suggest('high')
 
 
 if __name__ == '__main__':

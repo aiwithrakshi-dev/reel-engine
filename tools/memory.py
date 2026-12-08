@@ -17,12 +17,17 @@ LOG, LESSONS, CTX = (os.path.join(MEM, f) for f in ('content_log.json', 'lessons
 
 
 def load():
+    # only a missing log is an empty one: a broken one (a merge conflict, a half-written file) used to read as empty too,
+    # so the next log_reel saved one reel over the whole history and suggest() blocked no hooks
+    if not os.path.exists(LOG): return {'reels': []}
     try:
-        with open(LOG) as f: return json.load(f)
-    except Exception: return {'reels': []}
+        with open(LOG, encoding='utf-8') as f: return json.load(f)
+    except ValueError as e: sys.exit(f'{LOG} cannot be read ({e}): fix it first (nothing was changed)')
 
 
-def save(d): os.makedirs(MEM, exist_ok=True); json.dump(d, open(LOG, 'w'), indent=1, ensure_ascii=False)
+def save(d):
+    os.makedirs(MEM, exist_ok=True)
+    with open(LOG, 'w', encoding='utf-8') as f: json.dump(d, f, indent=1, ensure_ascii=False)
 
 
 def log_reel(man):
