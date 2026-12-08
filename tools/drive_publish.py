@@ -67,7 +67,12 @@ def upload(svc, path, name, parent, mime, as_doc=False):
 
 
 def publish(pkg, dry=False):
-    man = json.load(open(os.path.join(pkg, 'manifest.json')))
+    mp = os.path.join(pkg, 'manifest.json')
+    if not os.path.isfile(mp): sys.exit(f'{mp} not found: build the package first with tools/reel_package.py ... --out {pkg}')
+    man = json.load(open(mp))
+    # checked before sign-in and before any Drive folder is made: a missing file used to stop the upload half-way
+    missing = [f['path'] for f in man['files'] if not os.path.isfile(os.path.join(pkg, f['path']))]
+    if missing: sys.exit(f"{mp} lists files that are not in {pkg}: {', '.join(missing)} (rebuild it with tools/reel_package.py)")
     if dry:
         print(' / '.join(man['drive_path']))
         for f in man['files']: print('   ', f.get('doc_title') or f['path'], '(Google Doc)' if f.get('doc_title') else '')
