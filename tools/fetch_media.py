@@ -8,11 +8,13 @@ watermark removal); a sources.csv records file -> page URL so the reel can credi
 Writes a contact sheet out_dir/sheet.jpg so you can pick the right shot by looking.
 """
 import sys, os, re, csv, argparse, html, urllib.parse, subprocess
-import numpy as np, cv2
 
 ap = argparse.ArgumentParser(); ap.add_argument('url'); ap.add_argument('out'); ap.add_argument('--max', type=int, default=12)
 ap.add_argument('--minw', type=int, default=700); ap.add_argument('--videos', action='store_true', help='videos only')
-ap.add_argument('--start', type=int, default=0, help='first file index (append to an existing folder)'); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+ap.add_argument('--start', type=int, default=0, help='first file index (append to an existing folder)'); a = ap.parse_args()
+try: import numpy as np, cv2   # imported after the arguments, so --help and a usage error work without OpenCV
+except ImportError as e: sys.exit(f'fetch_media.py needs numpy and OpenCV ({e}): pip install -r requirements.txt')
+os.makedirs(a.out, exist_ok=True)
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
 
 def get(url, path):
