@@ -19,7 +19,12 @@ ap = argparse.ArgumentParser(); ap.add_argument('reel_dir'); ap.add_argument('--
 ap.add_argument('--energy', default='high', choices=['high', 'medium', 'calm'], help="the topic energy column of hook_log.md")
 ap.add_argument('--notes', default=''); ap.add_argument('--brand', default='aiwithrakshith.global')
 a = ap.parse_args()
-job = json.load(open(os.path.join(a.reel_dir, 'job.json')))
+jp = os.path.join(a.reel_dir, 'job.json')
+if not os.path.isfile(jp): sys.exit(f"{jp} not found: <reel_dir> is the folder with the reel's job.json")
+job = json.load(open(jp))
+# both logs need these: a job.json without one used to add the hook_log.md row, then stop before content_log.json
+missing = [k for k in ('template', 'hook', 'duration') if k not in job]
+if missing: sys.exit(f"{jp} has no {', '.join(missing)}: nothing was logged")
 music = os.path.splitext(os.path.basename(job.get('music', '')))[0]
 title = job.get('title') or os.path.basename(os.path.abspath(a.reel_dir))
 row = (f"| {a.date} | {title} (/temp-{job['template']}) | {a.brand} / English | {a.energy} | `{job['hook']}` | "
