@@ -5,8 +5,12 @@
 // Every page carries the "AI with Rakshith" watermark (floating image behind the text in the header), a brand header and
 // a page-numbered footer.
 const fs = require('fs');
-const d = require('docx');
 const [specPath, wmPath, out] = process.argv.slice(2);
+if (!out) {                                   // was a TypeError about an undefined path
+  console.error('usage: node tools/dm_doc.js <spec.json> <watermark.png> <out.docx>  (tools/reel_outputs.py runs it for you)');
+  process.exit(2);
+}
+const d = require('docx');
 const S = JSON.parse(fs.readFileSync(specPath, 'utf8'));
 const RED = 'E3121B', INK = '1A1A1F', GREY = '6B6B73', FONT = 'Arial';
 const W = 11906, H = 16838, M = 1134;          // A4, 2 cm margins
