@@ -137,9 +137,7 @@ def main():
         open(os.path.join(a.out, 'caption.txt'), 'w').write(cap + extra); open(os.path.join(a.out, 'dm_message.txt'), 'w').write(post['dm_message'] + '\n')
         files.append(dict(path='dm_message.txt', kind='dm_message', mime='text/plain', doc_title=f'{a.title} — DM reply'))
         if post.get('dm_doc'):
-            import re as _re
-            name = _re.sub(r'[^a-z0-9]+', '_', post['dm_doc']['title'].lower()).strip('_')[:40]
-            dx, pdf = RO.dm_doc(post['dm_doc'], os.path.join(a.out, f'{slug}_dm_{name}'), a.out)
+            dx, pdf = RO.dm_doc(post['dm_doc'], os.path.join(a.out, f"{slug}_dm_{RO.dm_doc_name(post['dm_doc']['title'])}"), a.out)
             files += [dict(path=os.path.basename(pdf), kind='dm_doc_pdf', mime='application/pdf'),
                       dict(path=os.path.basename(dx), kind='dm_doc_docx', mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document')]
         bad = [k for k, v in RO.caption_checks(post) if not v]

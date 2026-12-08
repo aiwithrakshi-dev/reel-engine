@@ -87,6 +87,10 @@ def watermark_png(path, text='AI with Rakshith'):
     im.rotate(35, resample=Image.BICUBIC).save(path)
 
 
+def dm_doc_name(title):   # cut like reel_package.slugify: never ends in '_', and an all-Kannada title gives 'doc', not ''
+    return re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')[:40].rstrip('_') or 'doc'
+
+
 def dm_doc(spec, out_base, workdir):
     wm = os.path.join(workdir, 'watermark.png'); watermark_png(wm, spec.get('watermark', 'AI with Rakshith'))
     js = os.path.join(workdir, 'dm_spec.json'); json.dump(spec, open(js, 'w'), ensure_ascii=False)
@@ -114,8 +118,7 @@ def main():
     open(os.path.join(a.out, 'caption.txt'), 'w').write(cap + extra); res['caption'] = cap
     open(os.path.join(a.out, 'dm_message.txt'), 'w').write(post['dm_message'] + '\n')
     if post.get('dm_doc'):
-        name = re.sub(r'[^a-z0-9]+', '_', post['dm_doc']['title'].lower()).strip('_')[:40]
-        res['dm_doc'] = dm_doc(post['dm_doc'], os.path.join(a.out, f'{slug}_dm_{name}'), a.out)
+        res['dm_doc'] = dm_doc(post['dm_doc'], os.path.join(a.out, f"{slug}_dm_{dm_doc_name(post['dm_doc']['title'])}"), a.out)
     checks = caption_checks(post)
     rep = '# Instagram outputs\n\n| Check | Result |\n|---|---|\n' + ''.join(f"| {k} | {'PASS' if v else 'FIX'} |\n" for k, v in checks)
     open(os.path.join(a.out, 'outputs_report.md'), 'w').write(rep)

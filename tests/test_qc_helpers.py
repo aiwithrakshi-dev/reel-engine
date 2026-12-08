@@ -1,5 +1,6 @@
 """Tests for the pure QC helpers that decide PASS / FIX on a delivery: tools/qc_audit.py (headline holds from the
-typing logs, SRT line lengths) and tools/reel_outputs.py (the Instagram caption checks on post.json).
+typing logs, SRT line lengths) and tools/reel_outputs.py (the Instagram caption checks on post.json, and the file
+name of the DM document).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -13,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from qc_audit import tlog_holds, srt_check
-from reel_outputs import caption_checks
+from reel_outputs import caption_checks, dm_doc_name
 
 POSTS = [os.path.join(ROOT, 'examples', d, 'post.json') for d in ('day24_gemini4', 'day7_kling4_temp2')]
 
@@ -119,6 +120,19 @@ class CaptionChecks(unittest.TestCase):
         self.assertEqual(self.failed(self.edited(alt_text='Rakshith talks about Gemini.')), ['alt text present (SEO)'])
         post = copy.deepcopy(self.post); del post['alt_text']
         self.assertEqual(self.failed(post), ['alt text present (SEO)'])
+
+
+
+class DmDocName(unittest.TestCase):
+    def test_title_becomes_lowercase_words_joined_by_underscores(self):
+        self.assertEqual(dm_doc_name('Gemini 4: the 7-step checklist'), 'gemini_4_the_7_step_checklist')
+
+    def test_the_cut_at_40_characters_does_not_leave_a_trailing_underscore(self):
+        name = dm_doc_name('abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi')   # the 40th character is a space
+        self.assertEqual(name, 'abcdefghi_abcdefghi_abcdefghi_abcdefghi')
+
+    def test_a_title_with_no_latin_letters_or_digits_still_names_the_file(self):
+        self.assertEqual(dm_doc_name('ವಾಟ್ಸಾಪ್ ಆರ್ಡರ್ ಚೆಕ್‌ಲಿಸ್ಟ್'), 'doc')
 
 
 if __name__ == '__main__':
