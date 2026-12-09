@@ -21,7 +21,7 @@ ap.add_argument('--notes', default=''); ap.add_argument('--brand', default='aiwi
 a = ap.parse_args()
 jp = os.path.join(a.reel_dir, 'job.json')
 if not os.path.isfile(jp): sys.exit(f"{jp} not found: <reel_dir> is the folder with the reel's job.json")
-job = json.load(open(jp))
+with open(jp, encoding='utf-8') as f: job = json.load(f)
 # both logs need these: a job.json without one used to add the hook_log.md row, then stop before content_log.json
 missing = [k for k in ('template', 'hook', 'duration') if k not in job]
 if missing: sys.exit(f"{jp} has no {', '.join(missing)}: nothing was logged")
@@ -30,10 +30,11 @@ title = job.get('title') or os.path.basename(os.path.abspath(a.reel_dir))
 row = (f"| {a.date} | {title} (/temp-{job['template']}) | {a.brand} / English | {a.energy} | `{job['hook']}` | "
        f"music {music}, ~20 dB under the voice{('; ' + a.notes) if a.notes else ''} |\n")
 p = os.path.join(HERE, '..', 'skill', 'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md')
-lines = open(p).read().splitlines(keepends=True)
+# UTF-8, as qc_audit.py and script_gen.py read it: titles can hold Kannada and dashes
+with open(p, encoding='utf-8') as f: lines = f.read().splitlines(keepends=True)
 i = next(k for k, l in enumerate(lines) if l.startswith('|---')) + 1
 if row not in lines: lines.insert(i, row)
-open(p, 'w').write(''.join(lines))
+with open(p, 'w', encoding='utf-8') as f: f.write(''.join(lines))
 memory.log_reel(dict(date=a.date, title=title, brand=a.brand, lang='en', template=job['template'], hook=job['hook'],
                      duration=job['duration'], notes=(f'music {music}. ' + a.notes).strip(),
                      headlines=[h['big'] for h in job.get('headlines', [])]))

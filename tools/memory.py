@@ -31,7 +31,8 @@ def save(d):
 
 
 def log_reel(man):
-    if isinstance(man, str): man = json.load(open(man))
+    if isinstance(man, str):
+        with open(man, encoding='utf-8') as f: man = json.load(f)
     d = load(); key = (man.get('date'), man.get('title'))
     d['reels'] = [r for r in d['reels'] if (r.get('date'), r.get('title')) != key]
     d['reels'].insert(0, {k: man.get(k) for k in ('date', 'title', 'brand', 'lang', 'template', 'hook', 'duration', 'drive', 'qc', 'notes', 'headlines')})
@@ -65,7 +66,7 @@ def write_context():
          '## Templates', '| /temp | name | best for | energy |', '|---|---|---|---|']
     L += [f"| /temp-{n} | {t['name']} | {t['best_for']} | {t['energy']} |" for n, t in TEMPLATES.items()]
     try:
-        di = json.load(open(os.path.join(MEM, 'drive_index.json')))
+        with open(os.path.join(MEM, 'drive_index.json'), encoding='utf-8') as f: di = json.load(f)
         L += ['', '## Google Drive', f"- Social Media root: {di['social_media_root']['url']} (id `{di['social_media_root']['id']}`)",
               f"- Months: {', '.join(f'{k} `{v}`' for k, v in di['months'].items())}", f"- Days: {', '.join(f'{k} `{v}`' for k, v in di['days'].items())}",
               '- Layout: Social Media / YYYY-MM Month / Day DD - YYYY-MM-DD / <reel title> / video, thumbnail, Caption (Doc), Timeline (Doc)',
@@ -79,8 +80,14 @@ def write_context():
           f"- Least-used templates lately: {', '.join(f'/temp-{t}' for t in s['templates'])}",
           f"- Free hooks: {', '.join(f'`{h}`' for h in s['hooks'])} (run `tools/memory.py suggest --energy high|medium|calm`)", '',
           '## Lessons (from Rakshith — keep applying)']
-    L += open(LESSONS).read().strip().splitlines() if os.path.exists(LESSONS) else ['- (none yet)']
-    os.makedirs(MEM, exist_ok=True); open(CTX, 'w').write('\n'.join(L) + '\n'); return CTX
+    # UTF-8 like content_log.json and the tools that read these files: titles and lessons hold Kannada and dashes, which
+    # the platform encoding (cp1252 on Windows) cannot write, or writes as bytes no UTF-8 reader can decode
+    if os.path.exists(LESSONS):
+        with open(LESSONS, encoding='utf-8') as f: L += f.read().strip().splitlines()
+    else: L += ['- (none yet)']
+    os.makedirs(MEM, exist_ok=True)
+    with open(CTX, 'w', encoding='utf-8') as f: f.write('\n'.join(L) + '\n')
+    return CTX
 
 
 if __name__ == '__main__':
@@ -92,5 +99,5 @@ if __name__ == '__main__':
     elif a.cmd == 'suggest': print(json.dumps(suggest(a.energy), indent=1))
     elif a.cmd == 'log': log_reel(a.arg); print(write_context())
     else:
-        with open(LESSONS, 'a') as f: f.write(f'- {datetime.date.today()}: {a.arg}\n')
+        with open(LESSONS, 'a', encoding='utf-8') as f: f.write(f'- {datetime.date.today()}: {a.arg}\n')
         print(write_context())
