@@ -1,6 +1,6 @@
 """Tests for the pure QC helpers that decide PASS / FIX on a delivery: tools/qc_audit.py (headline holds from the
-typing logs, SRT line lengths) and tools/reel_outputs.py (the Instagram caption checks on post.json, and the file
-name of the DM document).
+typing logs, SRT line lengths) and tools/reel_outputs.py (the Instagram caption checks on post.json, what post.json
+must hold before a package is built, and the file name of the DM document).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -14,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from qc_audit import tlog_holds, srt_check
-from reel_outputs import caption_checks, dm_doc_name
+from reel_outputs import caption_checks, dm_doc_name, post_problems, POST_KEYS
 
 POSTS = [os.path.join(ROOT, 'examples', d, 'post.json') for d in ('day24_gemini4', 'day7_kling4_temp2')]
 
@@ -121,6 +121,46 @@ class CaptionChecks(unittest.TestCase):
         post = copy.deepcopy(self.post); del post['alt_text']
         self.assertEqual(self.failed(post), ['alt text present (SEO)'])
 
+
+class PostProblems(unittest.TestCase):
+    NEED = ('slug', 'keyword') + POST_KEYS   # everything reel_outputs.py and reel_package.py read
+
+    def setUp(self):
+        with open(POSTS[0], encoding='utf-8') as f:
+            self.post = json.load(f)
+
+    def edited(self, **changes):
+        post = copy.deepcopy(self.post); post.update(changes)
+        return post
+
+    def test_shipped_posts_are_complete(self):
+        for path in POSTS:
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(post_problems(json.load(f), self.NEED), [], path)
+
+    def test_every_missing_key_is_named(self):
+        post = copy.deepcopy(self.post); del post['pinned_comment']; del post['slug']
+        self.assertEqual(post_problems(post, self.NEED), ['no "slug"', 'no "pinned_comment"'])
+
+    def test_a_caption_written_as_one_string_or_left_empty(self):
+        for caption in (' '.join(self.post['caption']), []):
+            self.assertEqual(post_problems(self.edited(caption=caption)), ['"caption" must be a list of lines (strings)'])
+
+    def test_hashtags_must_be_a_list_with_at_least_one_tag(self):
+        for tags in ('#gemini4 #aiwithrakshith', []):
+            self.assertEqual(post_problems(self.edited(hashtags=tags)), ['"hashtags" must be a list of strings'])
+
+    def test_seo_keywords_written_as_one_string(self):
+        post = self.edited(seo_keywords='Kling 4.0')
+        self.assertEqual(post_problems(post), ['"seo_keywords" must be a list of strings'])
+        self.assertEqual([name for name, ok in caption_checks(post) if not ok], [])   # caption_checks alone passes it
+
+    def test_a_dm_document_needs_a_title(self):
+        doc = copy.deepcopy(self.post['dm_doc']); del doc['title']
+        self.assertEqual(post_problems(self.edited(dm_doc=doc)), ['"dm_doc" needs a "title"'])
+
+    def test_not_a_json_object(self):
+        self.assertEqual(post_problems(['caption']), ['it is not a JSON object'])
 
 
 class DmDocName(unittest.TestCase):

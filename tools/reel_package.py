@@ -105,6 +105,9 @@ def main():
     missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
                                          ('thumb', a.thumb)] if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
+    if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
+        import reel_outputs as RO; post = RO.read_post(a.post, RO.POST_KEYS + ('keyword',), ap.error)
+    else: post = None
     job = json.load(open(a.job)) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
@@ -117,7 +120,6 @@ def main():
         thumbnail(vid, min(t, dur - 0.1), th, tg)
     meta = {'date': a.date, 'brand': a.brand, 'template': f"/temp-{n} {spec['name']}", 'hook': job.get('hook'), 'duration': f'{dur:.2f} s',
             'video': os.path.basename(vid), 'reference style': spec['ref']}
-    post = json.load(open(a.post)) if a.post else None
     if post: cap = '\n'.join(post['caption']) + '\n\n' + ' '.join(post['hashtags'])
     else: cap = open(a.caption).read()
     open(os.path.join(a.out, 'caption.html'), 'w').write(caption_html(a.title, cap, meta))

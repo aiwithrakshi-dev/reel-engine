@@ -78,6 +78,34 @@ def caption_checks(post):
             ('alt text present (SEO)', len(post.get('alt_text', '')) >= 40)]
 
 
+# keys both tools read from post.json; reel_package.py also needs "keyword", reel_outputs.py "slug"
+POST_KEYS = ('caption', 'hashtags', 'alt_text', 'pinned_comment', 'dm_message')
+
+
+def post_problems(post, need=POST_KEYS):
+    """What in post.json would stop or spoil the package, found before any file is built. A missing key used to stop
+    reel_package.py with a KeyError after the 4K master; a caption written as one string was joined letter by letter,
+    and seo_keywords written as one string passed the keyword check on any single letter of it."""
+    if not isinstance(post, dict): return ['it is not a JSON object']
+    probs = [f'no "{k}"' for k in need if k not in post]
+    strings = lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)
+    if 'caption' in post and not (strings(post['caption']) and post['caption']): probs.append('"caption" must be a list of lines (strings)')
+    if 'hashtags' in post and not (strings(post['hashtags']) and post['hashtags']): probs.append('"hashtags" must be a list of strings')
+    if 'seo_keywords' in post and not strings(post['seo_keywords']): probs.append('"seo_keywords" must be a list of strings')
+    if 'dm_doc' in post and not (isinstance(post['dm_doc'], dict) and 'title' in post['dm_doc']): probs.append('"dm_doc" needs a "title"')
+    return probs
+
+
+def read_post(path, need, error):
+    """post.json, or error(message) (argparse's ap.error) when it cannot be read or post_problems() finds anything."""
+    try:
+        with open(path, encoding='utf-8') as f: post = json.load(f)
+    except ValueError as e: error(f'{path} is not valid JSON: {e}')
+    probs = post_problems(post, need)
+    if probs: error(f'{path}: ' + '; '.join(probs))
+    return post
+
+
 def watermark_png(path, text='AI with Rakshith'):
     S = 1600; im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     f = ImageFont.truetype(font_path('InterTight%5Bwght%5D.ttf'), 150)
@@ -105,7 +133,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--post', required=True)
     ap.add_argument('--out', required=True); ap.add_argument('--thumb'); ap.add_argument('--thumb-t', type=float, default=2.0)
     ap.add_argument('--no-4k', action='store_true'); a = ap.parse_args()
-    post = json.load(open(a.post)); os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
+    post = read_post(a.post, ('slug',) + POST_KEYS, ap.error); os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
     th, tg = (os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg'))
     thumbnail(a.video, th, tg, a.thumb_t, a.thumb); res['thumbnail'] = th
     if post.get('thumb_title'): title_overlay(th, post['thumb_title'], post.get('thumb_sub'), tg)
