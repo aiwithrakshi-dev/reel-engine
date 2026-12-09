@@ -27,10 +27,24 @@ def label(img, text):
     d.rounded_rectangle((60, 1720, 60 + 26 * len(text) + 40, 1800), 18, fill=(0, 0, 0))
     d.text((80, 1735), text, font=f, fill=(255, 255, 255)); return np.asarray(im)
 
+def xy(s):   # "530x840" or "530" used to stop in a ValueError traceback, "530,840,1" only after ffmpeg had started writing --out
+    try: x, y = (int(v) for v in s.split(','))
+    except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a face centre in pixels, X,Y (e.g. 540,760)')
+    return x, y
+
+
+def frame_count(s):
+    n = int(s)
+    if n < 1: raise argparse.ArgumentTypeError(f'{s} frames: each hook needs at least 1')
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('video'); ap.add_argument('--start', type=float, default=0.25)
-    ap.add_argument('--face', default='540,760'); ap.add_argument('--seg', type=int, default=66); ap.add_argument('--out', default='hooks_preview.mp4')
-    a = ap.parse_args(); face = tuple(int(v) for v in a.face.split(','))
+    ap.add_argument('--face', type=xy, default='540,760', help='face centre X,Y on the 1080x1920 frame (default 540,760)')
+    ap.add_argument('--seg', type=frame_count, default=66, help='frames per hook (default 66 = 1.1 s at 60 fps)')
+    ap.add_argument('--out', default='hooks_preview.mp4')
+    a = ap.parse_args(); face = a.face
     base = read_frames(a.video, a.start, a.seg)
     ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', '60', '-i', '-',
                            '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', a.out], stdin=subprocess.PIPE)
