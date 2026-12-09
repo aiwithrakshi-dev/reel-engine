@@ -53,13 +53,24 @@ def overlay(img):
     return Image.alpha_composite(im, shade).convert("RGB")
 
 
+def above_zero(kind):
+    # --fps 0 or below made ffmpeg fail and the run still ended "0 sheet(s) written" with exit 0; --cols / --rows 0
+    # crashed (a broken pipe, or "cannot write empty image")
+    def check(s):
+        v = kind(s)
+        if v <= 0: raise argparse.ArgumentTypeError(f"{s} must be above 0")
+        return v
+    check.__name__ = kind.__name__   # argparse names it in "invalid float value"
+    return check
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
-    ap.add_argument("--fps", type=float, default=12, help="audit rate (>= 12 recommended)")
+    ap.add_argument("--fps", type=above_zero(float), default=12, help="audit rate (>= 12 recommended)")
     ap.add_argument("--out", default="qc")
-    ap.add_argument("--cols", type=int, default=12)
-    ap.add_argument("--rows", type=int, default=6)
+    ap.add_argument("--cols", type=above_zero(int), default=12)
+    ap.add_argument("--rows", type=above_zero(int), default=6)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     info = probe(a.video)
@@ -85,6 +96,8 @@ def main():
             sheet.save(os.path.join(a.out, f"safe_zone_sheet_{page:02d}.png")); page += 1; k = 0
     if k:
         sheet.save(os.path.join(a.out, f"safe_zone_sheet_{page:02d}.png")); page += 1
+    if not page:   # nothing to look at is a failed check, not a pass
+        sys.exit(f"no frames could be read from {a.video}, so no sheet was written")
     print(f"{page} sheet(s) written to {a.out}/ at {a.fps} fps. Green = safe box {SAFE}, cyan = 3:4 grid crop.")
 
 
