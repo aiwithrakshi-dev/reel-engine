@@ -12,7 +12,7 @@
 #   track  = CaptionTrack(chunks, mode='karaoke', y_bottom=1245)
 #   track.draw(canvas, t)                       # canvas float32 HxWx3 (0..255), t in reel seconds
 #   write_srt(chunks, 'captions.srt')
-import os, re, math
+import os, re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -32,6 +32,8 @@ def _find(name):
 
 _fc = {}
 def font(weight, size, italic):
+    """Cached Inter Tight font at one weight of the variable font (e.g. 700); `italic` picks the Italic file. A file
+    without a weight axis is used as it is."""
     k = (weight, size, italic)
     if k not in _fc:
         f = ImageFont.truetype(_find('InterTight-Italic%5Bwght%5D.ttf' if italic else 'InterTight%5Bwght%5D.ttf'), size)
@@ -85,6 +87,8 @@ def phrases_to_chunks(phrases, max_words=5, max_chars=30):
 
 
 def write_srt(chunks, path):
+    """Write the chunks (from chunk_words or phrases_to_chunks) to `path` as a UTF-8 SRT file, one cue per chunk, with
+    spaces and commas stripped from both ends of each cue's text."""
     def ts(x):
         ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
         return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
@@ -167,12 +171,17 @@ class CaptionTrack:
         self._cache = {}; self.boxes = []
 
     def at(self, t):
+        """The chunk on screen at reel time t (start <= t < end), or None before the first, after the last, between
+        chunks, or inside a `hidden` span."""
         if any(a <= t < b for a, b in self.hidden): return None
         for c in self.chunks:
             if c['start'] <= t < c['end']: return c
         return None
 
     def draw(self, canvas, t):
+        """Draw the caption for reel time t onto `canvas` (float32 H x W x 3, 0..255) in place and return the box
+        (x0, y0, x1, y1) it covers, or None when no caption shows at t. Every box drawn is also kept in self.boxes.
+        Raises ValueError if the box touches `face_box` or any `avoid` box, so a layout mistake fails the render."""
         c = self.at(t)
         if c is None: return None
         words = [_clean(w[0], upper=self.mode == 'chip') for w in c['words']]
