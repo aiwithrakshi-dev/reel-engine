@@ -16,11 +16,14 @@ LIB = os.environ.get('REEL_ASSETS') or os.path.join(WORK, 'assets')
 
 @functools.lru_cache(None)
 def rows():
+    """Rows of the library's asset_index.csv (type, theme, file, ...) as dicts; [] when the library has no index."""
     p = os.path.join(LIB, 'asset_index.csv')
     return list(csv.DictReader(open(p))) if os.path.exists(p) else []
 
 
 def files(kind, theme):
+    """Absolute paths of every `kind` ('icon', 'vector', 'photo', ...) asset of one theme: the index rows when there
+    are any, else whatever sits in LIB/<kind>s/<theme>/ (sorted)."""
     r = [x for x in rows() if x['type'] == kind and x['theme'] == theme]
     if r: return [os.path.join(LIB, x['file']) for x in r]
     return sorted(glob.glob(os.path.join(LIB, kind + 's', theme, '*')))
@@ -31,6 +34,9 @@ def _hex(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2,
 
 @functools.lru_cache(512)
 def icon(theme, n=0, size=128, tint=None):
+    """The n-th icon of `theme` (n wraps round the theme's icons) as a size x size RGBA uint8 array. An SVG icon is
+    converted once to a 512 px PNG next to the icons (cairosvg, else rsvg-convert). `tint` ('#RRGGBB') recolours the
+    icon and keeps its alpha. Raises FileNotFoundError when the theme has no icons or an SVG cannot be converted."""
     fs = files('icon', theme)
     if not fs: raise FileNotFoundError(f'no icons for theme "{theme}" in {LIB} - run tools/magnific_library.py pull')
     src = fs[n % len(fs)]; png = src.replace(os.sep + 'icons' + os.sep, os.sep + 'icons_png512' + os.sep)[:-4] + '.png'
@@ -40,6 +46,9 @@ def icon(theme, n=0, size=128, tint=None):
             import cairosvg; cairosvg.svg2png(url=src, write_to=png, output_width=512, output_height=512)
         except Exception:
             os.system(f'rsvg-convert -w 512 -h 512 -o "{png}" "{src}"')
+        if not os.path.exists(png):
+            raise FileNotFoundError(f'could not turn {src} into a PNG: install cairosvg (pip install cairosvg) '
+                                    f'or rsvg-convert (librsvg), or put PNG icons in the library')
     im = Image.open(png if src.endswith('.svg') else src).convert('RGBA').resize((size, size), Image.LANCZOS)
     a = np.asarray(im).copy()
     if tint: a[..., :3] = _hex(tint)
@@ -47,6 +56,7 @@ def icon(theme, n=0, size=128, tint=None):
 
 
 def image(kind_theme, n=0):
+    """The n-th jpg/png of a 'kind/theme' reference such as 'vectors/tech-bg' as an H x W x 3 float32 array (0..255)."""
     kind, theme = kind_theme.split('/', 1); kind = kind.rstrip('s')
     fs = [f for f in files(kind, theme) if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
     if not fs: raise FileNotFoundError(f'no {kind_theme} images in {LIB}')
@@ -61,6 +71,7 @@ def pick(ref, size=96, tint=None):
 
 
 def available():
+    """What the library holds, as {type: {theme: number of files}}, counted from asset_index.csv."""
     out = {}
     for r in rows(): out.setdefault(r['type'], {}).setdefault(r['theme'], 0); out[r['type']][r['theme']] += 1
     return out
