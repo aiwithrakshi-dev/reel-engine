@@ -21,6 +21,18 @@ CSS = ('body{font-family:Arial,sans-serif;font-size:11pt;color:#111} h1{font-siz
        'th{background:#f1f1f1;text-align:left} .k{color:#E3121B;font-weight:bold}')
 
 
+def _read(path):
+    with open(path) as f: return f.read()
+
+
+def _write(path, text):
+    with open(path, 'w') as f: f.write(text)
+
+
+def _load_json(path):
+    with open(path) as f: return json.load(f)
+
+
 def slugify(s):   # the 48-character cut never ends in '_'; a title with no a-z/0-9 (all Kannada) gives 'reel', not ''
     return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')[:48].rstrip('_') or 'reel'
 
@@ -31,11 +43,14 @@ def fmt(t):   # m:ss.cc; seconds that round up to 60.00 carry into the minute (5
 
 
 def thumbnail(video, t, out, grid_out):
+    """Grab the frame at t seconds as the 1080x1920 cover JPEG (out), and crop the 1080x1440 3:4 profile-grid version from y 240 (grid_out)."""
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out], check=True)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', grid_out], check=True)
 
 
 def caption_html(title, caption, meta):
+    """The caption Doc (HTML that drive_publish.py uploads as a Google Doc): the caption text line by line to copy-paste, a
+    PASS/CHECK table (2-4 text lines, first line <= 125 characters, 3-5 hashtags, all lowercase) and the meta table."""
     lines = [l for l in caption.strip().splitlines()]
     body = ''.join(f'<p>{html.escape(l) if l.strip() else "&nbsp;"}</p>' for l in lines)
     tags = re.findall(r'#\w+', caption)
@@ -50,6 +65,9 @@ def caption_html(title, caption, meta):
 
 
 def timeline_html(title, job, spec, meta, qc=None):
+    """The edit-timeline Doc (HTML): every hook, label, headline, scene in/out, banner and flash from the job in time order,
+    the spoken words grouped by second (job['words'] is a list of [word, start, end] or the path of a JSON file holding one;
+    words are glossary-fixed and cut at job['duration']), the rules applied, and the QC table when qc (the text of qc_report.md) is given."""
     ev = [(0.0, 'HOOK', f"{job.get('hook')} (accent {spec['palette']['accent']}) + impact SFX")]
     for h in job.get('headlines', []):
         ev.append((h['label_t'], 'LABEL', h['label'])); ev.append((h['big_t'], 'HEADLINE', h['big']))
@@ -60,7 +78,7 @@ def timeline_html(title, job, spec, meta, qc=None):
     if job.get('banner'): ev.append((job['banner'][0], 'BANNER', f"{job['banner'][2]} / {job['banner'][3]}"))
     for t in job.get('flash', []): ev.append((t, 'FLASH', 'full-colour word flash'))
     ev.sort(key=lambda e: e[0])
-    words = job['words'] if isinstance(job['words'], list) else json.load(open(job['words']))
+    words = job['words'] if isinstance(job['words'], list) else _load_json(job['words'])
     from template_render import fix_words
     words = fix_words([tuple(w) for w in words], job.get('glossary'))
     words = [w for w in words if w[1] < job['duration']]
@@ -86,6 +104,8 @@ def iso_date(s):   # names the Drive day folder; a bad one used to fail only at 
 
 
 def qc_html(md):
+    """The table of qc_report.md as HTML for the timeline Doc: a heading made from the line containing 'Result', then one row
+    per table row (the header row and the |---| rule are skipped)."""
     rows = [l.strip().strip('|').split('|') for l in md.splitlines() if l.startswith('|') and '---' not in l][1:]
     res = next((l.replace('*', '') for l in md.splitlines() if 'Result' in l), '')
     return (f'<h2>QC — {html.escape(res)}</h2><table><tr><th>check</th><th>result</th><th>detail</th></tr>'
@@ -108,7 +128,7 @@ def main():
     if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
         import reel_outputs as RO; post = RO.read_post(a.post, RO.POST_KEYS + ('keyword',), ap.error)
     else: post = None
-    job = json.load(open(a.job)) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
+    job = _load_json(a.job) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
     dur = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', vid], capture_output=True, text=True).stdout)
@@ -121,9 +141,9 @@ def main():
     meta = {'date': a.date, 'brand': a.brand, 'template': f"/temp-{n} {spec['name']}", 'hook': job.get('hook'), 'duration': f'{dur:.2f} s',
             'video': os.path.basename(vid), 'reference style': spec['ref']}
     if post: cap = '\n'.join(post['caption']) + '\n\n' + ' '.join(post['hashtags'])
-    else: cap = open(a.caption).read()
-    open(os.path.join(a.out, 'caption.html'), 'w').write(caption_html(a.title, cap, meta))
-    open(os.path.join(a.out, 'timeline.html'), 'w').write(timeline_html(a.title, job, spec, meta, open(a.qc).read() if a.qc else None))
+    else: cap = _read(a.caption)
+    _write(os.path.join(a.out, 'caption.html'), caption_html(a.title, cap, meta))
+    _write(os.path.join(a.out, 'timeline.html'), timeline_html(a.title, job, spec, meta, _read(a.qc) if a.qc else None))
     files = [dict(path=os.path.basename(vid), kind='video', mime='video/mp4'), dict(path=os.path.basename(th), kind='thumbnail', mime='image/jpeg'),
              dict(path=os.path.basename(tg), kind='thumbnail_grid', mime='image/jpeg'),
              dict(path='caption.html', kind='caption', mime='text/html', doc_title=f'{a.title} — Caption'),
@@ -136,7 +156,7 @@ def main():
             v4k = os.path.join(a.out, f'{slug}_4k_60fps.mp4'); RO.master_4k(vid, v4k)
             files.insert(1, dict(path=os.path.basename(v4k), kind='video_4k', mime='video/mp4'))
         extra = f"\n\n---\nAlt text:\n{post['alt_text']}\n\nPinned comment:\n{post['pinned_comment']}\n\nDM reply (comment {post['keyword']}):\n{post['dm_message']}\n"
-        open(os.path.join(a.out, 'caption.txt'), 'w').write(cap + extra); open(os.path.join(a.out, 'dm_message.txt'), 'w').write(post['dm_message'] + '\n')
+        _write(os.path.join(a.out, 'caption.txt'), cap + extra); _write(os.path.join(a.out, 'dm_message.txt'), post['dm_message'] + '\n')
         files.append(dict(path='dm_message.txt', kind='dm_message', mime='text/plain', doc_title=f'{a.title} — DM reply'))
         if post.get('dm_doc'):
             dx, pdf = RO.dm_doc(post['dm_doc'], os.path.join(a.out, f"{slug}_dm_{RO.dm_doc_name(post['dm_doc']['title'])}"), a.out)
@@ -145,12 +165,11 @@ def main():
         bad = [k for k, v in RO.caption_checks(post) if not v]
         print('caption checks:', 'PASS' if not bad else 'FIX ' + '; '.join(bad))
     if a.qc:
-        shutil.copy(a.qc, os.path.join(a.out, 'qc_report.md'))
-        pass  # QC table is inside the timeline Doc; qc_report.md stays in the package folder
+        shutil.copy(a.qc, os.path.join(a.out, 'qc_report.md'))   # the QC table is also inside the timeline Doc
     d = datetime.date.fromisoformat(a.date)
     man = dict(title=a.title, slug=slug, date=a.date, brand=a.brand, template=n, hook=job.get('hook'), duration=round(dur, 2),
                drive_path=['Social Media', d.strftime('%Y-%m %B'), f'Day {d.day:02d} - {a.date}', a.title], files=files)
-    json.dump(man, open(os.path.join(a.out, 'manifest.json'), 'w'), indent=1)
+    with open(os.path.join(a.out, 'manifest.json'), 'w') as f: json.dump(man, f, indent=1)
     print('package ->', a.out, '| drive:', ' / '.join(man['drive_path']))
 
 
