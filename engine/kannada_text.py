@@ -18,13 +18,13 @@ except ImportError:  # pip install regex
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths import FONT_DIRS
 KN = re.compile(r'[ಀ-೿‌‍]')
 RAQM = ImageFont.Layout.RAQM if features.check('raqm') else ImageFont.Layout.BASIC
 
 
 def _find(name):
+    """Path of font file `name` in the first FONT_DIRS folder that has it; FileNotFoundError says which file to add."""
     for d in FONT_DIRS:
         if d and os.path.exists(os.path.join(d, name)): return os.path.join(d, name)
     raise FileNotFoundError(f'{name} not found; put NotoSansKannada[wdth,wght].ttf and InterTight in work/fonts')
@@ -32,6 +32,9 @@ def _find(name):
 
 _fc = {}
 def _font(kind, size, weight):
+    """Cached PIL font for one script: kind 'kn' = Noto Sans Kannada, anything else = Inter Tight Italic.
+    `weight` sets the variable font's weight axis (the Kannada font's width axis is pinned to 100); a font file without
+    those axes is used as it is."""
     k = (kind, size, weight)
     if k not in _fc:
         name = 'NotoSansKannada%5Bwdth,wght%5D.ttf' if kind == 'kn' else 'InterTight-Italic%5Bwght%5D.ttf'
@@ -59,6 +62,8 @@ def clusters(text):
 
 
 def reveal(text, n):
+    """The first `n` grapheme clusters of `text`, for type-on: call it for n = 0 .. len(clusters(text)), one per frame.
+    An `n` past the end gives the whole text."""
     return ''.join(clusters(text)[:n])
 
 
@@ -95,4 +100,5 @@ def render_text(text, size=52, color=(255, 255, 255), weight=500, shear=10, shad
 
 
 def has_kannada(text):
+    """True if `text` has any Kannada character (or a ZWJ / ZWNJ), i.e. it needs render_text()'s Kannada font run."""
     return bool(KN.search(text))
