@@ -26,6 +26,8 @@ FOLDER = 'application/vnd.google-apps.folder'; DOC = 'application/vnd.google-app
 
 
 def service():
+    """An authorised Drive v3 client: a service account when REEL_DRIVE_SA is set, otherwise the OAuth desktop client in
+    ~/.reel_engine (the first run opens a browser and stores token.json; later runs reuse or refresh it)."""
     from googleapiclient.discovery import build
     sa = os.environ.get('REEL_DRIVE_SA')
     if sa:
@@ -43,21 +45,29 @@ def service():
     return build('drive', 'v3', credentials=creds, cache_discovery=False)
 
 
-def q(s): return s.replace("\\", "\\\\").replace("'", "\\'")
+def q(s):
+    """`s` escaped for use between single quotes in a Drive search query: backslashes first, then quotes."""
+    return s.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def find(svc, name, parent, mime=None):
+    """The first file or folder called `name` in folder `parent` that is not in the trash (optionally of one mime type),
+    as {id, name, webViewLink}, or None."""
     qq = f"name = '{q(name)}' and trashed = false and '{parent}' in parents" + (f" and mimeType = '{mime}'" if mime else '')
     r = svc.files().list(q=qq, fields='files(id,name,webViewLink)', spaces='drive').execute().get('files', [])
     return r[0] if r else None
 
 
 def folder(svc, name, parent):
+    """The folder `name` inside `parent`, created only if it does not exist, so a re-run reuses the same tree."""
     f = find(svc, name, parent, FOLDER)
     return f or svc.files().create(body=dict(name=name, mimeType=FOLDER, parents=[parent]), fields='id,name,webViewLink').execute()
 
 
 def upload(svc, path, name, parent, mime, as_doc=False):
+    """Upload `path` as `name` into folder `parent` and return Drive's {id, name, webViewLink}. A file of that name
+    already in the folder is updated in place; a new one is converted to a Google Doc when `as_doc` is set. Files over
+    5 MB are sent as a resumable upload."""
     from googleapiclient.http import MediaFileUpload
     media = MediaFileUpload(path, mimetype=mime, resumable=os.path.getsize(path) > 5_000_000)
     old = find(svc, name, parent)
@@ -67,9 +77,14 @@ def upload(svc, path, name, parent, mime, as_doc=False):
 
 
 def publish(pkg, dry=False):
+    """Upload the package folder `pkg` as its manifest.json says, and return the Drive links ({kind: url, 'folder': url}).
+    It refuses, before signing in or creating any Drive folder, when manifest.json is missing or lists a file the
+    package does not have. With dry=True it only prints the Drive path and the files, and returns None. Otherwise it
+    creates or reuses the folders in the manifest's drive_path, uploads each file, saves the links into manifest.json
+    under 'drive', and logs the reel to memory (content_log.json and CONTEXT.md)."""
     mp = os.path.join(pkg, 'manifest.json')
     if not os.path.isfile(mp): sys.exit(f'{mp} not found: build the package first with tools/reel_package.py ... --out {pkg}')
-    man = json.load(open(mp))
+    with open(mp) as f: man = json.load(f)
     # checked before sign-in and before any Drive folder is made: a missing file used to stop the upload half-way
     missing = [f['path'] for f in man['files'] if not os.path.isfile(os.path.join(pkg, f['path']))]
     if missing: sys.exit(f"{mp} lists files that are not in {pkg}: {', '.join(missing)} (rebuild it with tools/reel_package.py)")
@@ -85,13 +100,15 @@ def publish(pkg, dry=False):
         r = upload(svc, os.path.join(pkg, f['path']), f.get('doc_title') or f['path'], parent, mime, as_doc=doc)
         links[f['kind']] = r.get('webViewLink'); print('  up', r['name'])
     links['folder'] = fo.get('webViewLink'); man['drive'] = links
-    json.dump(man, open(os.path.join(pkg, 'manifest.json'), 'w'), indent=1)
+    with open(os.path.join(pkg, 'manifest.json'), 'w') as f: json.dump(man, f, indent=1)
     sys.path.insert(0, os.path.dirname(__file__)); import memory
     memory.log_reel(man); memory.write_context()
     print('folder:', links['folder']); return links
 
 
 def sync_memory():
+    """Upload memory/CONTEXT.md as the Google Doc 'Reel Engine — Memory' in the Social Media folder (updated in place
+    on later runs) and print its link."""
     svc = service(); root = folder(svc, 'Social Media', 'root')
     r = upload(svc, os.path.join(ROOT, 'memory', 'CONTEXT.md'), 'Reel Engine — Memory', root['id'], 'text/plain', as_doc=True)
     print('memory doc:', r.get('webViewLink'))
