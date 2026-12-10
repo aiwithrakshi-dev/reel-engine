@@ -25,10 +25,14 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.jo
 from paths import font_path
 
 
-def sh(cmd): subprocess.run(cmd, check=True)
+def sh(cmd):
+    """Run an external program (ffmpeg, node, soffice); a non-zero exit raises CalledProcessError."""
+    subprocess.run(cmd, check=True)
 
 
 def thumbnail(video, out_jpg, out_grid, t=None, src=None):
+    """Write the 1080x1920 cover JPEG to out_jpg: the image file src when one is given (--thumb), else the frame of video
+    at t seconds. out_grid gets the 1080x1440 crop from y 240 that Instagram shows in the 3:4 profile grid."""
     if src: sh(['ffmpeg', '-v', 'error', '-y', '-i', src, '-q:v', '2', out_jpg])
     else: sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out_jpg])
     sh(['ffmpeg', '-v', 'error', '-y', '-i', out_jpg, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', out_grid])
@@ -68,6 +72,8 @@ def master_4k(video, out):
 
 
 def caption_checks(post):
+    """The Instagram caption rules as a list of (label, passed) pairs, in the order outputs_report.md prints them. Expects
+    a post that post_problems() has already accepted: caption and hashtags non-empty lists of strings."""
     lines = post['caption']; tags = post['hashtags']; first = lines[0]; kw = post.get('keyword', '')
     return [('first line <= 125 chars (shows before "more")', len(first) <= 125),
             ('main keyword in the first line', any(k.lower() in first.lower() for k in post.get('seo_keywords', [first.split()[0]]))),
@@ -107,6 +113,8 @@ def read_post(path, need, error):
 
 
 def watermark_png(path, text='AI with Rakshith'):
+    """Save the 1600x1600 transparent PNG that tools/dm_doc.js puts behind every page of the DM document: the text in
+    Inter Tight at weight 800, red at about 12% opacity, turned 35 degrees."""
     S = 1600; im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     f = ImageFont.truetype(font_path('InterTight%5Bwght%5D.ttf'), 150)
     try: f.set_variation_by_axes([800])
@@ -120,8 +128,13 @@ def dm_doc_name(title):   # cut like reel_package.slugify: never ends in '_', an
 
 
 def dm_doc(spec, out_base, workdir):
+    """Build the DM document from the post.json "dm_doc" spec: tools/dm_doc.js writes out_base.docx, the folder entries are
+    removed from that archive (zip's exit status is ignored: it is 12 when there is nothing to remove), and LibreOffice
+    converts it to out_base.pdf. The watermark PNG and the spec JSON go through workdir and are deleted again.
+    Returns (docx_path, pdf_path)."""
     wm = os.path.join(workdir, 'watermark.png'); watermark_png(wm, spec.get('watermark', 'AI with Rakshith'))
-    js = os.path.join(workdir, 'dm_spec.json'); json.dump(spec, open(js, 'w'), ensure_ascii=False)
+    js = os.path.join(workdir, 'dm_spec.json')
+    with open(js, 'w') as f: json.dump(spec, f, ensure_ascii=False)
     sh(['node', os.path.join(HERE, 'dm_doc.js'), js, wm, out_base + '.docx'])
     subprocess.run(['zip', '-d', out_base + '.docx', '*/'], capture_output=True)
     sh(['soffice', '--headless', '--convert-to', 'pdf', '--outdir', os.path.dirname(out_base) or '.', out_base + '.docx'])
@@ -143,13 +156,14 @@ def main():
     if not a.no_4k: v4k = os.path.join(a.out, f'{slug}_4k_60fps.mp4'); master_4k(a.video, v4k); res['video_4k'] = v4k
     cap = '\n'.join(post['caption']) + '\n\n' + ' '.join(post['hashtags'])
     extra = f"\n\n---\nAlt text (Advanced settings > Accessibility):\n{post['alt_text']}\n\nPinned comment:\n{post['pinned_comment']}\n"
-    open(os.path.join(a.out, 'caption.txt'), 'w').write(cap + extra); res['caption'] = cap
-    open(os.path.join(a.out, 'dm_message.txt'), 'w').write(post['dm_message'] + '\n')
+    with open(os.path.join(a.out, 'caption.txt'), 'w') as f: f.write(cap + extra)
+    res['caption'] = cap
+    with open(os.path.join(a.out, 'dm_message.txt'), 'w') as f: f.write(post['dm_message'] + '\n')
     if post.get('dm_doc'):
         res['dm_doc'] = dm_doc(post['dm_doc'], os.path.join(a.out, f"{slug}_dm_{dm_doc_name(post['dm_doc']['title'])}"), a.out)
     checks = caption_checks(post)
     rep = '# Instagram outputs\n\n| Check | Result |\n|---|---|\n' + ''.join(f"| {k} | {'PASS' if v else 'FIX'} |\n" for k, v in checks)
-    open(os.path.join(a.out, 'outputs_report.md'), 'w').write(rep)
+    with open(os.path.join(a.out, 'outputs_report.md'), 'w') as f: f.write(rep)
     print(rep); print(json.dumps(res, indent=1))
     if not all(v for _, v in checks): sys.exit(1)
 
