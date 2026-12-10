@@ -1,0 +1,265 @@
+"""Tests for the pure compositing helpers and whole-frame effects in engine/fx.py: how a layer is laid over or added to the
+canvas (and clipped at the edges), scaling and rotating, the pixel blocks, the colour split, the smear, the negative, the
+grain, and which frames of a device draw at all.
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+They need numpy, OpenCV and Pillow. fx.py looks up its two font files when it is imported; on a machine without the fonts
+(./setup.sh not run) the import is retried with the lookup stubbed, because nothing here draws text. Nothing is written to
+disk, and the layers are tiny so only the effects touch a full 1080x1920 canvas.
+"""
+import importlib, os, sys, unittest
+from unittest import mock
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'engine'))
+import numpy as np
+import paths
+try:
+    import fx
+except FileNotFoundError:   # no fonts here: fx only needs their paths at import, and no test below renders text
+    with mock.patch.object(paths, 'font_path', lambda name: os.path.join('no-fonts-here', name)):
+        fx = importlib.import_module('fx')
+
+W, H = fx.W, fx.H
+
+
+def blank(value=0.0):
+    return np.full((H, W, 3), value, np.float32)
+
+
+def layer(w, h, rgb=(1.0, 1.0, 1.0), alpha=1.0):
+    lay = np.zeros((h, w, 4), np.float32); lay[..., :3] = rgb; lay[..., 3] = alpha
+    return lay
+
+
+class Frame(unittest.TestCase):
+    def test_the_reel_frame_is_1080_by_1920_at_30_fps(self):
+        self.assertEqual((fx.W, fx.H, fx.FPS), (1080, 1920, 30))
+
+
+class ToLayer(unittest.TestCase):
+    def test_pil_rgba_becomes_float32_between_0_and_1(self):
+        lay = fx.to_layer(fx.Image.new('RGBA', (3, 2), (255, 51, 0, 255)))
+        self.assertEqual(lay.dtype, np.float32); self.assertEqual(lay.shape, (2, 3, 4))
+        np.testing.assert_allclose(lay[0, 0], [1.0, 0.2, 0.0, 1.0], atol=1e-6)
+
+
+class Over(unittest.TestCase):
+    def test_an_opaque_layer_replaces_the_pixels_under_it(self):
+        c = blank(10); fx.over(c, layer(4, 3, (1.0, 0.0, 0.5)), 20, 30)
+        np.testing.assert_allclose(c[30, 20], [255, 0, 127.5]); np.testing.assert_allclose(c[32, 23], [255, 0, 127.5])
+        self.assertTrue((c[33, 20] == 10).all() and (c[30, 24] == 10).all() and (c[29, 19] == 10).all())
+
+    def test_alpha_and_op_both_scale_how_much_is_laid_over(self):
+        c = blank(0); fx.over(c, layer(2, 2, alpha=0.5), 0, 0); np.testing.assert_allclose(c[0, 0], 127.5)
+        c = blank(0); fx.over(c, layer(2, 2), 0, 0, op=0.25); np.testing.assert_allclose(c[0, 0], 63.75)
+        c = blank(100); fx.over(c, layer(2, 2, (0, 0, 0)), 0, 0, op=0.5); np.testing.assert_allclose(c[0, 0], 50)
+
+    def test_no_layer_or_zero_opacity_changes_nothing(self):
+        c = blank(7); fx.over(c, None, 0, 0); fx.over(c, layer(4, 4), 0, 0, op=0); fx.over(c, layer(4, 4), 0, 0, op=-1)
+        self.assertTrue((c == 7).all())
+
+    def test_the_part_off_the_canvas_is_clipped(self):
+        c = blank(0); fx.over(c, layer(4, 4), -2, -3)
+        self.assertTrue((c[:1, :2] == 255).all())          # 4x4 at (-2, -3): only 2 columns x 1 row are on the canvas
+        self.assertEqual(int((c[..., 0] > 0).sum()), 2)
+        c = blank(0); fx.over(c, layer(4, 4), W - 1, H - 1)
+        self.assertEqual(int((c[..., 0] > 0).sum()), 1); self.assertTrue((c[H - 1, W - 1] == 255).all())
+
+    def test_a_layer_wholly_off_the_canvas_changes_nothing(self):
+        c = blank(0)
+        for x, y in ((-10, 0), (0, -10), (W, 0), (0, H), (W + 50, H + 50)): fx.over(c, layer(4, 4), x, y)
+        self.assertFalse(c.any())
+
+    def test_the_position_is_rounded_to_whole_pixels(self):
+        c = blank(0); fx.over(c, layer(1, 1), 4.6, 9.4)
+        self.assertEqual([int(v) for v in np.argwhere(c[..., 0] > 0)[0]], [9, 5])
+
+
+class Add(unittest.TestCase):
+    def test_light_is_added_as_colour_times_alpha_times_op(self):
+        c = blank(0); fx.add(c, layer(2, 2, (1.0, 0.5, 0.0), alpha=0.5), 1, 1, op=0.5)
+        np.testing.assert_allclose(c[1, 1], [63.75, 31.875, 0]); np.testing.assert_allclose(c[0, 0], 0)
+        fx.add(c, layer(2, 2, (1.0, 0.5, 0.0), alpha=0.5), 1, 1, op=0.5)
+        np.testing.assert_allclose(c[1, 1], [127.5, 63.75, 0])          # adding twice doubles it: it is not a replace
+
+    def test_a_layer_off_the_canvas_changes_nothing(self):
+        c = blank(0); fx.add(c, layer(4, 4), W, 0); fx.add(c, layer(4, 4), 0, H)
+        self.assertFalse(c.any())
+
+
+class ScaleAndRotate(unittest.TestCase):
+    def test_a_scale_of_one_gives_back_the_same_array(self):
+        a = layer(10, 20)
+        self.assertIs(fx.scale_layer(a, 1.0), a); self.assertIs(fx.scale_layer(a, 1.0005), a)
+
+    def test_scaling_multiplies_both_sizes_and_never_reaches_zero(self):
+        a = layer(10, 20)
+        self.assertEqual(fx.scale_layer(a, 2).shape, (40, 20, 4)); self.assertEqual(fx.scale_layer(a, 0.5).shape, (10, 5, 4))
+        self.assertEqual(fx.scale_layer(a, 0.01).shape, (1, 1, 4))
+        self.assertEqual(fx.scale_layer(layer(100, 100), 1.05).shape, (105, 105, 4))   # a 5 % punch-in is a real resize
+
+    def test_no_turn_gives_back_the_same_array(self):
+        a = layer(10, 20)
+        self.assertIs(fx.rotate_layer(a, 0), a); self.assertIs(fx.rotate_layer(a, 0.005), a)
+
+    def test_a_turn_pads_to_a_square_of_the_diagonal_plus_four(self):
+        out = fx.rotate_layer(layer(30, 40), 20)
+        self.assertEqual(out.shape, (54, 54, 4))                      # hypot(30, 40) = 50, + 4
+        self.assertEqual(fx.rotate_layer(layer(11, 11), 90).shape[:2], (19, 19))
+
+    def test_a_positive_angle_turns_counter_clockwise(self):
+        a = np.zeros((11, 11, 4), np.float32); a[5, 10] = 1             # a dot at the middle of the right edge
+        out = fx.rotate_layer(a, 90)
+        y, x = np.argwhere(out[..., 3] > 0.5)[0]
+        self.assertLess(y, out.shape[0] / 2 - 3)                        # it went to the top...
+        self.assertAlmostEqual(x, out.shape[1] / 2, delta=1.5)          # ...straight above the centre
+
+    def test_a_turn_keeps_the_total_alpha_roughly(self):
+        a = layer(20, 20); out = fx.rotate_layer(a, 33)
+        self.assertAlmostEqual(float(out[..., 3].sum()), 400.0, delta=25)
+
+
+class OverCentred(unittest.TestCase):
+    def test_the_layer_is_placed_by_its_centre(self):
+        c = blank(0); fx.over_c(c, layer(4, 4), 100, 50)
+        ys, xs = np.nonzero(c[..., 0])
+        self.assertEqual((xs.min(), xs.max(), ys.min(), ys.max()), (98, 101, 48, 51))
+
+    def test_scale_changes_the_size_around_the_same_centre(self):
+        c = blank(0); fx.over_c(c, layer(4, 4), 100, 50, s=2)
+        ys, xs = np.nonzero(c[..., 0])
+        self.assertEqual((xs.min(), xs.max(), ys.min(), ys.max()), (96, 103, 46, 53))
+
+
+class PopScale(unittest.TestCase):
+    def test_overshoots_to_108_percent_then_settles_at_100(self):
+        self.assertEqual([fx.pop_scale(a) for a in range(6)], [0.0, 0.62, 1.08, 1.0, 1.0, 1.0])
+
+
+class PixelBlocks(unittest.TestCase):
+    BOX = (100, 100, 300, 200)
+
+    def test_the_same_seed_gives_the_same_events_and_another_seed_does_not(self):
+        a = fx.make_blocks(3, 0, 20, lambda f: self.BOX)
+        self.assertEqual(a, fx.make_blocks(3, 0, 20, lambda f: self.BOX))
+        self.assertNotEqual(a, fx.make_blocks(4, 0, 20, lambda f: self.BOX))
+
+    def test_events_start_inside_the_frame_range_with_a_life_size_and_colour_from_the_fixed_sets(self):
+        ev = fx.make_blocks(1, 5, 15, lambda f: self.BOX)
+        self.assertTrue(ev)
+        for fr, life, x, y, s, col, o in ev:
+            self.assertTrue(5 <= fr < 15); self.assertTrue(2 <= life <= 5); self.assertIn(s, (18, 24, 30, 36, 42))
+            self.assertIn(col, fx.BLOCK_COLS); self.assertTrue(0.75 <= o <= 1)
+
+    def test_a_frame_with_no_box_gets_no_blocks_and_the_box_function_sees_every_frame(self):
+        seen = []
+        ev = fx.make_blocks(1, 2, 6, lambda f: (seen.append(f), None)[1])
+        self.assertEqual(ev, []); self.assertEqual(seen, [2, 3, 4, 5])
+
+    def test_a_block_is_drawn_for_its_life_frames_only(self):
+        ev = [(10, 3, 100, 200, 30, (255, 0, 0), 1.0)]
+        for f, drawn in ((9, False), (10, True), (12, True), (13, False)):
+            c = blank(0); fx.draw_blocks(c, ev, f)
+            self.assertEqual(bool(c.any()), drawn, f)
+
+    def test_a_block_is_a_square_snapped_to_a_six_pixel_grid(self):
+        c = blank(0); fx.draw_blocks(c, [(0, 2, 100, 200, 30, (255, 0, 0), 1.0)], 0)
+        ys, xs = np.nonzero(c[..., 0])
+        self.assertEqual((xs.min(), xs.max(), ys.min(), ys.max()), (96, 125, 198, 227))   # 100 -> 96, 200 -> 198, 30 px square
+        np.testing.assert_allclose(c[198, 96], [255, 0, 0])
+
+    def test_opacity_blends_the_colour_over_what_is_there(self):
+        c = blank(100); fx.draw_blocks(c, [(0, 2, 0, 0, 12, (200, 0, 0), 0.5)], 0, op=0.5)
+        np.testing.assert_allclose(c[0, 0], [125, 75, 75])             # 100 * 0.75 + (200, 0, 0) * 0.25
+        c = blank(100); fx.draw_blocks(c, [(0, 2, 0, 0, 12, (200, 0, 0), 0.5)], 0, op=0)
+        self.assertTrue((c == 100).all())
+
+
+class ColourEffects(unittest.TestCase):
+    def test_rgb_ghost_moves_red_right_and_blue_left_by_22_12_then_5_pixels(self):
+        for j, s in ((0, 22), (1, 12), (2, 5)):
+            c = blank(0); c[100, 500, :] = 255; fx.rgb_ghost(c, j)
+            self.assertEqual([np.nonzero(c[100, :, k])[0].tolist() for k in range(3)], [[500 + s], [500], [500 - s]], j)
+
+    def test_rgb_ghost_ignores_steps_past_n(self):
+        c = blank(0); c[100, 500, :] = 255; before = c.copy(); fx.rgb_ghost(c, 3); fx.rgb_ghost(c, 2, n=2)
+        self.assertTrue(np.array_equal(c, before))
+
+    def test_vertical_smear_puts_red_below_green_and_blue_above_by_10_18_then_8_rows(self):
+        for j, s in ((0, 10), (1, 18), (2, 8)):
+            c = blank(0); c[800:802] = 255; fx.vertical_smear(c, j)
+            r, g, b = (int(np.argmax(c[:, 5, k])) for k in range(3))
+            self.assertEqual((r - g, g - b), (s, s), j)
+
+    def test_negative_turns_white_to_black_and_black_to_92_percent_white(self):
+        c = blank(255); fx.negative(c, blur=1); self.assertTrue((c == 0).all())
+        c = blank(0); fx.negative(c, blur=1); np.testing.assert_allclose(c, 234.6, atol=1e-3)
+
+    def test_negative_tint_multiplies_each_channel(self):
+        c = blank(0); fx.negative(c, blur=1, tint=(1.0, 0.5, 0.0))
+        np.testing.assert_allclose(c[5, 5], [234.6, 117.3, 0.0], atol=1e-3)
+
+    def test_magenta_ghost_on_black_is_the_flat_pink_tint(self):
+        c = blank(0); fx.magenta_ghost(c)
+        np.testing.assert_allclose(c[10, 10], [55, 40, 62]); np.testing.assert_allclose(c[1900, 1000], [55, 40, 62])
+
+    def test_radial_blur_leaves_a_flat_frame_alone_and_amt_zero_leaves_any_frame_alone(self):
+        c = blank(100); fx.radial_blur(c, 540, 960); np.testing.assert_allclose(c, 100)
+        c = blank(0); c[900:1000, 500:600] = 200; before = c.copy(); fx.radial_blur(c, 540, 960, amt=0)
+        np.testing.assert_allclose(c, before)
+
+    def test_radial_blur_smears_a_bright_spot_away_from_the_centre_and_not_towards_it(self):
+        c = blank(0); c[900:1000, 900:1000] = 255; fx.radial_blur(c, 540, 960, amt=0.1)
+        self.assertGreater(float(c[950, 1020, 0]), 0)               # right of the spot, which is right of the centre
+        self.assertEqual(float(c[950, 890, 0]), 0)                  # left of it, towards the centre: untouched
+        self.assertLess(float(c[950, 1020, 0]), 255)
+
+
+class Grain(unittest.TestCase):
+    def test_noise_repeats_every_six_frames_and_differs_between_them(self):
+        a = blank(0); fx.grain(a, 0); b = blank(0); fx.grain(b, 6); c = blank(0); fx.grain(c, 1)
+        self.assertTrue(np.array_equal(a, b)); self.assertFalse(np.array_equal(a, c))
+
+    def test_strength_is_the_noise_standard_deviation(self):
+        a = blank(0); fx.grain(a, 2); self.assertAlmostEqual(float(a.std()), 5.0, delta=0.1)
+        b = blank(0); fx.grain(b, 2, amt=10); self.assertAlmostEqual(float(b.std()), 10.0, delta=0.2)
+        self.assertAlmostEqual(float(a.mean()), 0.0, delta=0.05)
+
+    def test_it_is_added_to_what_is_already_there(self):
+        a = blank(0); fx.grain(a, 3); b = blank(100); fx.grain(b, 3)
+        np.testing.assert_allclose(b - 100, a, atol=1e-4)
+
+
+class DeviceFrames(unittest.TestCase):
+    """Streaks, rings and swooshes are steps j of n of a short device: outside 0..n-1 they must draw nothing."""
+
+    def test_halftone_ring_draws_only_for_steps_inside_the_device(self):
+        for j in (-1, 5, 9):
+            c = blank(0); fx.halftone_ring(c, j, 540, 960); self.assertFalse(c.any(), j)
+        for j in range(5):
+            c = blank(0); fx.halftone_ring(c, j, 540, 960); self.assertTrue(c.any(), j)
+
+    def test_halftone_ring_dots_and_lines_are_different_patterns_in_the_same_red(self):
+        d = blank(0); fx.halftone_ring(d, 2, 540, 960); l = blank(0); fx.halftone_ring(l, 2, 540, 960, mode='lines')
+        self.assertFalse(np.array_equal(d, l))
+        for c in (d, l):
+            self.assertTrue((c[..., 0] >= c[..., 1]).all() and (c[..., 0] >= c[..., 2]).all())   # red is the strongest channel
+
+    def test_halftone_ring_opacity_is_scaled_by_op(self):
+        a = blank(0); fx.halftone_ring(a, 2, 540, 960, op=0.72); b = blank(0); fx.halftone_ring(b, 2, 540, 960, op=0.36)
+        self.assertLess(float(b.sum()), float(a.sum()))
+
+    def test_neon_streak_and_swoosh_draw_only_for_steps_inside_the_device(self):
+        for j in (-1, 6, 7):
+            c = blank(0); fx.neon_streak(c, j); self.assertFalse(c.any(), j)
+        for j in (-1, 7, 8):
+            c = blank(0); fx.swoosh(c, j); self.assertFalse(c.any(), j)
+        c = blank(0); fx.swoosh(c, 3); self.assertTrue(c.any())
+        c = blank(0); fx.neon_streak(c, 2); self.assertTrue(c.any())
+
+
+if __name__ == '__main__':
+    unittest.main()
