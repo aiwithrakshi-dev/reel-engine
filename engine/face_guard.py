@@ -16,7 +16,11 @@ import numpy as np, cv2
 
 
 class FaceZone:
+    """The no-go oval around the head, in reel pixels. Build it with from_head() (measured numbers) or from_alpha()
+    (estimated from matte frames), then pass it to protect_face() and to check()."""
     def __init__(self, cx, cy, rx, ry, margin=24):
+        """Centre (cx, cy) and half-axes (rx, ry) of the head itself; the oval used everywhere is `margin` px wider
+        and taller on every side."""
         self.cx, self.cy, self.rx, self.ry, self.m = cx, cy, rx + margin, ry + margin, margin
         self._mask = None
 
@@ -41,9 +45,12 @@ class FaceZone:
 
     @property
     def box(self):
+        """(x0, y0, x1, y1) of the oval's bounding box, margin included, as ints: the zone quoted in check()'s error."""
         return (int(self.cx - self.rx), int(self.cy - self.ry), int(self.cx + self.rx), int(self.cy + self.ry))
 
     def mask(self, H=1920, W=1080, feather=18):
+        """The oval as an (H, W, 1) float32 mask, 1 on the face and blurred by `feather` px at the edge. It is built on
+        the first call and cached: later calls return that same mask whatever H, W or feather they pass."""
         if self._mask is None:
             m = np.zeros((H, W), np.float32)
             cv2.ellipse(m, (int(self.cx), int(self.cy)), (int(self.rx), int(self.ry)), 0, 0, 360, 1.0, -1, cv2.LINE_AA)
@@ -57,6 +64,8 @@ class FaceZone:
         return ((px - self.cx) / self.rx) ** 2 + ((py - self.cy) / self.ry) ** 2 <= 1.0
 
     def check(self, box, what='layer', t=None):
+        """Raise ValueError if the box (x0, y0, x1, y1) touches the face oval; the message names `what`, the box, the
+        zone and, when `t` is given, the time in seconds. Returns None when the box is clear."""
         if self.hits(box):
             raise ValueError(f'{what} {box} sits on the face zone {self.box}' + (f' at {t:.2f}s' if t is not None else '') +
                              ' — move it above the cap, below the chin or beside the head')
