@@ -17,6 +17,8 @@ POP = [0.0, 0.62, 1.08, 1.0]
 
 
 def _paste(canvas, rgba, cx, cy, s=1.0):
+    """Alpha-over an RGBA image (PIL image or uint8 array) onto the canvas, centred on (cx, cy) and scaled by s; clipped at the canvas
+    edges, and nothing at all for s <= 0 (a card before its pop starts)."""
     if s <= 0: return
     im = Image.fromarray(rgba) if isinstance(rgba, np.ndarray) else rgba
     if s != 1.0: im = im.resize((max(1, int(im.width * s)), max(1, int(im.height * s))), Image.LANCZOS)
@@ -29,6 +31,7 @@ def _paste(canvas, rgba, cx, cy, s=1.0):
 
 
 def _pop(f, f0):
+    """The pop-in scale at frame f for a device that starts at f0: 0 up to and including f0, then 0.62 and 1.08 (the overshoot), and 1.0 from f0 + 3 on."""
     a = f - f0
     return 0.0 if a < 0 else POP[min(a, 3)]
 
@@ -42,6 +45,8 @@ def slate(canvas, seed=0):
 
 
 def _card(w, h, title, sub, new=False, radius=18):
+    """One news card as a PIL RGBA image of (w + 40) x (h + 40) px, the extra being room for the shadow: an off-white card with `sub` in
+    small red capitals, the wrapped `title` below it in bold, and with `new` a red NEW sticker turned 12 degrees clockwise at the top right."""
     im = Image.new('RGBA', (w + 40, h + 40), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     d.rounded_rectangle((24, 28, w + 24, h + 28), radius, fill=(0, 0, 0, 110)); im = im.filter(ImageFilter.GaussianBlur(8)); d = ImageDraw.Draw(im)
     d.rounded_rectangle((20, 20, w + 20, h + 20), radius, fill=(246, 246, 248, 255))
@@ -57,6 +62,8 @@ def _card(w, h, title, sub, new=False, radius=18):
 
 
 def _wrap(text, f, maxw):
+    """`text` broken at spaces into lines no wider than maxw px in font f. A single word wider than that gets a line of its own (and when it
+    is the first word, an empty line comes before it)."""
     lines, cur = [], ''
     for wd in text.split():
         t = (cur + ' ' + wd).strip()
@@ -91,6 +98,8 @@ def face_grid(canvas, imgs, f, f0, cols=3, box=(110, 420, 930, 1100), step=2, ga
 
 
 def badge(canvas, text, f, f0, cx=512, cy=760, size=120):
+    """A big red badge (white outline, soft shadow) with `text` in it, e.g. 'FREE', centred on (cx, cy) and popping in from frame f0.
+    The badge image is cached by (text, size)."""
     k = ('badge', text, size)
     if k not in _cache:
         fo = font(900, size, False); tw = int(fo.getlength(text)); w, h = tw + 80, int(size * 1.25)
