@@ -16,6 +16,8 @@ HOOK_LOG = os.path.join(HERE, '..', 'skill', 'aiwithrakshith-kinetic-reel-editor
 
 
 def probe(path):
+    """ffprobe's JSON for the file (each stream's codec, size, frame rate and frame count; the format's duration and
+    size). Exits with ffprobe's own message when the file cannot be read."""
     r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames'
                         ':format=duration,size', '-of', 'json', path], capture_output=True, text=True)
     if r.returncode: sys.exit(f'cannot read {path}: {r.stderr.strip() or f"ffprobe exit {r.returncode}"}')
@@ -23,6 +25,8 @@ def probe(path):
 
 
 def loudness(path):
+    """(integrated loudness in LUFS, true peak in dBFS) from ffmpeg's ebur128 summary; a value is None when ffmpeg
+    printed no figure for it, which the checks then report as a failure."""
     err = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', path, '-af', 'ebur128=peak=true', '-f', 'null', '-'],
                          capture_output=True, text=True).stderr
     summ = err[err.rfind('Summary'):]
@@ -31,6 +35,10 @@ def loudness(path):
 
 
 def tlog_holds(paths, fps=30):
+    """How long each headline stays on screen fully typed, from the .tlog.json files the renderer writes: a list of
+    (text, seconds) in screen order. The hold runs from the frame the headline is fully typed to the frame it dissolves
+    ('gone') or, without one, one frame past the last frame it was drawn. A headline that spans several render parts
+    is merged, using its last frame from any of them. `fps` is the tlog's frame rate."""
     T = {}
     for p in paths:
         with open(p) as f: log = json.load(f)
@@ -45,12 +53,16 @@ def tlog_holds(paths, fps=30):
 
 
 def recent_hooks(n=5):
+    """The hooks of the n newest reels, from the table in hook_log.md (newest row first): the first `backticked` name in
+    each row. An empty list when the log file does not exist."""
     if not os.path.exists(HOOK_LOG): return []
     hs = [re.findall(r'`(\w+)`', l)[0] for l in open(HOOK_LOG, encoding='utf-8') if l.startswith('|') and '`' in l]
     return hs[:n]
 
 
 def srt_check(path):
+    """(cues, long lines) of an SRT file: the number of cues, and how many of their text lines are over 30 characters.
+    A block counts as a cue only when it has an index, a time line and at least one text line."""
     with open(path, encoding='utf-8') as f: blocks = f.read().strip().split('\n\n')
     long_ = 0; n = 0
     for b in blocks:
