@@ -15,6 +15,8 @@ NOTE = '<!-- Generated from SKILL.md by tools/build_skill_refs.py. Edit SKILL.md
 
 
 def slug(title):
+    """File name for a section heading: its number (zero-padded, a letter kept: 9b -> 09b; 'x' for none) and up to five
+    of its words, lower-cased, with small words and punctuation dropped: '10. Audit loop (...)' -> 10-audit-loop-....md"""
     num = re.match(r'(\d+[a-z]?)\.', title)
     words = re.sub(r"[`().,&—–/:']", ' ', title.split('.', 1)[1] if num else title).lower().split()
     words = [w for w in words if w not in {'the', 'a', 'an', 'and', 'for', 'every', 'per', 'of', 'in', 'is'}][:5]
@@ -23,8 +25,14 @@ def slug(title):
     return f"{n.zfill(2)}-{'-'.join(words)}.md"
 
 
+def read(path):
+    with open(path, encoding='utf-8') as f: return f.read()
+
+
 def build():
-    text = open(SRC, encoding='utf-8').read()
+    """{file name: text} for every reference file: one per '## ' section of SKILL.md, plus the README.md index.
+    Nothing is written; the two hand-maintained files in KEEP are only listed in the index."""
+    text = read(SRC)
     body = text.split('\n---\n', 1)[1] if text.startswith('---') else text
     parts = re.split(r'(?m)^## ', body)
     files = {}
@@ -41,13 +49,16 @@ def build():
 
 
 def main():
+    """Write the reference files (and delete generated ones SKILL.md no longer has), or with --check only report
+    whether references/ is up to date, exiting 1 if not."""
     files = build(); os.makedirs(OUT, exist_ok=True)
     stale = [f for f in os.listdir(OUT) if f.endswith('.md') and f not in files and f not in KEEP]
     if '--check' in sys.argv:
-        bad = stale + [k for k, v in files.items() if not os.path.exists(os.path.join(OUT, k)) or open(os.path.join(OUT, k), encoding='utf-8').read() != v]
+        bad = stale + [k for k, v in files.items() if not os.path.exists(os.path.join(OUT, k)) or read(os.path.join(OUT, k)) != v]
         print('references up to date' if not bad else f'out of date: {bad}'); sys.exit(1 if bad else 0)
     for f in stale: os.remove(os.path.join(OUT, f))
-    for k, v in files.items(): open(os.path.join(OUT, k), 'w', encoding='utf-8').write(v)
+    for k, v in files.items():
+        with open(os.path.join(OUT, k), 'w', encoding='utf-8') as f: f.write(v)
     print(f'wrote {len(files)} files to {OUT}')
 
 
