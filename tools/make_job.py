@@ -12,11 +12,20 @@ import sys, os, json, math
 if len(sys.argv) < 3 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # needs <reel_dir> and plan.json: show the usage above
 
 rd, planp = sys.argv[1], sys.argv[2]
+
+
+def load(path):
+    """The JSON file at path, or a one-line exit saying which file is not valid JSON (it used to be a JSONDecodeError traceback)."""
+    try:
+        with open(path) as f: return json.load(f)
+    except ValueError as e: sys.exit(f'{path} is not valid JSON: {e}')
+
+
 missing = [p for p in (os.path.join(rd, 'prep.json'), os.path.join(rd, 'words.json')) if not os.path.isfile(p)]
 if missing: sys.exit(f"{' and '.join(missing)} not found: run tools/prep_reel.py raw.mp4 asr.json {rd} first")
 if not os.path.isfile(planp): sys.exit(f'{planp} not found')
-prep = json.load(open(os.path.join(rd, 'prep.json'))); plan = json.load(open(planp))
-words = json.load(open(os.path.join(rd, 'words.json')))
+prep = load(os.path.join(rd, 'prep.json')); plan = load(planp)
+words = load(os.path.join(rd, 'words.json'))
 # name every missing or wrong plan.json entry at once (each one used to be a KeyError / IndexError in the maths below)
 bad = [k for k in ('hook', 'music', 'headlines') if k not in plan]
 bad += [f'headlines[{i}].{k}' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big', 'label_t', 'big_t') if k not in h]
@@ -26,6 +35,7 @@ bad = [f'missing {k}' for k in bad] + [f'word_fix "{k}" is not a word index (wor
 if bad: sys.exit(f'{planp}:\n  ' + '\n  '.join(bad) + '\n(plan.json format: run tools/make_job.py with no arguments)')
 for k, v in plan.get('word_fix', {}).items(): words[int(k)][0] = v
 words = [w for w in words if w[0].strip()]
+if not words: sys.exit(f"{os.path.join(rd, 'words.json')} has no words, so there is no voice-over end to build the reel around")
 vo_end = max(w[2] for w in words)
 dur = round(vo_end + 0.82, 3)
 f = prep['face_src']; scale = plan.get('punch_scale', 1.06)
@@ -49,6 +59,6 @@ job = dict(template=plan.get('template', 1), hook=plan['hook'], title=plan.get('
            words=words, glossary=plan.get('glossary', {}), headlines=heads, scenes=plan.get('scenes', []),
            vo=os.path.join(rd, 'vo.wav'), music=plan['music'], music_db=plan.get('music_db', -29),
            sfx=plan.get('sfx', {}), end_hit=round(vo_end + 0.28, 3), caption_px=plan.get('caption_px', 50))
-json.dump(job, open(os.path.join(rd, 'job.json'), 'w'), indent=1)
+with open(os.path.join(rd, 'job.json'), 'w') as f: json.dump(job, f, indent=1)
 print('job', rd, 'dur', dur, 'dy', dy, 'cap_top', job['face']['cap_top'], 'chin', job['face']['chin'], 'cuts', len(cuts),
       'heads', len(heads), 'scenes', len(job['scenes']))
