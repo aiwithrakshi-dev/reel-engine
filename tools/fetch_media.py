@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Download official media (og:image + large content images / mp4 / gif / webp) from a product page or blog post.
 
-  python3 tools/fetch_media.py <url> <out_dir> [--max 12] [--minw 700]
+  python3 tools/fetch_media.py <url> <out_dir> [--max 12] [--minw 700] [--videos] [--start N]
 
+--max N     keep at most N files (default 12, at least 1)
+--minw PX   drop images and videos narrower than PX pixels (default 700)
+--videos    only look at video links (.mp4 / .webm / .mov)
+--start N   number the files from mN instead of m00, to add to a folder that already has some (the contact sheet is then not rewritten)
+Needs curl, and ffmpeg for .webp images, on the PATH, and numpy + OpenCV (pip install -r requirements.txt).
 B-roll priority 2 (SKILL.md §7): the product's own blog / docs / press page. Files are saved as-is (no previews, no
 watermark removal); a sources.csv records file -> page URL so the reel can credit the source on screen.
 Writes a contact sheet out_dir/sheet.jpg so you can pick the right shot by looking.
@@ -12,18 +17,22 @@ import sys, os, re, csv, argparse, html, urllib.parse, subprocess
 ap = argparse.ArgumentParser(); ap.add_argument('url'); ap.add_argument('out'); ap.add_argument('--max', type=int, default=12)
 ap.add_argument('--minw', type=int, default=700); ap.add_argument('--videos', action='store_true', help='videos only')
 ap.add_argument('--start', type=int, default=0, help='first file index (append to an existing folder)'); a = ap.parse_args()
+if a.max < 1: ap.error('--max must be at least 1')
+if a.start < 0: ap.error('--start cannot be negative: it is the number of the first file (m00, m01, ...)')
 try: import numpy as np, cv2   # imported after the arguments, so --help and a usage error work without OpenCV
 except ImportError as e: sys.exit(f'fetch_media.py needs numpy and OpenCV ({e}): pip install -r requirements.txt')
 os.makedirs(a.out, exist_ok=True)
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
 
 def get(url, path):
-    r = subprocess.run(['curl', '-sS', '-L', '-m', '40', '-A', UA, '-o', path, '-w', '%{http_code}', url], capture_output=True, text=True)
+    """Download url to path with curl; True only for an HTTP 200 that left more than 2000 bytes (smaller is an error page or a tracking pixel)."""
+    try: r = subprocess.run(['curl', '-sS', '-L', '-m', '40', '-A', UA, '-o', path, '-w', '%{http_code}', url], capture_output=True, text=True)
+    except FileNotFoundError: sys.exit('fetch_media.py needs curl on the PATH to download the page and the media')
     return r.stdout.strip() == '200' and os.path.exists(path) and os.path.getsize(path) > 2000
 
 page = os.path.join(a.out, '_page.html')
 if not get(a.url, page): sys.exit(f'could not fetch {a.url}')
-src = open(page, encoding='utf-8', errors='ignore').read()
+with open(page, encoding='utf-8', errors='ignore') as f: src = f.read()
 cands = []
 for m in re.finditer(r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)(?::src)?["\'][^>]*content=["\']([^"\']+)', src, re.I): cands.append(m.group(1))
 for m in re.finditer(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\'](?:og:image|twitter:image)', src, re.I): cands.append(m.group(1))
@@ -56,7 +65,10 @@ for i, u in enumerate(urls):
         cap = cv2.VideoCapture(p); n = cap.get(cv2.CAP_PROP_FRAME_COUNT); cap.set(cv2.CAP_PROP_POS_FRAMES, int(n // 3)); ok, im = cap.read()
     else:
         if ext == '.webp':   # .gif is read as a video above
-            q = p + '.png'; subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-frames:v', '1', q]); im = cv2.imread(q)
+            q = p + '.png'
+            try: subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-frames:v', '1', q])
+            except FileNotFoundError: sys.exit('fetch_media.py needs ffmpeg on the PATH to read .webp images')
+            im = cv2.imread(q)
             if os.path.exists(q): os.remove(q)   # decoded only for the size check and the sheet; not a source file
         else: im = cv2.imread(p)
         ok = im is not None
