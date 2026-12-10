@@ -42,6 +42,9 @@ DEVICE_SFX = {'neon_streak': 'zap', 'halftone_ring': 'whoosh + boom', 'vertical_
 
 # ------------------------------------------------------------------ inputs
 def load_islands(path):
+    """Read the islands file (a JSON list, or a .py file with ISL = [(a, b), ...], which is executed: use only your own) and return
+    [(a, b, r0, r1), ...]: each source-time span widened outwards to the 0.04 s grid, and the reel time it starts and ends at, the spans
+    laid end to end from 0. None when no path is given (no jump cuts)."""
     if not path: return None
     with open(path) as f: src = f.read()
     if path.endswith('.json'): isl = json.loads(src)
@@ -55,13 +58,16 @@ def load_islands(path):
 
 
 def to_reel(ts, isl):
+    """Source time `ts` as reel time: r0 + (ts - a) inside an island (its edges count), None in a cut pause, and ts itself when isl is None."""
     if isl is None: return ts
     for a, b, r0, r1 in isl:
         if a - 1e-6 <= ts <= b + 1e-6: return r0 + (ts - a)
     return None
 
 
-def clean(w): return re.sub(r'[^\w+%$₹.-]', '', w).strip('.')
+def clean(w):
+    """A spoken word without its punctuation: only letters, digits, _ + % $ ₹ . and - are kept, and dots at either end are dropped."""
+    return re.sub(r'[^\w+%$₹.-]', '', w).strip('.')
 
 
 # ------------------------------------------------------------------ analysis
@@ -89,6 +95,8 @@ def sentences(words, isl_cuts, phrase_mode=False):
 
 
 def score_token(tok, idx):
+    """How good `tok`, the idx-th word of its sentence, is as the big keyword. -9 for nothing or a stop word; otherwise +3.5 for a digit, +3 for
+    a capital letter (not on the first word), +2 for CamelCase or ALL-CAPS, its POWER score, +0.6 for 4-12 characters (-1 above 14) and +0.5 for a UI word."""
     t = clean(tok); lo = t.lower()
     if not t or lo in STOP: return -9
     s = 0.0
@@ -102,6 +110,10 @@ def score_token(tok, idx):
 
 
 def pick_keyword(sent, used=()):
+    """The big headline keyword of a sentence ([[word, start, end], ...]): the best-scoring word (score_token, minus 2.5 when its upper-case form is
+    in `used`; a score of 0 or less never wins), grown into a phrase over following capitalised words, a number and its noun, or two power words
+    ('Android Studio', '40 agents'), but not past . , ! ? and not beyond 16 characters, +0.8 per extra word. Returns (score, first index, last
+    index, phrase), or None when no word qualifies."""
     toks = [w[0] for w in sent]; best = None
     for i, tok in enumerate(toks):
         sc = score_token(tok, i)
@@ -121,6 +133,8 @@ def pick_keyword(sent, used=()):
 
 
 def label_for(sent, i, j):
+    """The small label above the keyword that is words i..j of the sentence: the up-to-four words before it, lower-case, or, when that is
+    under 3 characters, up to three words after it; at most 28 characters."""
     toks = [re.sub(r"[^\w'+%$₹-]", '', w[0]).lower() for w in sent]
     before = [t for t in toks[max(0, i - 4):i] if t]
     lab = ' '.join(before[-4:])
@@ -130,6 +144,9 @@ def label_for(sent, i, j):
 
 
 def chest_items(sent):
+    """The chest-row cards a sentence asks for, as (kind, text, time) with time the spoken start of the word: ('tile', name) for each of the first
+    four capitalised names when there are 3 or more and 2 or more commas, ('struck_pill', word) for the word after 'not', and ('cta_card', WORD) for
+    the word after 'comment'."""
     toks = [w[0] for w in sent]; txt = ' '.join(toks); items = []
     groups, cur = [], []                          # consecutive capitalised tokens = one name ("Claude Agent")
     for w in sent:
@@ -149,6 +166,8 @@ def chest_items(sent):
 
 
 def detect_energy(words):
+    """The topic energy from the first 40 words: 'high' with two launch words, else 'medium' with two how-to words, else 'calm' with two story
+    words, else 'medium'."""
     lo = [clean(w[0]).lower() for w in words[:40]]
     if sum(t in LAUNCH for t in lo) >= 2: return 'high'
     if sum(t in HOWTO for t in lo) >= 2: return 'medium'
@@ -157,6 +176,8 @@ def detect_energy(words):
 
 
 def recent_hooks(log_path, n=5):
+    """The hooks of the first n rows of the hook log (it lists the newest first): a table row counts when its first `backticked` word is a known
+    hook. [] when there is no log."""
     if not log_path or not os.path.exists(log_path): return []
     hooks = []
     with open(log_path, encoding='utf-8') as f:
