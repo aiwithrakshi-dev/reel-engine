@@ -17,6 +17,8 @@ LOG, LESSONS, CTX = (os.path.join(MEM, f) for f in ('content_log.json', 'lessons
 
 
 def load():
+    """The reel log, {'reels': [...]} newest first: empty when memory/content_log.json does not exist yet, and an exit
+    with a message when it exists but is not valid JSON."""
     # only a missing log is an empty one: a broken one (a merge conflict, a half-written file) used to read as empty too,
     # so the next log_reel saved one reel over the whole history and suggest() blocked no hooks
     if not os.path.exists(LOG): return {'reels': []}
@@ -26,11 +28,15 @@ def load():
 
 
 def save(d):
+    """Write the reel log back to memory/content_log.json (UTF-8, Kannada kept as it is), creating memory/ if needed."""
     os.makedirs(MEM, exist_ok=True)
     with open(LOG, 'w', encoding='utf-8') as f: json.dump(d, f, indent=1, ensure_ascii=False)
 
 
 def log_reel(man):
+    """Add one delivered reel to the log. `man` is a manifest dict or the path of a manifest.json. Only the fields the
+    log keeps are stored, a reel with the same (date, title) is replaced rather than duplicated, and the log is
+    re-sorted newest first by date."""
     if isinstance(man, str):
         with open(man, encoding='utf-8') as f: man = json.load(f)
     d = load(); key = (man.get('date'), man.get('title'))
@@ -39,10 +45,16 @@ def log_reel(man):
     d['reels'].sort(key=lambda r: r.get('date') or '', reverse=True); save(d)
 
 
-def recent_hooks(n=5): return [r.get('hook') for r in load()['reels'][:n] if r.get('hook')]
+def recent_hooks(n=5):
+    """Hook names of the n newest logged reels, newest first; a reel with no hook recorded is skipped, so there can be fewer than n."""
+    return [r.get('hook') for r in load()['reels'][:n] if r.get('hook')]
 
 
 def suggest(energy='high', recent=None):
+    """What to use for the next reel, as {'templates': [up to 3], 'hooks': [up to 4], 'blocked_hooks': [...]}.
+    Hooks are those of the asked energy ('high', 'medium', 'calm' or 'any') that are not in `recent` (default: the last 5
+    logged reels); if none is free, any unblocked hook. Templates are those of that energy or 'medium', least used in
+    the last 6 reels first."""
     from hooks import HOOKS
     from templates import TEMPLATES
     reels = load()['reels']; blocked = set(recent_hooks(5)) if recent is None else set(recent)
@@ -53,6 +65,8 @@ def suggest(energy='high', recent=None):
 
 
 def write_context():
+    """Rebuild memory/CONTEXT.md, the digest agents read first (rules, templates, Drive layout, the 15 newest reels,
+    blocked and free hooks, lessons.md), and return its path."""
     from templates import TEMPLATES
     reels = load()['reels']; s = suggest('any')
     L = ['# Reel engine memory (generated — read this before every edit)', '',
