@@ -16,10 +16,15 @@ FONT_DIRS = [d for d in (FONTS, os.path.join(WORK, 'fonts'), os.path.expanduser(
 
 
 def font_path(name):
+    """Full path of font file `name` in the first FONT_DIRS folder that has it. Raises FileNotFoundError, listing the
+    folders searched, when none does (./setup.sh downloads the fonts)."""
     for d in FONT_DIRS:
         p = os.path.join(d, name)
         if os.path.exists(p): return p
     raise FileNotFoundError(f'{name} not found in {FONT_DIRS}: run ./setup.sh')
 
 
-def work(*p): os.makedirs(WORK, exist_ok=True); return os.path.join(WORK, *p)
+def work(*p):
+    """Path inside the scratch folder WORK (created if missing): work('d4', 'a.wav') -> <WORK>/d4/a.wav. Only WORK itself
+    is created, not the subfolders in `p`."""
+    os.makedirs(WORK, exist_ok=True); return os.path.join(WORK, *p)
