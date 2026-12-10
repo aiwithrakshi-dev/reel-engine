@@ -244,5 +244,7 @@ TEMPLATES = {
 
 
 def get(n):
+    """The spec dict of template `n`: a number (3) or text such as '3', 'temp-3' or '/temp-3' (as /temp-N is written in
+    the skill and in job files). KeyError for a number that is not a template, ValueError for text with no number."""
     if isinstance(n, str): n = int(n.replace('/temp-', '').replace('temp-', ''))
     return TEMPLATES[n]
