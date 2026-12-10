@@ -11,7 +11,7 @@ render can hide it (punch-in alternation / transition). Face: OpenCV Haar on 9 f
 to the cap and chin (verify on the contact sheet before rendering).
 """
 import sys, os, json, subprocess, argparse
-import numpy as np, cv2, soundfile as sf
+import numpy as np, cv2
 
 ap = argparse.ArgumentParser(); ap.add_argument('raw'); ap.add_argument('asr'); ap.add_argument('out')
 ap.add_argument('--gap', type=float, default=0.32); ap.add_argument('--pad', type=float, default=0.10)
