@@ -37,6 +37,8 @@ def source(ref):
     return None
 
 def faces(img, crop):
+    """How many frontal faces the cascade finds in img (a BGR frame), after cutting out `crop` = [x0, y0, x1, y1] as fractions of the
+    width and height (None: the whole frame). The frame is scaled to 960 px wide first, so the 48 px minimum face means the same on every frame."""
     if crop:
         x0, y0, x1, y1 = crop; h, w = img.shape[:2]; img = img[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
     g = cv2.cvtColor(cv2.resize(img, (960, max(1, int(960 * img.shape[0] / img.shape[1])))), cv2.COLOR_BGR2GRAY)
@@ -44,7 +46,10 @@ def faces(img, crop):
 
 flag = 0
 for rd in sys.argv[1:]:
-    p = json.load(open(os.path.join(rd, 'plan.json')))
+    try:
+        with open(os.path.join(rd, 'plan.json')) as pf: p = json.load(pf)
+    except (OSError, ValueError) as e:   # like a window that was never scanned, a reel whose plan can't be read must not pass as CLEAN
+        flag += 1; print(f'{rd}  -> not scanned: plan.json is missing or not valid JSON ({e})'); continue
     for s in p.get('scenes', []):
         shots, acc = [], s['t0']
         for c in (s.get('clips') or [s]):
@@ -70,6 +75,7 @@ for rd in sys.argv[1:]:
                     ok, f = cap.read()
                     if not ok: dark.append('END'); break
                     if not lowkey and cv2.resize(f, (64, 36)).mean() < 12: dark.append(round(c.get('in', 0) + k_ / fps, 2))
+                cap.release(); cap2.release()
                 if dark: flag += 1; print(f'{os.path.basename(rd)}  {img}  in {c.get("in", 0)}  -> black/ended frames at {dark[:6]}')
             else:
                 f = cv2.imread(img)
