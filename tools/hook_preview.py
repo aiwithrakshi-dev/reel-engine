@@ -12,9 +12,12 @@ from PIL import Image, ImageDraw, ImageFont
 W, H = 1080, 1920
 
 def read_frames(path, start, n):
+    """Up to n frames of `path` from `start` seconds, resampled to 60 fps and scaled to 1080x1920, as an
+    (n, 1920, 1080, 3) uint8 array. Exits with a message when ffmpeg is missing, cannot read the file, or gives no frames."""
     cmd = ['ffmpeg', '-v', 'error', '-ss', str(start), '-i', path, '-vf', f'fps=60,scale={W}:{H}', '-frames:v', str(n),
            '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
-    r = subprocess.run(cmd, capture_output=True)
+    try: r = subprocess.run(cmd, capture_output=True)
+    except FileNotFoundError: sys.exit('ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing')
     if r.returncode: sys.exit(f'cannot read {path}: {r.stderr.decode(errors="replace").strip() or f"ffmpeg exit {r.returncode}"}')
     frames = np.frombuffer(r.stdout, np.uint8).reshape(-1, H, W, 3)
     if not len(frames): sys.exit(f'no frames in {path} from {start} s on (is --start past the end?)')
