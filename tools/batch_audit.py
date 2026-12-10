@@ -23,7 +23,9 @@ rd = sys.argv[1]; job = json.load(open(os.path.join(rd, 'job.json'))); reel = os
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
 words = fix_words([tuple(w) for w in job['words']], job.get('glossary'))
 chunks = chunk_words(words, max_words=7, max_chars=30)
-def ts(x): h = int(x // 3600); m = int(x % 3600 // 60); s = x % 60; return f'{h:02d}:{m:02d}:{s:06.3f}'.replace('.', ',')
+def ts(x):   # SRT time from whole milliseconds: formatting the seconds as a float turned 59.9996 into "00:00:60,000"
+    ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
+    return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
 with open(os.path.join(rd, 'captions.srt'), 'w') as f:
     for i, c in enumerate(chunks, 1): f.write(f"{i}\n{ts(c['start'])} --> {ts(c['end'])}\n{c['text']}\n\n")
 
