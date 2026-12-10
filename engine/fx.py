@@ -15,6 +15,7 @@ BLOCK_COLS = [RED, PINK1, PINK2, RED_MID, (0xFF, 0x3B, 0x45)]
 
 _fc = {}
 def font(weight, size, italic=True):
+    """Inter Tight (italic by default) at variable-font weight `weight` and `size` px; each combination is loaded once."""
     k = (weight, size, italic)
     if k not in _fc:
         f = ImageFont.truetype(FONT_IT if italic else FONT_UP, size)
@@ -22,6 +23,7 @@ def font(weight, size, italic=True):
     return _fc[k]
 
 def to_layer(pil_rgba):
+    """A PIL RGBA image as a float32 layer with values 0..1, the form every function below takes."""
     return np.asarray(pil_rgba, dtype=np.float32) / 255.0
 
 # ------------------------------------------------------------------ compositing
@@ -44,11 +46,14 @@ def add(canvas, lay, x=0, y=0, op=1.0):
     canvas[y0:y1, x0:x1] += l[..., :3] * l[..., 3:4] * 255.0 * op
 
 def scale_layer(lay, s):
+    """`lay` resized by the factor s (bilinear, at least 1 px each way); the same array when s is within 0.001 of 1."""
     if abs(s - 1) < 1e-3: return lay
     h, w = lay.shape[:2]; nw, nh = max(1, int(w * s)), max(1, int(h * s))
     return cv2.resize(lay, (nw, nh), interpolation=cv2.INTER_LINEAR)
 
 def rotate_layer(lay, deg):
+    """`lay` turned counter-clockwise by `deg` degrees about its centre, on a transparent square as wide as its diagonal + 4 px (so
+    the result is larger than `lay` and nothing is cut off); the same array when |deg| < 0.01."""
     if abs(deg) < 0.01: return lay
     h, w = lay.shape[:2]; d = int(math.hypot(w, h)) + 4
     pad = np.zeros((d, d, 4), np.float32); ox, oy = (d - w) // 2, (d - h) // 2; pad[oy:oy + h, ox:ox + w] = lay
@@ -135,6 +140,8 @@ class BigWord:
                 over(canvas, img, x0 + L['x'] * s, top, o * op)
 
     def letter_boxes(self, cx, base, s=1.0):
+        """One (x0, y0, x1, y1) box per letter in canvas px, as draw() places them at cx, base and scale s: cap height above the
+        baseline, without the sprite padding. None for a letter whose glyph has no pixels. Spaces are not letters."""
         x0 = cx - self.width * s / 2; out = []
         for L in self.letters:
             if L is None: out.append(None); continue
@@ -142,10 +149,13 @@ class BigWord:
             out.append((x0 + (L['x'] + self.pad) * s, base - self.cap * s, x0 + L['x'] * s + w - self.pad * s, base))
         return out
 
-    def n(self): return len(self.letters)
+    def n(self):
+        """How many letters there are (spaces are not counted)."""
+        return len(self.letters)
 
 # ------------------------------------------------------------------ small italic label
 class Label:
+    """A short line of small italic text, cut into words so draw() can scatter them in one by one (white with a soft shadow by default)."""
     def __init__(self, text, size=60, color=WHITE, weight=400, shadow=True):
         self.words = []; f = font(weight, size); x = 0
         for wd in text.split(' '):
@@ -171,12 +181,15 @@ class Label:
             over(canvas, wd['img'], x0 + wd['x'] + ox * (1 - e), y + oy * (1 - e), op * (0.35 + 0.65 * e))
 
     def word_boxes(self, x, y, center=False):
+        """One (x0, y0, x1, y1) box per word where draw() leaves it at rest (no scatter-in offset), x being the left edge, or the centre when center."""
         x0 = x - self.width / 2 if center else x
         return [(x0 + wd['x'], y, x0 + wd['x'] + wd['w'] - 12, y + self.h) for wd in self.words]
 
 # ------------------------------------------------------------------ pills, cards, icons
 _pc = {}
 def pill(text, size=40, bg=RED, fg=WHITE):
+    """A rounded pill badge with a soft shadow, `text` in Inter Tight weight 560, as an RGBA layer. Cached by (text, size, bg): the same
+    three with another `fg` give back the first pill."""
     k = (text, size, bg)
     if k in _pc: return _pc[k]
     f = font(560, size); tw = f.getlength(text); h = int(size * 1.55); w = int(tw + size * 1.3)
@@ -282,6 +295,8 @@ def make_blocks(seed, t0, t1, boxes_fn, n_per_frame=(1, 3), size=(18, 42)):
     return ev
 
 def draw_blocks(canvas, ev, f, op=1.0):
+    """Paint the blocks of make_blocks() that are alive at frame f (from their frame for `life` frames) onto canvas: squares snapped to a 6 px
+    grid in their colour, each at its own opacity times op."""
     for (fr, life, x, y, s, col, o) in ev:
         if fr <= f < fr + life:
             x0, y0 = int(x // 6 * 6), int(y // 6 * 6)
@@ -319,6 +334,9 @@ def neon_streak(canvas, j, n=6, cx=540, amp=95, phase=0.0, vertical=True, yc=960
 # ------------------------------------------------------------------ halftone ring burst
 _yy, _xx = np.mgrid[0:H // 2, 0:W // 2].astype(np.float32)
 def halftone_ring(canvas, j, cx, cy, n=5, r0=60, r1=900, band=230, mode='dots', op=0.72, ry_scale=1.0):
+    """Frame j (0..n-1) of an expanding ring of red halftone dots (or, for any mode but 'dots', horizontal lines) around (cx, cy). The
+    radius eases out from r0 to r1 over the n frames; the pattern fades to nothing `band` px either side of it; ry_scale is the vertical
+    radius divided by the horizontal one; the opacity is op x (1 - 0.6 j / n). Does nothing for j outside 0..n-1."""
     if j < 0 or j >= n: return
     e = 1 - (1 - (j + 1) / n) ** 2
     r = r0 + (r1 - r0) * e
@@ -336,6 +354,8 @@ def halftone_ring(canvas, j, cx, cy, n=5, r0=60, r1=900, band=230, mode='dots', 
     canvas[:] = canvas * (1 - a[..., None]) + col * a[..., None]
 
 def radial_blur(canvas, cx, cy, amt=0.05, steps=4):
+    """Zoom blur in place: the average of the canvas and `steps` copies of it enlarged about (cx, cy) by up to `amt` (5 % by default),
+    with the edges reflected."""
     acc = canvas.copy();
     for i in range(1, steps + 1):
         s = 1 + amt * i / steps
@@ -345,6 +365,8 @@ def radial_blur(canvas, cx, cy, amt=0.05, steps=4):
 
 # ------------------------------------------------------------------ whole-frame devices
 def vertical_smear(canvas, j):
+    """Whole-frame smear for step j = 0, 1 or 2 of the device: a vertical blur 70, 140 or 60 px tall, red shifted down and blue up by 10, 18
+    or 8 px, and the red channel lifted (x 1.08 + 12)."""
     L = [70, 140, 60][j]
     k = np.zeros((L, 1), np.float32); k[:] = 1 / L
     b = cv2.filter2D(canvas, -1, k)
@@ -354,12 +376,14 @@ def vertical_smear(canvas, j):
     canvas[:] = out
 
 def negative(canvas, blur=10, tint=(1.0, 1.0, 1.0)):
+    """The frame as a soft negative in place: 255 - canvas, blurred by `blur` px, multiplied per channel by `tint` and dimmed to 92 %."""
     inv = 255 - canvas
     inv = cv2.GaussianBlur(inv, (0, 0), blur)
     inv *= np.array(tint, np.float32)
     canvas[:] = np.clip(inv * 0.92, 0, 255)
 
 def magenta_ghost(canvas):
+    """Pink and lavender ghost in place: a 14 px blur of the frame mixed 60 / 40 with a copy of itself 26 px to the right, then tinted."""
     b = cv2.GaussianBlur(canvas, (0, 0), 14)
     g2 = np.zeros_like(b); g2[:, 26:] = b[:, :-26]
     m = 0.6 * b + 0.4 * g2
@@ -367,6 +391,7 @@ def magenta_ghost(canvas):
     canvas[:] = np.clip(m, 0, 255)
 
 def rgb_ghost(canvas, j, n=3):
+    """Colour split in place for step j (0..n-1): red moved right and blue moved left by 22, 12 or 5 px. Does nothing for j >= n."""
     if j >= n: return
     s = int([22, 12, 5][j])
     out = canvas.copy(); out[:, s:, 0] = canvas[:, :-s, 0]; out[:, :-s, 2] = canvas[:, s:, 2]
@@ -390,6 +415,8 @@ def swoosh(canvas, j, n=7, yc=1180, ang=-8):
     canvas[:] = canvas * (1 - bloom) + 255 * bloom
 
 def grain(canvas, f, amt=5.0, _cache={}):
+    """Film grain in place: adds `amt` x one of six fixed noise frames (frame f uses f % 6; the seed is fixed, so every render has the same
+    grain). `_cache` keeps the six frames; it is not meant to be passed."""
     if 'g' not in _cache:
         rng = np.random.default_rng(7); _cache['g'] = [rng.normal(0, 1, (H, W, 1)).astype(np.float32) for _ in range(6)]
     canvas += _cache['g'][f % 6] * amt
