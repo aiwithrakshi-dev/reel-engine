@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Checks that this machine can render every template. Exit 0 = ready."""
+"""Checks that this machine can render every template: Python, ffmpeg (libx264, loudnorm, sidechaincompress), the Python
+modules, Pillow's RAQM shaping for Kannada, the text-layer guard lint, every font file, the templates and hooks, and
+the optional extras (matte model, transcription, Drive API, asset library, DM documents).
+
+  python3 tools/doctor.py     # "  OK" = fine, "  !!" = fix it, "  --" = optional; prints READY (exit 0) or NOT READY (exit 1)
+
+Only the "!!" lines decide the exit code; ./setup.sh installs what they ask for."""
 import os, sys, shutil, subprocess, importlib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 ok = True
@@ -15,9 +21,9 @@ if ff:
 for m in ['numpy', 'cv2', 'PIL', 'soundfile', 'pyloudnorm', 'scipy', 'regex']:
     try: importlib.import_module(m); line(True, f'python module {m}')
     except Exception as e: line(False, f'python module {m}: {e}')
-for m in ['onnxruntime', 'faster_whisper', 'googleapiclient']:
+for m, what in [('onnxruntime', 'the matte'), ('faster_whisper', 'transcription'), ('googleapiclient', 'the Drive upload')]:
     try: importlib.import_module(m); print(f'  OK  optional {m}')
-    except Exception: print(f'  --  optional {m} missing (matte / transcription / Drive API)')
+    except Exception: print(f'  --  optional {m} missing ({what} needs it)')
 # the checks below import Pillow and the engine (numpy, cv2): with a module missing they used to crash the doctor
 # before the font list and the NOT READY line, so a fresh machine never got as far as the ./setup.sh hint
 try:
