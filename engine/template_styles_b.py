@@ -15,6 +15,7 @@ W, H = 1080, 1920
 
 
 def _tr():  # late import (template_render imports this module)
+    """The template_render module, imported late because template_render imports this one."""
     import template_render as T
     return T
 
@@ -26,6 +27,8 @@ def squeeze(lay, k):
 
 
 def outline_text(s, spec, size, col, width=4, maxw=None):
+    """RGBA layer with only the outline of `s` (a `width` px ring in colour `col`, hollow inside). The font shrinks in 6 % steps, down
+    to 30 px, until the line fits `maxw`."""
     T = _tr(); f = T.font(spec, size)
     while maxw and f.getlength(s) > maxw and size > 30: size = int(size * 0.94); f = T.font(spec, size)
     asc, desc = f.getmetrics(); pad = width + 20; w = int(f.getlength(s)) + 2 * pad; h = asc + desc + 2 * pad
@@ -36,6 +39,8 @@ def outline_text(s, spec, size, col, width=4, maxw=None):
 
 
 def rrect(w, h, r, fill, border=0, border_col=(255, 255, 255, 255), shadow=0):
+    """RGBA uint8 rounded rectangle of w x h px with corner radius r and RGBA `fill`; `border` px of `border_col` frame it and a
+    non-zero `shadow` (its alpha) adds a soft shadow and 30 px of padding on every side."""
     pad = 30 if shadow else 0; im = Image.new('RGBA', (w + 2 * pad, h + 2 * pad), (0, 0, 0, 0))
     if shadow:
         sh = Image.new('L', im.size, 0); ImageDraw.Draw(sh).rounded_rectangle((pad + 4, pad + 12, pad + w + 4, pad + h + 12), r, fill=shadow)
@@ -47,6 +52,8 @@ def rrect(w, h, r, fill, border=0, border_col=(255, 255, 255, 255), shadow=0):
 
 
 def blob_page(base, blobs):
+    """Float RGB page (H x W x 3) in the hex colour `base` with soft round colour blobs: blobs = [(cx, cy, radius, hex colour,
+    strength 0..1), ...]."""
     T = _tr(); c = np.full((H, W, 3), T.rgb(base), np.float32); yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     for cx, cy, r, col, a in blobs:
         g = np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * r * r)))[..., None] * a
@@ -55,6 +62,8 @@ def blob_page(base, blobs):
 
 
 def pop(b, a=0.55, over=1.1):
+    """Pop-in scale of a layer that is `b` seconds old: 0 before it starts, then `a` rising to `over` (the overshoot) at 0.08 s and
+    settling to 1.0 at 0.16 s."""
     if b < 0: return 0.0
     if b < 0.08: return a + (over - a) * b / 0.08
     if b < 0.16: return over + (1 - over) * (b - 0.08) / 0.08
@@ -62,8 +71,12 @@ def pop(b, a=0.55, over=1.1):
 
 
 class StylesB:
+    """The /temp-8 ... /temp-16 frames, mixed into Reel (template_render.py). Every template has tN_talk(t) for the talking head and
+    tN_scene(t, sc, i) for a cutaway scene; Reel.talk() and Reel.scene() pick them by template number. Each returns a float RGB
+    canvas (H x W x 3)."""
     # ------------------------------------------------------------- shared helpers
     def _cache(self, key, fn):
+        """fn() computed once per `key` and kept in self._kc; arrays are returned as copies, so callers may draw on them."""
         if not hasattr(self, '_kc'): self._kc = {}
         if key not in self._kc: self._kc[key] = fn()
         return self._kc[key].copy() if isinstance(self._kc[key], np.ndarray) else self._kc[key]
@@ -74,6 +87,9 @@ class StylesB:
         return FaceZone.from_head(oy + f['cap_top'] * s, oy + f['chin'] * s, ox + f['x0'] * s, ox + f['x1'] * s)
 
     def fit(self, t, s, cap_y, darken=0.55):
+        """Talking-head layout: the graded A-roll at time t scaled by `s` with the top of his cap at y = `cap_y`, over a blurred fill
+        of the top of the frame darkened by `darken`, with feathered sides (and top, when the picture starts below y 0).
+        Returns (canvas, face zone at that scale)."""
         T = _tr(); src = T.grade(self.shifted(t), self.spec['grade']); f = self.job['face']
         sw, sh = int(W * s), int(H * s); fr = cv2.resize(src, (sw, sh), interpolation=cv2.INTER_AREA)
         ox, oy = (W - sw) // 2, int(round(cap_y - f['cap_top'] * s))
@@ -162,6 +178,7 @@ class StylesB:
         return True
 
     def word_for(self, t, hold=0.0):
+        """The word being spoken at time t, else the last word that ended less than `hold` seconds ago, else None."""
         w = self.word_at(t)
         if w: return w
         prev = [x for x in self.words if x[2] <= t and t - x[2] < hold]
@@ -169,9 +186,13 @@ class StylesB:
 
     # ============================================================= /temp-8 Warm Cinematic (t-8)
     def _t8_zoom(self, t):
+        """Zoom of /temp-8 talking-head frames: 1.1 on the odd-numbered headlines (1, 3, ...) once their big word has started, else 1.0."""
         hh = self.head_at(t); return 1.1 if (hh and hh[0] % 2 == 1 and t >= hh[1]['big_t']) else 1.0
 
     def t8_talk(self, t):
+        """/temp-8 Warm Cinematic, talking head: the headline label words fade in one by one from x = 92 (y 318), the big word in an
+        orange-yellow gradient under them (y 410) and the spoken word as a small lowercase caption under the face (left out while
+        it is a headline word already on screen). Odd-numbered headlines zoom the room 1.1x about (540, 380)."""
         T = _tr(); c = self.base(t); s = self._t8_zoom(t); zone = self.face
         if s != 1.0:
             M = np.float32([[s, 0, 540 * (1 - s)], [0, s, 380 * (1 - s)]]); c = cv2.warpAffine(c, M, (W, H), borderMode=cv2.BORDER_REFLECT)
@@ -196,6 +217,8 @@ class StylesB:
         return c
 
     def t8_scene(self, t, sc, i):
+        """/temp-8, scene: a dark page with either a checklist (sc['items'], typed at 40 characters a second, a tick after 0.15 s) or
+        the sc['image'] card, and below it a picture-in-picture card of him (crop_card)."""
         T = _tr(); a = t - sc['t0']; c = self._cache('t8bg', lambda: blob_page('#1D1D1F', [(540, 700, 600, '#2A2A2D', 0.8)]))
         if sc.get('items'):
             for k, it in enumerate(sc['items']):
@@ -218,6 +241,8 @@ class StylesB:
 
     # ============================================================= /temp-9 Peach Premium (t-9)
     def t9_talk(self, t):
+        """/temp-9 Peach Premium, talking head: from the first to 1.4 s after the last of job['tiles'], orange number tiles pop in as a
+        row under the face; otherwise a caption line of up to 3 words (22 characters) with headline words in orange Playfair italic."""
         T = _tr(); c = self.base(t); tiles = self.job.get('tiles') or []
         if tiles and tiles[0]['t'] <= t <= tiles[-1]['t'] + 1.4:
             y = min(self.face.box[3] + 64, 1188)
@@ -236,6 +261,8 @@ class StylesB:
         return c
 
     def t9_scene(self, t, sc, i):
+        """/temp-9, scene: a peach page with an optional sc['title'] sliding in from the right, then up to 4 tilted white sc['items']
+        cards that float gently, or an sc['image'] card with an optional sc['kicker'] above it."""
         T = _tr(); a = t - sc['t0']
         c = self._cache('t9bg', lambda: blob_page('#FFF6F0', [(180, 520, 420, '#FFD2B8', 0.9), (930, 1350, 520, '#FFB58E', 0.8), (700, 300, 300, '#FFE6D6', 0.6)]))
         if sc.get('title'):
@@ -258,6 +285,8 @@ class StylesB:
 
     # ============================================================= /temp-10 Card Stage (t-10)
     def _t10_bg(self, t):
+        """/temp-10 background: a pale lilac page, the headline's big word as a faint outline (up to 32 % opacity) behind the card
+        once it starts, and the job['brand'] mark at the top left outside scenes."""
         T = _tr(); c = self._cache('t10bg', lambda: blob_page('#F7F6FA', [(900, 300, 380, '#EDE3FF', 0.7)]))
         hh = self.head_at(t)
         if hh and t >= hh[1]['big_t']:
@@ -269,6 +298,7 @@ class StylesB:
         return c
 
     def t10_talk(self, t):
+        """/temp-10 Card Stage, talking head: his A-roll crop as a rounded card (860 px wide, top at y 384) with the caption under it."""
         T = _tr(); c = self._t10_bg(t)
         card, k = self.crop_card(t, 60, 330, 1020, 1660, 860, r=46)
         oy = 384; T.comp(c, card, 540, oy + card.shape[0] / 2)
@@ -278,6 +308,8 @@ class StylesB:
         return c
 
     def t10_scene(self, t, sc, i):
+        """/temp-10, scene: the sc['image'] card in the upper part, his crop in a dome (arch) shaped window below it, and the caption
+        under the dome."""
         T = _tr(); a = t - sc['t0']; c = self._t10_bg(t)
         if sc.get('image'):
             card = T.rounded_card(self.img(sc['image']), 860, 300, r=24)
@@ -293,6 +325,7 @@ class StylesB:
 
     # ============================================================= /temp-11 Green Terminal (t-11)
     def _t11_bg(self):
+        """/temp-11 background (cached): a near-black green page with a grid of dim green dots every 28 px."""
         def mk():
             c = blob_page('#040605', [(540, 520, 460, '#0E4A1A', 0.75)])
             for y in range(14, H, 28):
@@ -301,11 +334,14 @@ class StylesB:
         return self._cache('t11bg', mk)
 
     def _t11_layout(self, c, t):
+        """Draw his green-bordered crop card on `c` with its bottom edge at y 1250 and return the face zone for that placement."""
         T = _tr(); card, k = self.crop_card(t, 180, 440, 900, 1150, 600, r=28, border=3, border_col=(60, 200, 90, 255))
         top = 1250 - card.shape[0]; T.comp(c, card, 540, top + card.shape[0] / 2)
         return self.zone_of(k, 540 - card.shape[1] / 2 + 3 - 180 * k, top + 3 - 440 * k)
 
     def _t11_big(self, c, t, h):
+        """Draw headline h's big word on `c` near y 480: a rotated red stamp when h['stamp'] is set, otherwise a green number whose
+        digits spin for the first 0.45 s when the word contains a digit, otherwise a green Playfair italic word."""
         T = _tr(); b = t - h['big_t']; big = h['big']
         if h.get('stamp'):
             lay = T.text(big, 'intertight:900', 92, maxw=700); bw, bh = lay.shape[1] - 30, lay.shape[0] - 70
@@ -322,6 +358,8 @@ class StylesB:
             box = T.comp(c, lay, 512, 480, scale=pop(b, 0.8, 1.06)); self.check(box, 'accent', t, face=False)
 
     def t11_talk(self, t):
+        """/temp-11 Green Terminal, talking head: the card at the bottom, the headline label (y 330) and big word above it, and the
+        spoken word as a caption at y 612."""
         T = _tr(); c = self._t11_bg(); zone = self._t11_layout(c, t); hh = self.head_at(t)
         if hh:
             i, h = hh; box = T.comp(c, T.text(h['label'], 'inter:800', 50, maxw=840), 512, 330, alpha=T.ease_out((t - h['label_t']) / 0.12))
@@ -334,6 +372,8 @@ class StylesB:
         return c
 
     def t11_scene(self, t, sc, i):
+        """/temp-11, scene: with sc['stat'] a cream page with a big red number that counts up over 0.6 s and an optional title and
+        sub line; otherwise the terminal layout with an optional sc['image'] card at the top and the spoken word as a caption."""
         T = _tr(); a = t - sc['t0']
         if sc.get('stat'):
             c = self._cache('t11cream', lambda: blob_page('#F2EEE6', [(540, 900, 600, '#FBF8F2', 0.8)]))
@@ -355,6 +395,8 @@ class StylesB:
 
     # ============================================================= /temp-12 Cream Editorial (t-12)
     def _t12_panel(self, c, t, zone):
+        """/temp-12 top panel (y 0-640) drawn over the fitted A-roll: a beige page, the headline's big word for 1.3 s in squeezed coral
+        Playfair italic, an optional job['mascot'] picture and the spoken word in capitals at y 575."""
         T = _tr(); ph = 640
         c[:ph] = self._cache('t12panel', lambda: blob_page('#E7DCCF', [(540, 300, 500, '#EFE6DA', 0.8)])[:ph])
         c[ph:ph + 14] *= np.linspace(0.75, 1, 14)[:, None, None]
@@ -370,9 +412,11 @@ class StylesB:
             box = T.comp(c, lay, 512, 575); self.check(box, 'caption', t, face=zone)
 
     def t12_talk(self, t):
+        """/temp-12 Cream Editorial, talking head: his A-roll at 0.8 scale (cap at y 690) under the beige panel."""
         c, zone = self.fit(t, 0.8, 690, darken=0.5); self._t12_panel(c, t, zone); return c
 
     def t12_scene(self, t, sc, i):
+        """/temp-12, scene: a dark page with the sc['image'] card sliding up into place and the spoken word in capitals at y 1110."""
         T = _tr(); a = t - sc['t0']; c = self._cache('t12dark', lambda: blob_page('#111111', [(540, 760, 520, '#1E1B19', 0.9)]))
         if sc.get('image'):
             T.comp(c, T.rounded_card(self.img(sc['image']), 860, 560, r=22), 540, 720 - 30 * (1 - T.ease_out(a / 0.3)), alpha=T.ease_out(a / 0.2))
@@ -384,6 +428,8 @@ class StylesB:
 
     # ============================================================= /temp-13 Kanglish Tech Split (t-13)
     def _t13_chip(self, c, t, zone, cy):
+        """/temp-13 caption: the words of the current chunk spoken so far, in capitals on a rounded chip in the palette's chip colour,
+        centred at y = `cy` and checked against `zone`."""
         T = _tr(); ch = self.chunk_at(t, 4, 26)
         if not ch: return
         s = ' '.join(w[0].strip(',.!?') for w in ch['words'] if w[1] <= t).upper()
@@ -393,6 +439,8 @@ class StylesB:
         box = T.comp(c, lay, 512, cy); self.check(box, 'caption chip', t, face=zone)
 
     def t13_talk(self, t):
+        """/temp-13 Kanglish Tech Split, talking head: his A-roll at 0.8 scale under a dark panel with the headline label (spaced
+        capitals) and the big word as a purple-glow neon word, then the chip caption under the face."""
         T = _tr(); c, zone = self.fit(t, 0.8, 700, darken=0.45); hh = self.head_at(t)
         panel = rrect(900, 370, 30, (10, 14, 28, 235), border=2, border_col=(52, 62, 100, 255)); T.comp(c, panel, 540, 470)
         if hh:
@@ -404,6 +452,8 @@ class StylesB:
         return c
 
     def t13_scene(self, t, sc, i):
+        """/temp-13, scene: a dark blue grid page with the sc['image'] in a white-framed card, sc['title'] at y 1130 and the chip
+        caption at y 1215."""
         T = _tr(); a = t - sc['t0']
         def mk():
             c = blob_page('#090D19', [(540, 700, 560, '#121A33', 0.9)])
@@ -420,6 +470,9 @@ class StylesB:
 
     # ============================================================= /temp-14 Glass Dock (t-14)
     def t14_talk(self, t):
+        """/temp-14 Glass Dock, talking head: the icon dock (job['dock']) under the face until 1.6 s after its last item; then, for 1.4 s
+        after a headline's big word starts, a small label and the word in a yellow gradient; otherwise a caption line of up to
+        4 words with the headline words in yellow."""
         T = _tr(); c = self.base(t); band = self.face.box[3]
         if self.dock(c, t, self.job.get('dock') or [], min(band + 62, 1188)) and t <= (self.job['dock'][-1]['t'] + 1.6): return c
         hh = self.head_at(t)
@@ -434,6 +487,9 @@ class StylesB:
         return c
 
     def t14_scene(self, t, sc, i):
+        """/temp-14, scene: with sc['image'] the picture in a dark card at the top, his A-roll at 0.56 scale below it and the caption
+        under his face; without an image a dark page with three coloured light beams, four rising dots and an app icon tile
+        (sc['icon'], default 'G') at the bottom, with sc['title'] above."""
         T = _tr(); a = t - sc['t0']
         if sc.get('image'):
             c, zone = self.fit(t, 0.56, 800, darken=0.4)
@@ -463,11 +519,16 @@ class StylesB:
 
     # ============================================================= /temp-15 Clean White Split (t-15)
     def _navy_label(self, c, t, s, cy, zone, italic=False, start=0.0):
+        """Navy rounded label with `s` in white, centred at y = `cy`: the box opens over 0.18 s from time `start` and the text shows
+        once it is 60 % open. `zone` is the face zone to check against (False for none)."""
         T = _tr(); lay = T.text(s, 'playfair-i:700' if italic else 'inter:700', 58, maxw=800); bw = lay.shape[1] - 2 * int(58 * 0.45) + 40
         g = T.ease_out((t - start) / 0.18); T.comp(c, rrect(max(4, int(bw * g)), 92, 8, (28, 35, 64, 250)), 512, cy)
         if g > 0.6: box = T.comp(c, lay, 512, cy); self.check(box, 'navy label', t, face=zone)
 
     def t15_talk(self, t):
+        """/temp-15 Clean White Split, talking head: the dark icon dock at y 360 while job['dock'] has items to show (to 1.6 s after
+        the last), else the headline's big word for 1.2 s as a navy label (with '?' on the first headline); the caption line under
+        the face has headline words in white Playfair italic."""
         T = _tr(); c = self.base(t); hh = self.head_at(t)
         if self.job.get('dock') and self.dock(c, t, self.job['dock'], 360, dark=True) and t <= self.job['dock'][-1]['t'] + 1.6: pass
         elif hh and t >= hh[1]['big_t'] and t - hh[1]['big_t'] < 1.2:
@@ -477,6 +538,9 @@ class StylesB:
         return c
 
     def t15_scene(self, t, sc, i):
+        """/temp-15, scene: with sc['rows'] a cream table (header, rows appearing at their times, an optional total and an arrow to
+        sc['result']); otherwise the frame splits: over 0.35 s a white panel (up to 820 px tall) opens above his shrinking A-roll
+        and holds the sc['image'] and a navy title label."""
         T = _tr(); a = t - sc['t0']
         if sc.get('rows'):
             c = self._cache('t15cream', lambda: np.full((H, W, 3), T.rgb('#EFE7DA'), np.float32))
@@ -508,14 +572,19 @@ class StylesB:
 
     # ============================================================= /temp-16 Lime Polaroid (sezz0283)
     def _t16_bg(self):
+        """/temp-16 background (cached): a pale green page with two soft green blobs."""
         return self._cache('t16bg', lambda: blob_page('#F5F8F2', [(200, 1500, 650, '#BFE3A8', 0.85), (950, 400, 380, '#E4F2DA', 0.8)]))
 
     def t16_talk(self, t):
+        """/temp-16 Lime Polaroid, talking head: a caption line of up to 3 words under the face, headline words on a lime box."""
         c = self.base(t); ch = self.chunk_at(t, 3, 22)
         if ch: self.words_line(c, t, ch, min(self.face.box[3] + 68, 1205), 'inter:600', 42, '#FFFFFF', 'inter:700', 42, '#111111', key_box=(200, 241, 53, 255))
         return c
 
     def t16_scene(self, t, sc, i):
+        """/temp-16, scene: with sc['image'] (and no sc['polaroid']) a dark phone-shaped frame holding the picture; otherwise his
+        A-roll crop as a polaroid card labelled '+ <sc['name']>' (default Rakshith) with an optional corner badge (sc['badge']),
+        the caption under it and, with sc['items'], two lines to lime circles carrying the first two item names."""
         T = _tr(); a = t - sc['t0']; c = self._t16_bg()
         if sc.get('image') and not sc.get('polaroid'):
             ph = rrect(500, 930, 60, (12, 12, 14, 255), shadow=90); T.comp(c, ph, 540, 770 + 40 * (1 - T.ease_out(a / 0.35)))
