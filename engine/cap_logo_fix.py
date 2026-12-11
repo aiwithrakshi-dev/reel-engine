@@ -1,7 +1,21 @@
 # Day-4 cap artifact: the AI crown intermittently grows a big white logo. Detect bright, unsaturated pixels on the
 # crown (inside the person matte, above the red brim, away from the white piping) and inpaint them crown-grey.
+"""Usage: python3 engine/cap_logo_fix.py source.mp4 alpha.mkv out.mp4
+
+Runs fix() on every frame of the A-roll `source.mp4` (1080x1920, 30 fps) with the first channel of the matching person-alpha
+video `alpha.mkv`, and writes the repaired frames to `out.mp4` (x264 veryfast, CRF 12, yuv420p, no audio). It stops at the shorter of
+the two videos, writes the logo pixel count of every frame to `out.mp4.log.json` and prints how many frames it read and how many
+had a count of 250 or more (that 250 is fixed here, not the `thr` of fix())."""
 import cv2, numpy as np, subprocess, json, sys
 def fix(f, al, thr=250):
+    """Paint over the white logo on the cap crown of one frame. `f` is a BGR uint8 1080x1920 frame and `al` the person's alpha (uint8,
+    above 140 counts as the person). Only the box y 380-700, x 250-800 is looked at. In each column the crown runs from 3 px below the
+    top of the matte to 9 px above the first red pixel under it (80 px below the top when the column has no red, up to the box edge);
+    in it the logo is every bright (V above 120), unsaturated (S below 80) pixel more than 16 px from the red, in blobs of at least 60 px.
+
+    Returns (frame, n) with n the logo pixel count. The frame is returned unchanged (the same object) when n is below `thr`, or when
+    fewer than 200 dark crown pixels (V below 110) are left to take the crown colour from. Otherwise it is a copy in which the logo, grown
+    by 5x5 and blurred with sigma 2, is replaced by the median colour of those dark pixels plus 15 % of the local luminance detail."""
     hsv=cv2.cvtColor(f,cv2.COLOR_BGR2HSV); h,s,v=[hsv[...,i].astype(int) for i in range(3)]
     A=al>140
     y0,y1,x0,x1=380,700,250,800
