@@ -1,12 +1,26 @@
+# Installed by ./setup.sh (pip install -r requirements.txt). tools/doctor.py checks the same packages.
+
+# Needed for every reel (tools/doctor.py marks these "python module", a missing one means NOT READY)
 numpy
 opencv-python-headless
 Pillow>=10.0
-onnxruntime
-librosa
 soundfile
 pyloudnorm
-faster-whisper
 scipy
 regex
+
+# Optional: each one is only used by the step named here, and tools/doctor.py lists it as "optional"
+onnxruntime
+faster-whisper
 google-api-python-client
 google-auth-oauthlib
+# onnxruntime               engine/matte.py (the matte; templates 2-7 don't need it)
+# faster-whisper            engine/whisper_islands.py and tools/batch_audit.py (transcription)
+# google-api-python-client,
+# google-auth-oauthlib      tools/drive_publish.py (the Drive upload), tools/magnific_library.py
+
+# Only for the hand-built reels (engine/audio.py, engine/whisper_islands.py); the template renderer does not import it
+librosa
+
+# Not in this file: cairosvg turns SVG icons into PNG in engine/assets.py and tools/magnific_library.py when it is
+# installed (otherwise they call rsvg-convert); install it with pip install cairosvg if neither is on the machine
