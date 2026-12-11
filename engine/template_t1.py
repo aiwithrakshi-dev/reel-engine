@@ -24,6 +24,8 @@ def _red3d_text(txt, font, ext=6, face=(255, 255, 255), side=RED, shadow=110):
 
 
 def _pill(txt, font, bg=RED, fg=(255, 255, 255), padx=26, pady=12):
+    """RGBA uint8 pill: `txt` in `font` on a fully rounded box of colour `bg` (padding padx / pady) with a soft drop shadow. The
+    image is 24 px wider and 28 px taller than the box, which the callers take off again when they position it."""
     asc, desc = font.getmetrics(); tw = int(font.getlength(txt)); w = tw + 2 * padx; h = asc + desc + 2 * pady
     im = Image.new('RGBA', (w + 24, h + 28), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     d.rounded_rectangle((14, 18, 14 + w, 18 + h), h // 2, fill=(0, 0, 0, 90))            # drop shadow
@@ -57,13 +59,21 @@ def _fit_pill(txt, spec, size, padx=26, pady=12, maxw=780):
 
 
 def _pop(a, n=4):                          # 0 -> overshoot -> 1 over n frames (60 fps)
+    """Pop-in scale of a layer that is `a` frames (60 fps) old: 0, 0.62, 1.12, 1.0 for n = 4 (the default) and the longer 0, 0.5,
+    0.9, 1.12, 1.04, 1.0 for any other n (the icon tiles pass 6); 1.0 after that and 0.0 for a negative age (not drawn yet)."""
     seq = [0.0, 0.62, 1.12, 1.0] if n == 4 else [0.0, 0.5, 0.9, 1.12, 1.04, 1.0]
     return seq[min(max(a, 0), len(seq) - 1)] if a < len(seq) else 1.0
 
 
 class StyleT1:
+    """The /temp-1 Red Kinetic frames, mixed into Reel (template_render.py), which calls t1_talk(t) for the talking-head state and
+    t1_scene(t, sc, i) for a cutaway. It relies on Reel for job, face (a FaceZone), src, check(), head_at(), chunk_at(), base()
+    and img(). The per-reel caches (_t1c, _t1_big, _t1_txt, _bimg, _sbg) are kept on the instance."""
     # ---------------------------------------------------------------- shared caches
     def _t1(self):
+        """Layout and caches shared by every /temp-1 frame, built on the first call and kept in self._t1c: the fonts, `head_bottom`
+        (lowest y of the HEAD band: 26 px, plus job['punch_px'], above the cap), `chin`, `cap_cy` (centre of the caption line,
+        whose peak pop box starts 6 px under the face zone and ends by y 1248) and the red edge glow (`glow`, `glow_col`)."""
         if hasattr(self, '_t1c'): return self._t1c
         from template_render import font
         fz = self.face; job = self.job
@@ -84,6 +94,8 @@ class StyleT1:
         return c
 
     def _t1_bigword(self, txt, avail_h):
+        """The fx.BigWord for headline text `txt`, cached by (txt, avail_h): cap height `avail_h` kept between 84 and 150 px, at
+        most 760 px wide."""
         k = (txt, avail_h)
         if k not in self._t1_big:
             from fx import BigWord
@@ -92,6 +104,10 @@ class StyleT1:
         return self._t1_big[k]
 
     def _t1_caption(self, c, t, cy, check_face=True):
+        """Draw the caption line for reel time t onto canvas `c` (in place), centred on x = 512 and y = `cy`: the current chunk (up to
+        7 words / 30 characters) as white text with a red extrusion, popping in over its first frames and shrunk to 820 px wide
+        when longer. Its peak (1.12x) box goes through self.check(), against the face zone only when `check_face` is true, so
+        a violation raises ValueError."""
         ch = self.chunk_at(t, max_words=7, max_chars=30)
         if not ch: return
         txt = ch['text'] if 'text' in ch else ' '.join(w[0] for w in ch['words'])
@@ -110,6 +126,10 @@ class StyleT1:
         comp(c, lay, CXS, cy, scale=s)
 
     def _t1_headline(self, c, t):
+        """Draw the headline that is active at reel time t onto `c`: the label pill (popping in at h['label_t']) just above the giant
+        keyword h['big'], which types in from h['big_t'] (one letter every h['step'] 30-fps frames, default 1) inside the HEAD
+        band, y 282 down to `head_bottom`. The halftone band (first 14 frames), a glint once the word is typed and the pixel
+        blocks (first 10 frames) go with it. Every box is checked against the safe zone and the face."""
         hh = self.head_at(t)
         if not hh: return
         i, h = hh; C = self._t1(); from template_render import comp
@@ -162,6 +182,8 @@ class StyleT1:
                     cv2.circle(c, (xx, yy), int(rad), tuple(float(RED[q] * op + c[yy, xx, q] * (1 - op)) for q in range(3)), -1)
 
     def _t1_glint(self, c, p, box):
+        """Light sweep over a typed keyword: for p from 0 to 1 a slanted soft white band moves across `box` (x0, y0, x1, y1), limited
+        to y 270 down to `head_bottom`, and brightens only the red letter pixels (red above 140, green below 110) by up to 55 %."""
         x0, y0, x1, y1 = box; y0 = max(270, y0); y1 = min(self._t1()['head_bottom'], y1)
         if y1 <= y0: return
         xc = x0 + (x1 - x0 + 200) * p - 100
@@ -171,6 +193,9 @@ class StyleT1:
         c[y0:y1, x0:x1] = reg + (255 - reg) * band * bright
 
     def _t1_blocks(self, c, j, box, seed=0):
+        """Pixel blocks around the keyword in its first frames j: 4 squares of 12-30 px (red, pink, white or dark red) while j < 6, then
+        2, from a generator seeded by `seed` and the 2-frame step. Only blocks that fit inside x 66-958 and above `head_bottom`
+        are drawn."""
         rnd = random.Random(seed * 31 + j // 2); x0, y0, x1, y1 = box; hb = self._t1()['head_bottom']
         cols = [RED, (0xF0, 0x6A, 0x72), (255, 255, 255), (0xAA, 0, 0)]
         for _ in range(4 if j < 6 else 2):
@@ -180,6 +205,8 @@ class StyleT1:
 
     # ---------------------------------------------------------------- talk
     def t1_talk(self, t):
+        """The talking-head frame at reel time t (float32, H x W x 3): the graded room with the red edge glow, which is cached per
+        source frame and punch state, then the headline, the caption and film grain."""
         C = self._t1()
         # the graded room only changes with the SOURCE frame (25-30 fps) and the punch state: cache it (render ~2x faster)
         cuts = self.job.get('punch') or []
@@ -195,6 +222,8 @@ class StyleT1:
 
     # ---------------------------------------------------------------- scene (full cutaway)
     def _media(self, path, t_in):
+        """The picture of a scene's media `path` at `t_in` seconds as a float32 RGB array: a video frame (.mp4, .mov, .webm; the
+        Source is cached in self._vids and the time is held 0.05 s before the end) or the still image."""
         if path.endswith(('.mp4', '.mov', '.webm')):
             if not hasattr(self, '_vids'): self._vids = {}
             if path not in self._vids:
@@ -217,6 +246,8 @@ class StyleT1:
             acc += c['dur']
 
     def _t1_tile(self, icon, label, w, h):
+        """RGBA layer (cached) of one icon tile: a white rounded card with a red outline and a shadow, the `icon` file at half the
+        card size near the top and `label` under it (the font shrinks by 2 px at a time, down to 24 px, until the label fits)."""
         key = ('tile', icon, label, w, h)
         if key not in self._t1_txt:
             from template_render import font
@@ -274,6 +305,10 @@ class StyleT1:
         return c
 
     def t1_scene(self, t, sc, i):
+        """The frame for scene `sc` (number i) at reel time t. With sc['tiles'] it is the icon-tile stage (_t1_tiles); when the current
+        shot has 'fill' it is the full-bleed picture (_t1_fill); otherwise a red-framed card of the B-roll (at most 800 x 680 px,
+        centred at y 755, pushing in over the scene) on a blurred, darkened backdrop, with the title pill in the HEAD band, an
+        optional source credit under the card, and the caption at the bottom."""
         from template_render import comp, rounded_card
         if sc.get('tiles'): return self._t1_tiles(t, sc, i)
         sh, k, s0 = self._t1_shot(t, sc)
