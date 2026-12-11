@@ -18,11 +18,19 @@ import numpy as np, soundfile as sf, pyloudnorm as pyln
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 
 rd = os.path.abspath(sys.argv[1]); os.chdir(rd)
-job = json.load(open('job.json')); dur = job['duration']
-qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exist_ok=True)
+try:
+    with open('job.json', encoding='utf-8') as f: job = json.load(f)
+except ValueError as e: sys.exit(f'{rd}/job.json is not valid JSON ({e}): nothing was audited')
+# checked before qc/ is made and the mix is rebuilt (each used to be a bare KeyError, after the qc/stems folder existed)
+lack = [k for k in ('duration', 'template', 'words', 'vo', 'music') if not isinstance(job, dict) or k not in job]
+if lack: sys.exit(f"{rd}/job.json has no {', '.join(lack)}: nothing was audited")
+dur = job['duration']
 from template_render import build_audio
 from templates import TEMPLATES
-build_audio(job, TEMPLATES[int(job['template'])], os.path.join(st, 'mix_check.wav'), stems_dir=st)
+try: spec = TEMPLATES[int(job['template'])]
+except (KeyError, ValueError, TypeError): sys.exit(f"{rd}/job.json needs a template that is one of {', '.join(map(str, sorted(TEMPLATES)))} (got {job['template']!r}): nothing was audited")
+qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exist_ok=True)
+build_audio(job, spec, os.path.join(st, 'mix_check.wav'), stems_dir=st)
 
 def load(p):
     y, sr = sf.read(p, always_2d=True); return y.mean(1), sr
@@ -70,7 +78,11 @@ Lv = integ(vo, speech); Lm_s = integ(mu, speech); Lm_g = integ(mu, gap) if gap.s
 # ---- VOICE
 clip = float(np.mean(np.abs(vo) > 0.985)) * 100
 row('Voice', 'no clipping', clip < 0.01, f'{clip:.3f} % samples at full scale')
-prep = json.load(open('prep.json')) if os.path.exists('prep.json') else {}
+prep = {}
+if os.path.exists('prep.json'):
+    try:
+        with open('prep.json', encoding='utf-8') as f: prep = json.load(f)
+    except ValueError as e: sys.exit(f'{rd}/prep.json is not valid JSON ({e}): the silence-cut joins cannot be checked')
 joins = [float(c) for c in prep.get('cuts', [])]
 from scipy.signal import butter, sosfilt
 hp = sosfilt(butter(4, 4000, 'hp', fs=sr, output='sos'), vo)
@@ -124,7 +136,7 @@ if os.path.exists('reel.mp4'):
     row('Mix', 'no dropout / dead air before the end', mx * 0.1 <= 0.45, f'longest quiet stretch {mx * 0.1:.1f} s')
 hdr = ['# Audio audit', '', f'**Result: {"PASS" if not fails else "FIX"}** ({fails} fail, {warns} warn)', '',
        '| Area | Check | Result | Detail |', '|---|---|---|---|']
-open(os.path.join(qc, 'audio_report.md'), 'w').write('\n'.join(hdr + rows) + '\n')
+with open(os.path.join(qc, 'audio_report.md'), 'w', encoding='utf-8') as f: f.write('\n'.join(hdr + rows) + '\n')
 print('\n'.join(rows)); print('AUDIO', 'PASS' if not fails else 'FIX')
 for f in ('vo.wav', 'music.wav', 'sfx.wav', 'mix_check.wav', 'final.wav'):
     try: os.remove(os.path.join(st, f))
