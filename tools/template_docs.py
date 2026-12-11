@@ -32,7 +32,8 @@ for n, t in TEMPLATES.items():
            ' "headlines": [{"label": "claude and codex inside", "big": "ANDROID STUDIO", "label_t": 0.0, "big_t": 2.26}],',
            ' "scenes": [{"t0": 2.15, "t1": 6.12, "title": "...", "image": "shot.png"}], "hook": "%s", "vo": "vo.wav", "music": "bed.mp3"}' % (t['hook'].split()[0] if n > 1 else 'pixel_assemble'),
            '```', f'Demo: `examples/templates_demo/jobs/temp-{n}.json` → `samples/templates/temp-{n}.mp4`.']
-    open(f'{d}/TEMPLATE.md', 'w').write('\n'.join(md) + '\n')
+    with open(f'{d}/TEMPLATE.md', 'w', encoding='utf-8') as f: f.write('\n'.join(md) + '\n')
     idx.append(f"| [/temp-{n}](temp-{n}/TEMPLATE.md) | {t['name']} | {t['ref']} | {t['best_for']} | {t['energy']} | {t['hook']} | `samples/templates/temp-{n}_preview.mp4` |")
 idx += ['', '![templates 1-7](../docs/images/templates_strip.jpg)', '', '![templates 8-16](../docs/images/templates_strip_2.jpg)', '', GRID]
-open(f'{ROOT}/templates/README.md', 'w').write('\n'.join(idx) + '\n'); print('templates docs written')
+with open(f'{ROOT}/templates/README.md', 'w', encoding='utf-8') as f: f.write('\n'.join(idx) + '\n')
+print('templates docs written')
