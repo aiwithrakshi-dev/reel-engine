@@ -14,19 +14,26 @@ import sys, os, json, re, subprocess
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 missing = [os.path.join(sys.argv[1], f) for f in ('job.json', 'reel.mp4') if not os.path.isfile(os.path.join(sys.argv[1], f))]
 if missing: sys.exit(f"{' and '.join(missing)} not found: <reel_dir> is the folder with the rendered reel.mp4 and its job.json")
+try:   # the job is read before the slow steps (qc_audit, Whisper): a missing key used to be a KeyError after minutes of work
+    with open(os.path.join(sys.argv[1], 'job.json'), encoding='utf-8') as f: job = json.load(f)
+except ValueError as e: sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} is not valid JSON ({e}): nothing was audited")
+if not isinstance(job, dict): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} must hold one JSON object: nothing was audited")
+lack = [k for k in ('words', 'hook', 'face', 'scenes') if k not in job]
+if isinstance(job.get('face'), dict): lack += [f'face.{k}' for k in ('x0', 'x1', 'cap_top', 'chin') if k not in job['face']]
+if lack: sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} has no {', '.join(lack)}: nothing was audited")
 import numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 from captions import chunk_words
 from template_render import fix_words
 
-rd = sys.argv[1]; job = json.load(open(os.path.join(rd, 'job.json'))); reel = os.path.join(rd, 'reel.mp4')
+rd = sys.argv[1]; reel = os.path.join(rd, 'reel.mp4')
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
 words = fix_words([tuple(w) for w in job['words']], job.get('glossary'))
 chunks = chunk_words(words, max_words=7, max_chars=30)
 def ts(x):   # SRT time from whole milliseconds: formatting the seconds as a float turned 59.9996 into "00:00:60,000"
     ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
     return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
-with open(os.path.join(rd, 'captions.srt'), 'w') as f:
+with open(os.path.join(rd, 'captions.srt'), 'w', encoding='utf-8') as f:   # UTF-8, as qc_audit.srt_check reads it
     for i, c in enumerate(chunks, 1): f.write(f"{i}\n{ts(c['start'])} --> {ts(c['end'])}\n{c['text']}\n\n")
 
 rep_path = os.path.join(rd, 'qc_report.md')
@@ -60,7 +67,7 @@ for i in range(1, len(ref) + 1):
         d[i, j] = min(d[i - 1, j] + 1, d[i, j - 1] + 1, d[i - 1, j - 1] + (ref[i - 1] != hyp[j - 1]))
 wer = d[-1, -1] / max(1, len(ref))
 wer_ok = wer <= 0.08          # ASR noise on product names; the clean VO itself scores ~0.03-0.06
-open(os.path.join(qc, 'final_mix_transcript.txt'), 'w').write(' '.join(hyp))
+with open(os.path.join(qc, 'final_mix_transcript.txt'), 'w', encoding='utf-8') as f: f.write(' '.join(hyp))
 
 # ---- sheets at 3 fps with safe box + face zone
 fz = job['face']; FX0, FY0, FX1, FY1 = int(fz['x0']) - 24, int(fz['cap_top']) - 24, int(fz['x1']) + 24, int(fz['chin']) + 24
