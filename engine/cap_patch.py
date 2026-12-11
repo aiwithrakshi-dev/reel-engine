@@ -1,16 +1,27 @@
 # Repairs AI cap-crown flips (crown turns black with a white logo) by pasting the crown
 # from the nearest clean frame, aligned by template matching on brim+face. Streams frames.
+"""Run from the folder that holds aroll_tight30.mp4 (1080x1920, 30 fps): python3 engine/cap_patch.py. There is no function to
+call; importing the file runs it, with OpenCV, numpy and ffmpeg.
+
+It reads the A-roll three times: to score every frame (red cap pixels, white logo pixels), to keep the clean reference frames, and to
+write aroll_patched30.mp4 (x264, CRF 12) with the crown pasted over each bad frame. cap_patch_log.json lists the patched frames
+(reel_frame, reel_t, ref_frame, dx, dy, match). Only frames 41-79 and 1131-1199 are ever patched, because those are where the Day 4
+reel flips: change `bad` for another reel. A run that finds nothing to patch still re-encodes the video and then stops with a
+ValueError on the final min() over the empty log."""
 import cv2, numpy as np, json, subprocess
 def frames():
+    """Yield the frames of aroll_tight30.mp4 (BGR uint8) one by one; each call opens the file again."""
     cap=cv2.VideoCapture('aroll_tight30.mp4')
     while True:
         ok,f=cap.read()
         if not ok: return
         yield f
 def redscore(f):
+    """Share of red pixels (red above 120 and above 1.8x green and blue) in the cap region y 500-720, x 340-740 of BGR frame `f`."""
     c=f[500:720,340:740].astype(int); b,g,r=c[...,0],c[...,1],c[...,2]
     return ((r>120)&(r>g*1.8)&(r>b*1.8)).mean()
 def whitescore(f):
+    """Share of near-white pixels (every channel above 190) in the crown region y 470-600, x 380-690 of BGR frame `f`: the logo."""
     c=f[470:600,380:690]; return (c.min(2)>190).mean()
 rs=[];ws=[]
 for f in frames(): rs.append(redscore(f)); ws.append(whitescore(f))
@@ -18,6 +29,7 @@ rs=np.array(rs); ws=np.array(ws); med=np.median(rs); wmed=np.median(ws); N=len(r
 bad=[i for i in range(N) if (rs[i]<0.62*med or ws[i]>wmed+0.03) and (40<i<80 or 1130<i<1200)]
 good=lambda j: j not in bad and rs[j]>0.85*med and ws[j]<wmed+0.015
 def nearest_clean(i):
+    """Index of the closest clean frame to bad frame `i`, looking up to 39 frames away (the later frame first at equal distance), or None."""
     for d in range(1,40):
         for j in (i+d,i-d):
             if 0<=j<N and good(j): return j
