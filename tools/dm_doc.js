@@ -10,8 +10,15 @@ if (!out) {                                   // was a TypeError about an undefi
   console.error('usage: node tools/dm_doc.js <spec.json> <watermark.png> <out.docx>  (tools/reel_outputs.py runs it for you)');
   process.exit(2);
 }
-const d = require('docx');
-const S = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+function need(what, fn) {                     // run fn; on failure say which input was bad in one line, not a Node stack trace
+  try { return fn(); } catch (e) {
+    const why = e.code === 'MODULE_NOT_FOUND' ? 'not installed (./setup.sh installs it, or: npm install --no-save docx)'
+      : e.code === 'ENOENT' ? 'file not found' : e.message;
+    console.error(`dm_doc.js: ${what}: ${why}`); process.exit(1);
+  }
+}
+const d = need("the 'docx' package", () => require('docx'));
+const S = need(`spec ${specPath}`, () => JSON.parse(fs.readFileSync(specPath, 'utf8')));
 const RED = 'E3121B', INK = '1A1A1F', GREY = '6B6B73', FONT = 'Arial';
 const W = 11906, H = 16838, M = 1134;          // A4, 2 cm margins
 const CW = W - 2 * M;
@@ -24,7 +31,7 @@ function richText(s, base = {}) {             // **bold** spans inside a line
     p.startsWith('**') ? run(p.slice(2, -2), { ...base, bold: true }) : run(p, base));
 }
 
-const wm = fs.readFileSync(wmPath);
+const wm = need(`watermark ${wmPath}`, () => fs.readFileSync(wmPath));
 const header = new d.Header({ children: [
   para([
     new d.ImageRun({ type: 'png', data: wm, transformation: { width: 560, height: 560 },
@@ -94,4 +101,5 @@ const doc = new d.Document({
   sections: [{ properties: { page: { size: { width: W, height: H }, margin: { top: M, bottom: M, left: M, right: M, header: 567, footer: 567 } } },
                headers: { default: header }, footers: { default: footer }, children: body }],
 });
-d.Packer.toBuffer(doc).then(b => { fs.writeFileSync(out, b); console.log('docx ->', out); });
+d.Packer.toBuffer(doc).then(b => { fs.writeFileSync(out, b); console.log('docx ->', out); })
+  .catch(e => { console.error(`dm_doc.js: cannot write ${out}: ${e.code === 'ENOENT' ? 'its folder does not exist' : e.message}`); process.exit(1); });
