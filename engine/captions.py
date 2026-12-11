@@ -25,6 +25,8 @@ from paths import FONT_DIRS
 
 
 def _find(name):
+    """Full path of font file `name` in the first FONT_DIRS folder that has it; FileNotFoundError, naming the folders searched,
+    when none does."""
     for d in FONT_DIRS:
         if d and os.path.exists(os.path.join(d, name)): return os.path.join(d, name)
     raise FileNotFoundError(f'{name} not found in {FONT_DIRS}; download Inter Tight (OFL) into work/fonts')
@@ -99,11 +101,15 @@ def write_srt(chunks, path):
 
 # ------------------------------------------------------------------ rendering
 def _clean(t, upper=False):
+    """`t` without spaces, commas, full stops, semicolons and colons at either end (question and exclamation marks stay), in
+    capitals when `upper` (chip captions)."""
     t = t.strip(' ,.;:')
     return t.upper() if upper else t
 
 
 def _layer_karaoke(words, active, size=44):
+    """RGBA layer (float32, 0..1) with one line of karaoke text: the `words` in Inter Tight Bold Italic, white with a 3 px dark
+    stroke and a soft shadow, and the word at index `active` in red. The layer has about 12 px of padding around the text."""
     f = font(700, size, True); sp = f.getlength(' '); stroke = 3
     widths = [f.getlength(w) for w in words]; tw = int(sum(widths) + sp * (len(words) - 1)) + 2 * stroke + 16
     th = int(size * 1.45) + 2 * stroke
@@ -119,6 +125,8 @@ def _layer_karaoke(words, active, size=44):
 
 
 def _layer_chip(words, key, size=50, track=3):
+    """RGBA layer (float32, 0..1) with one line of chip text: the `words` (already in capitals) in heavy upright Inter Tight,
+    `track` px between letters, white with a soft shadow, and the word at index `key` on a red rounded box."""
     f = font(850, size, False); sp = f.getlength(' ') * 1.2
     def tl(w): return sum(f.getlength(ch) for ch in w) + track * (len(w) - 1)
     widths = [tl(w) for w in words]; padx, pady = 16, 10
@@ -140,6 +148,9 @@ def _layer_chip(words, key, size=50, track=3):
 
 
 def _over(canvas, lay, cx, y_bottom, scale=1.0):
+    """Alpha-blend the RGBA layer `lay` onto `canvas` in place, centred on x = `cx` with its bottom edge at `y_bottom` and scaled
+    by `scale`. The x position is clamped so the layer stays between the safe zone's left and right edges, each widened by 12 px
+    for the layer's padding. Returns the layer's box (x0, y0, x1, y1) in canvas pixels."""
     if scale != 1.0:
         h, w = lay.shape[:2]; im = Image.fromarray((lay * 255).astype(np.uint8)).resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
         lay = np.asarray(im).astype(np.float32) / 255
