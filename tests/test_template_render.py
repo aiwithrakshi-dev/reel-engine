@@ -1,0 +1,352 @@
+"""Tests for the pure helpers at the top of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the
+colour grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas) and rounded_card.
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: text(), font() and everything on the Reel class need the
+fonts and a job, so they are not run here. Nothing is written to disk except the one small glossary JSON in a temporary folder.
+"""
+import json, os, sys, tempfile, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'engine'))
+import numpy as np
+import template_render as tr
+
+W, H = tr.W, tr.H
+
+
+def canvas(value=0.0):
+    return np.full((H, W, 3), value, np.float32)
+
+
+def layer(w, h, rgba):
+    a = np.zeros((h, w, 4), np.uint8); a[:] = rgba
+    return a
+
+
+class Rgb(unittest.TestCase):
+    def test_hex_with_or_without_the_hash_gives_a_tuple_of_ints(self):
+        self.assertEqual(tr.rgb('#FF8000'), (255, 128, 0))
+        self.assertEqual(tr.rgb('00ff7f'), (0, 255, 127))
+        self.assertTrue(all(type(v) is int for v in tr.rgb('#102030')))
+
+    def test_text_that_is_not_hex_is_an_error(self):
+        with self.assertRaises(ValueError): tr.rgb('#GG0000')
+
+
+class EaseOut(unittest.TestCase):
+    def test_it_runs_from_0_to_1_and_is_clamped_outside(self):
+        self.assertEqual((tr.ease_out(0), tr.ease_out(1)), (0, 1))
+        self.assertEqual((tr.ease_out(-3), tr.ease_out(7)), (0, 1))
+
+    def test_it_is_a_cubic_that_starts_fast(self):
+        self.assertAlmostEqual(tr.ease_out(0.5), 0.875)
+        self.assertAlmostEqual(tr.ease_out(0.1), 1 - 0.9 ** 3)
+        xs = np.linspace(0, 1, 50)
+        ys = [tr.ease_out(x) for x in xs]
+        self.assertTrue(all(b > a for a, b in zip(ys, ys[1:])))
+
+
+class Vgrad(unittest.TestCase):
+    def test_shape_is_h_by_w_by_3_and_the_default_is_the_full_frame(self):
+        self.assertEqual(tr.vgrad('#000000', '#FFFFFF', 5, 3).shape, (5, 3, 3))
+        self.assertEqual(tr.vgrad('#000000', '#FFFFFF').shape, (H, W, 3))
+
+    def test_it_runs_from_the_first_colour_at_the_top_to_the_second_at_the_bottom(self):
+        g = tr.vgrad('#102030', '#F0E0D0', 5, 2)
+        self.assertEqual(tuple(g[0, 0]), (16, 32, 48))
+        self.assertEqual(tuple(g[-1, 1]), (240, 224, 208))
+        np.testing.assert_allclose(g[2, 0], (128, 128, 128))           # halfway down
+        self.assertTrue((g[:, 0] == g[:, 1]).all())                    # the same across a row
+
+
+class FixWords(unittest.TestCase):
+    def test_no_words_gives_no_words(self):
+        self.assertEqual(tr.fix_words([]), [])
+
+    def test_words_without_a_glossary_come_back_as_tuples(self):
+        self.assertEqual(tr.fix_words([['Hi', 0.0, 0.4], ['there', 0.5, 1.0]]), [('Hi', 0.0, 0.4), ('there', 0.5, 1.0)])
+
+    def test_a_hyphen_split_token_is_joined_to_the_one_before_it_and_spans_both(self):
+        self.assertEqual(tr.fix_words([('Anti', 1.0, 1.5), ('-Gravity.', 1.6, 2.2)]), [('Anti-Gravity.', 1.0, 2.2)])
+
+    def test_a_hyphen_piece_of_two_characters_is_joined_too(self):
+        self.assertEqual(tr.fix_words([('a', 0, 1), ('-b', 1, 2)]), [('a-b', 0, 2)])
+
+    def test_several_hyphen_pieces_chain(self):
+        self.assertEqual(tr.fix_words([('well', 0, 1), ('-known', 1, 2), ('-fact', 2, 3)]), [('well-known-fact', 0, 3)])
+
+    def test_a_lone_hyphen_or_a_hyphen_at_the_start_is_not_joined(self):
+        self.assertEqual(tr.fix_words([('a', 0, 1), ('-', 1, 2), ('b', 2, 3)]), [('a', 0, 1), ('-', 1, 2), ('b', 2, 3)])
+        self.assertEqual(tr.fix_words([('-x', 0, 1)]), [('-x', 0, 1)])
+
+    def test_a_glossary_respells_a_word_whatever_its_case_and_keeps_the_punctuation(self):
+        out = tr.fix_words([('juni,', 0, 1), ('(JUNI)', 1, 2), ('Juni.', 2, 3)], {'Juni': 'Junie'})
+        self.assertEqual(out, [('Junie,', 0, 1), ('(Junie)', 1, 2), ('Junie.', 2, 3)])
+
+    def test_words_not_in_the_glossary_and_their_times_are_left_alone(self):
+        self.assertEqual(tr.fix_words([('Hello', 0.25, 0.75)], {'Juni': 'Junie'}), [('Hello', 0.25, 0.75)])
+
+    def test_only_the_whole_word_matches_not_a_part_of_it(self):
+        self.assertEqual(tr.fix_words([('Junior', 0, 1)], {'Juni': 'Junie'}), [('Junior', 0, 1)])
+
+    def test_the_hyphens_are_joined_before_the_glossary_is_applied(self):
+        out = tr.fix_words([('Anti', 0, 1), ('-Gravity.', 1, 2)], {'Anti-Gravity': 'Antigravity'})
+        self.assertEqual(out, [('Antigravity.', 0, 2)])
+
+    def test_spaces_in_a_glossary_key_are_ignored_so_it_matches_the_unspaced_word(self):
+        self.assertEqual(tr.fix_words([('OpenAI', 0, 1)], {'Open AI': 'OpenAI!'}), [('OpenAI!', 0, 1)])
+
+    def test_a_word_made_only_of_punctuation_is_unchanged(self):
+        self.assertEqual(tr.fix_words([('...', 0, 1)], {'x': 'y'}), [('...', 0, 1)])
+
+    def test_the_glossary_may_be_the_path_of_a_json_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'glossary.json')
+            with open(p, 'w', encoding='utf-8') as fh: json.dump({'Juni': 'Junie'}, fh)
+            self.assertEqual(tr.fix_words([('Juni', 0, 1)], p), [('Junie', 0, 1)])
+
+    def test_an_empty_glossary_changes_nothing(self):
+        self.assertEqual(tr.fix_words([('Juni', 0, 1)], {}), [('Juni', 0, 1)])
+
+
+class Grade(unittest.TestCase):
+    img = np.full((4, 4, 3), (100.0, 150.0, 200.0), np.float32)
+
+    def px(self, g, img=None):
+        return tuple(float(v) for v in tr.grade(self.img if img is None else img, g)[0, 0])
+
+    def test_an_empty_grade_leaves_the_picture_alone(self):
+        self.assertEqual(self.px({}), (100.0, 150.0, 200.0))
+        self.assertEqual(self.px({'vignette': 0}), (100.0, 150.0, 200.0))
+
+    def test_gain_multiplies_and_lift_adds_each_channel(self):
+        np.testing.assert_allclose(self.px({'gain': (1.1, 1.0, 0.5)}), (110, 150, 100), rtol=1e-5)
+        self.assertEqual(self.px({'lift': (10, -20, 0)}), (110.0, 130.0, 200.0))
+
+    def test_gain_is_applied_before_lift(self):
+        self.assertEqual(self.px({'gain': (2, 2, 2), 'lift': (10, 10, 10)}), (210.0, 255.0, 255.0))     # 100 * 2 + 10, not (100 + 10) * 2
+
+    def test_saturation_scales_the_distance_from_the_pixels_own_mean(self):
+        self.assertEqual(self.px({'sat': 0}), (150.0, 150.0, 150.0))
+        self.assertEqual(self.px({'sat': 2}), (50.0, 150.0, 250.0))
+        self.assertEqual(self.px({'sat': 3}), (0.0, 150.0, 255.0))             # -50 and 350 are clipped to 0..255
+
+    def test_contrast_works_about_128(self):
+        self.assertEqual(self.px({'contrast': 2}), (72.0, 172.0, 255.0))
+        self.assertEqual(self.px({'contrast': 0}), (128.0, 128.0, 128.0))
+
+    def test_the_result_is_clipped_to_0_255(self):
+        self.assertEqual(self.px({'lift': (-300, 0, 300)}), (0.0, 150.0, 255.0))
+
+    def test_gain_comes_before_contrast_and_saturation_before_contrast(self):
+        flat = np.full((2, 2, 3), 100.0, np.float32)
+        self.assertEqual(self.px({'gain': (1.5, 1.5, 1.5), 'contrast': 2}, flat), (172.0, 172.0, 172.0))     # (150 - 128) * 2 + 128
+        self.assertEqual(self.px({'sat': 0, 'contrast': 2}), (172.0, 172.0, 172.0))                           # grey 150 first
+
+    def test_the_vignette_leaves_the_middle_and_darkens_the_corners_by_its_strength(self):
+        frame = np.full((H, W, 3), 200.0, np.float32)
+        out = tr.grade(frame, {'vignette': 0.5})
+        self.assertEqual(float(out[900, 540, 0]), 200.0)                       # the centre of the oval is (540, 900)
+        self.assertEqual(float(out[900, 540 + 200, 0]), 200.0)                 # still inside the clear core (r <= 0.35)
+        self.assertAlmostEqual(float(out[0, 0, 0]), 200 * 0.7137, delta=0.5)   # top-left corner: 1 - 0.5 * (r - 0.35) ** 1.6
+        self.assertLess(float(out[H - 1, W - 1, 0]), float(out[0, 0, 0]))      # the bottom is further from the oval's centre
+        self.assertTrue((out[..., 0] == out[..., 2]).all())                    # the same on every channel
+
+    def test_a_stronger_vignette_darkens_more(self):
+        frame = np.full((H, W, 3), 200.0, np.float32)
+        self.assertLess(float(tr.grade(frame, {'vignette': 0.9})[0, 0, 0]), float(tr.grade(frame, {'vignette': 0.3})[0, 0, 0]))
+
+    def test_the_input_picture_is_not_changed(self):
+        before = self.img.copy(); tr.grade(self.img, {'gain': (2, 2, 2), 'sat': 0, 'contrast': 3})
+        self.assertTrue(np.array_equal(self.img, before))
+
+
+class Synth(unittest.TestCase):
+    LENGTHS = {'impact': 0.9, 'whoosh': 0.45, 'pop': 0.09, 'tick': 0.03, 'swell': 0.7}
+
+    def test_each_kind_has_its_length_float32_mono_and_a_peak_of_1(self):
+        for kind, secs in self.LENGTHS.items():
+            y = tr.synth(kind)
+            self.assertEqual((y.dtype, y.ndim, len(y)), (np.float32, 1, int(48000 * secs)), kind)
+            self.assertAlmostEqual(float(np.abs(y).max()), 1.0, places=5, msg=kind)
+
+    def test_the_sample_rate_sets_the_number_of_samples(self):
+        self.assertEqual(len(tr.synth('pop', 24000)), int(24000 * 0.09))
+
+    def test_a_kind_always_sounds_the_same(self):
+        for kind in self.LENGTHS: self.assertTrue(np.array_equal(tr.synth(kind), tr.synth(kind)), kind)
+
+    def test_an_unknown_kind_is_a_keyerror(self):
+        with self.assertRaises(KeyError): tr.synth('boing')
+
+    def peak_hz(self, y, sr=48000):
+        return np.fft.rfftfreq(len(y), 1 / sr)[np.abs(np.fft.rfft(y)).argmax()]
+
+    def test_impact_is_a_low_thump_and_tick_a_high_click(self):
+        self.assertLess(self.peak_hz(tr.synth('impact')), 100)
+        self.assertAlmostEqual(self.peak_hz(tr.synth('tick')), 2200, delta=150)
+
+    def test_pop_chirps_down_from_about_900_hz(self):
+        self.assertTrue(500 < self.peak_hz(tr.synth('pop')) < 1000)
+
+    def rms(self, y): return float(np.sqrt((y.astype(np.float64) ** 2).mean()))
+
+    def test_impact_dies_away_to_almost_nothing_and_pop_is_gone_by_the_end(self):
+        i = [self.rms(p) for p in np.array_split(tr.synth('impact'), 3)]
+        self.assertLess(i[2], 0.1 * i[0])
+        p = [self.rms(q) for q in np.array_split(tr.synth('pop'), 3)]
+        self.assertLess(p[2], 0.1 * p[0])
+
+    def test_whoosh_is_quiet_at_both_ends_and_has_no_offset_and_swell_starts_from_silence(self):
+        y = tr.synth('whoosh'); n = len(y)
+        self.assertLess(self.rms(y[:n // 50]), 0.05 * self.rms(y[2 * n // 5:3 * n // 5]))
+        self.assertLess(self.rms(y[-n // 50:]), 0.05 * self.rms(y[2 * n // 5:3 * n // 5]))
+        self.assertLess(abs(float(y.mean())), 0.02)
+        z = tr.synth('swell'); m = len(z)
+        self.assertLess(self.rms(z[:m // 20]), 0.05 * self.rms(z[-m // 10:]))
+
+    def test_impact_and_pop_die_away_whoosh_swells_in_the_middle_and_swell_builds_up(self):
+        thirds = lambda y: [self.rms(p) for p in np.array_split(y, 3)]
+        i, p, w, s = (thirds(tr.synth(k)) for k in ('impact', 'pop', 'whoosh', 'swell'))
+        self.assertTrue(i[0] > i[1] > i[2])
+        self.assertTrue(p[0] > p[1] > p[2])
+        self.assertTrue(w[1] > w[0] and w[1] > w[2])
+        self.assertTrue(s[0] < s[1] < s[2])
+
+
+class Comp(unittest.TestCase):
+    RED = (255, 0, 0, 255)
+
+    def test_an_opaque_layer_is_drawn_centred_on_the_point_and_its_box_returned(self):
+        c = canvas(); box = tr.comp(c, layer(10, 10, self.RED), 540, 960)
+        self.assertEqual(tuple(int(v) for v in box), (535, 955, 544, 964))
+        self.assertEqual(tuple(c[960, 540]), (255, 0, 0))
+        self.assertEqual(tuple(c[954, 540]), (0, 0, 0)); self.assertEqual(tuple(c[965, 540]), (0, 0, 0))
+        self.assertEqual(float(c[:, :, 0].sum()), 100 * 255)
+
+    def test_the_box_trims_the_transparent_padding(self):
+        lay = layer(20, 20, (0, 0, 0, 0)); lay[5:15, 4:12] = self.RED
+        c = canvas(); box = tr.comp(c, lay, 100, 100)                          # the layer spans x 90-109, y 90-109
+        self.assertEqual(tuple(int(v) for v in box), (94, 95, 101, 104))
+
+    def test_only_pixels_with_an_alpha_above_40_count_for_the_box(self):
+        lay = layer(10, 10, (0, 0, 0, 0)); lay[2:4, 2:4] = (255, 0, 0, 40); lay[6:8, 6:8] = (255, 0, 0, 41)
+        box = tr.comp(canvas(), lay, 100, 100)
+        self.assertEqual(tuple(int(v) for v in box), (101, 101, 102, 102))     # (6, 6) and (7, 7) of the layer, at x0 = y0 = 95
+        self.assertIsNone(tr.comp(canvas(), layer(10, 10, (255, 0, 0, 40)), 100, 100))
+
+    def test_alpha_mixes_the_layer_with_what_is_under_it(self):
+        c = canvas(100.0); tr.comp(c, layer(10, 10, self.RED), 540, 960, alpha=0.5)
+        np.testing.assert_allclose(c[960, 540], (177.5, 50, 50))
+        c = canvas(100.0); tr.comp(c, layer(10, 10, (255, 0, 0, 128)), 540, 960)
+        np.testing.assert_allclose(c[960, 540], (100 * (1 - 128 / 255) + 255 * 128 / 255, 100 * (1 - 128 / 255), 100 * (1 - 128 / 255)), rtol=1e-5)
+
+    def test_an_alpha_of_0_003_or_less_or_a_scale_of_0_01_or_less_draws_nothing(self):
+        for kw in ({'alpha': 0.003}, {'alpha': 0}, {'scale': 0.01}, {'scale': 0}):
+            c = canvas(); self.assertIsNone(tr.comp(c, layer(10, 10, self.RED), 540, 960, **kw), kw); self.assertEqual(c.sum(), 0)
+        c = canvas(); self.assertIsNotNone(tr.comp(c, layer(10, 10, self.RED), 540, 960, alpha=0.004))
+
+    def test_the_anchor_says_which_point_of_the_layer_sits_on_the_position(self):
+        got = {a: tr.comp(canvas(), layer(20, 10, self.RED), 100, 200, anchor=a) for a in ('c', 'l', 'bl', 'b')}
+        as_ints = {a: tuple(int(v) for v in box) for a, box in got.items()}
+        self.assertEqual(as_ints['c'], (90, 195, 109, 204))      # centred
+        self.assertEqual(as_ints['l'], (100, 195, 119, 204))     # left edge on x, centred on y
+        self.assertEqual(as_ints['bl'], (100, 190, 119, 199))    # left edge on x, bottom on y
+        self.assertEqual(as_ints['b'], (90, 190, 109, 199))      # centred on x, bottom on y
+
+    def test_a_scale_just_over_0_01_still_draws_a_pixel(self):
+        box = tr.comp(canvas(), layer(100, 100, self.RED), 540, 960, scale=0.015)       # 100 px * 0.015 = 1 px
+        self.assertIsNotNone(box)
+        self.assertEqual((int(box[2] - box[0]), int(box[3] - box[1])), (0, 0))
+
+    def test_an_unknown_anchor_is_a_keyerror(self):
+        with self.assertRaises(KeyError): tr.comp(canvas(), layer(4, 4, self.RED), 50, 50, anchor='tl')
+
+    def test_scale_resizes_about_the_anchor_and_rot_turns_the_layer(self):
+        box = tr.comp(canvas(), layer(10, 10, self.RED), 540, 960, scale=3)
+        self.assertEqual((box[2] - box[0] + 1, box[3] - box[1] + 1), (30, 30))
+        box = tr.comp(canvas(), layer(40, 10, self.RED), 540, 960, rot=90)     # 40 wide x 10 tall turns into 10 wide x 40 tall
+        wh = (int(box[2] - box[0]) + 1, int(box[3] - box[1]) + 1)
+        self.assertTrue(abs(wh[0] - 10) <= 2 and abs(wh[1] - 40) <= 2, wh)
+
+    def test_rot_turns_the_layer_anticlockwise_like_pillow(self):
+        lay = layer(20, 20, (0, 0, 0, 0)); lay[:4, :4] = self.RED                    # a 4 px mark in the top-left corner
+        box = tr.comp(canvas(), lay, 540, 960, rot=90)                                # it ends up in the bottom-left
+        self.assertEqual(tuple(int(v) for v in box), (530, 966, 533, 969))
+
+    def test_blur_spreads_the_layer_past_its_edges(self):
+        padded = np.pad(layer(20, 20, self.RED), ((20, 20), (20, 20), (0, 0)))          # the 20 px square with 20 px of clear room round it
+        sharp = tr.comp(canvas(), padded, 540, 960)
+        soft = tr.comp(canvas(), padded, 540, 960, blur=4)
+        self.assertEqual(tuple(int(v) for v in sharp), (530, 950, 549, 969))
+        self.assertLess(int(soft[0]), 530); self.assertGreater(int(soft[2]), 549)
+        self.assertLess(int(soft[1]), 950); self.assertGreater(int(soft[3]), 969)
+
+    def test_the_top_left_corner_is_rounded_to_the_nearest_pixel(self):
+        box = tr.comp(canvas(), layer(10, 10, self.RED), 100.6, 200.6)        # 95.6 and 195.6 round up to 96 and 196, they are not cut down
+        self.assertEqual(tuple(int(v) for v in box), (96, 196, 105, 205))
+
+    def test_a_layer_hanging_over_the_edge_is_clipped_and_the_box_is_the_visible_part(self):
+        c = canvas(); box = tr.comp(c, layer(20, 20, self.RED), 0, 0)         # x -10..9, y -10..9
+        self.assertEqual(tuple(int(v) for v in box), (0, 0, 9, 9))
+        box = tr.comp(c, layer(20, 20, self.RED), W, H)                       # x 1070..1089, y 1910..1929
+        self.assertEqual(tuple(int(v) for v in box), (W - 10, H - 10, W - 1, H - 1))
+
+    def test_a_layer_wholly_off_the_canvas_draws_nothing(self):
+        c = canvas()
+        self.assertIsNone(tr.comp(c, layer(20, 20, self.RED), -50, 100))
+        self.assertIsNone(tr.comp(c, layer(20, 20, self.RED), 100, H + 50))
+        self.assertEqual(c.sum(), 0)
+
+
+class RoundedCard(unittest.TestCase):
+    def solid(self, w=100, h=60, colour=(10, 200, 30)):
+        return np.full((h, w, 3), colour, np.uint8)
+
+    def test_the_array_is_the_card_plus_40_px_of_padding_on_every_side(self):
+        c = tr.rounded_card(self.solid(), 100, 60)
+        self.assertEqual((c.shape, c.dtype), ((60 + 80, 100 + 80, 4), np.uint8))
+
+    def test_the_picture_fills_the_card_and_the_corners_are_cut(self):
+        c = tr.rounded_card(self.solid(), 100, 60, r=20, shadow=False)
+        self.assertEqual(tuple(c[40 + 30, 40 + 50]), (10, 200, 30, 255))     # the middle
+        self.assertEqual(c[40, 40, 3], 0)                                    # the very corner of the card is rounded away
+        self.assertEqual(c[40 + 30, 40, 3], 255)                             # the middle of the left edge is not
+        self.assertEqual(c[:40].max(), 0)                                    # no shadow: the padding stays empty
+        self.assertEqual(c[:, :40].max(), 0)
+
+    def test_the_picture_is_cover_fitted_and_centre_cropped_not_stretched(self):
+        img = np.zeros((100, 200, 3), np.uint8); img[:] = (255, 0, 0); img[:, 80:120] = (0, 0, 255)    # a blue stripe, 40 of 200 px wide
+        c = tr.rounded_card(img, 50, 50, r=4, shadow=False)                   # 200 x 100 covers 50 x 50 at scale 0.5, then 50 px are cropped
+        self.assertEqual(tuple(c[40 + 25, 40 + 17][:3]), (0, 0, 255))        # a stretched picture would still be red here (stripe at 20-29)
+        self.assertEqual(tuple(c[40 + 25, 40 + 5][:3]), (255, 0, 0))
+        self.assertEqual(tuple(c[40 + 25, 40 + 45][:3]), (255, 0, 0))
+
+    def test_a_border_is_drawn_outside_the_picture_in_its_colour(self):
+        c = tr.rounded_card(self.solid(), 100, 60, r=10, border=6, border_col='#FF0000', shadow=False)
+        red = (255, 0, 0, 255)
+        self.assertEqual(tuple(c[40 + 30, 40 - 3]), red)                     # 3 px outside the left edge
+        self.assertEqual(tuple(c[40 + 30, 40 + 100 + 3]), red)               # the right
+        self.assertEqual(tuple(c[40 - 3, 40 + 50]), red)                     # the top
+        self.assertEqual(tuple(c[40 + 60 + 3, 40 + 50]), red)                # and the bottom
+        self.assertEqual(tuple(c[40 + 30, 40 + 3][:3]), (10, 200, 30))       # the picture sits on top of it
+        self.assertEqual(c[40 + 30, 40 - 8, 3], 0)                           # nothing beyond the 6 px
+        self.assertEqual(c[37, 37, 3], 0)                                    # the border's own corner is rounded with radius r + border
+
+    def test_a_shadow_falls_below_and_to_the_right_and_can_be_turned_off(self):
+        c = tr.rounded_card(self.solid(), 100, 60); plain = tr.rounded_card(self.solid(), 100, 60, shadow=False)
+        self.assertEqual(int(plain[40 + 60 + 8, 40 + 50, 3]), 0)
+        self.assertEqual(tuple(c[40 + 60 + 8, 40 + 50][:3]), (0, 0, 0))                    # black
+        self.assertAlmostEqual(int(c[40 + 60 + 8, 40 + 50, 3]), 79, delta=6)               # 8 px below the bottom edge: the heaviest side
+        self.assertAlmostEqual(int(c[40 + 30, 40 + 100 + 6, 3]), 39, delta=6)              # 6 px to the right
+        self.assertAlmostEqual(int(c[40 + 30, 40 - 6, 3]), 19, delta=6)                    # 6 px to the left
+        self.assertAlmostEqual(int(c[40 - 6, 40 + 50, 3]), 14, delta=6)                    # 6 px above
+        self.assertGreater(int(c[40 + 60 + 8, 40 + 50, 3]), int(c[40 + 60 + 25, 40 + 50, 3]))   # fading with distance
+        self.assertEqual(tuple(c[40 + 30, 40 + 50]), (10, 200, 30, 255))                  # the card itself is untouched
+
+
+if __name__ == '__main__':
+    unittest.main()
