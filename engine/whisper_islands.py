@@ -1,3 +1,14 @@
+"""Kannada word timestamps for the tightened voice-over, one speech island at a time, from the third island on.
+
+A hand-run script with no functions and no arguments, so it runs when imported. Run it from the work folder, which needs
+`vo_tight_raw.wav` (made by cut_vo.py), `scripts/islands.py` (a copy of engine/islands.py) and faster-whisper, librosa
+and soundfile. The audio is mixed to mono and resampled to 16 kHz. Each island of islands.snapped() from the third on
+(`if i<3: continue` skips the first two) is cut out by its reel times and transcribed on its own with faster-whisper
+large-v3 (CPU, int8, 2 threads, the model cached in ./models): Kannada, beam size 5, word timestamps, no VAD, no
+conditioning on the previous text. Prints one line per island, `<island> word@start ...`, and writes
+`whisper_words_3on.json`: a list of {island, word, start, end, p}, with start and end in seconds on the tightened
+reel's clock (the island's reel start plus the word's offset) and p the word's probability rounded to 2 decimals.
+"""
 import sys, json, soundfile as sf, numpy as np
 sys.path.insert(0,'scripts'); from islands import snapped
 from faster_whisper import WhisperModel
