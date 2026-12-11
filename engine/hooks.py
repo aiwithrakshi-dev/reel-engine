@@ -15,12 +15,16 @@ NEON = (0xFF, 0x1A, 0x2A); BLOCKS = [RED, PINK1, PINK2, (0xAA, 0, 0), (0xFF, 0x3
 
 
 def _blocks(c, rnd, n, x0, x1, y0, y1, sizes=(18, 24, 30, 36, 42), cols=BLOCKS):
+    """Draw `n` solid squares on canvas `c`, in place. Each side is picked from `sizes`, each colour from `cols`, and each
+    top-left corner is snapped to a 6 px grid inside x0..x1, y0..y1. `rnd` is a random.Random, so a seed repeats the blocks."""
     for _ in range(n):
         s = rnd.choice(sizes); x = int(rnd.uniform(x0, x1) // 6 * 6); y = int(rnd.uniform(y0, y1) // 6 * 6)
         c[y:y + s, x:x + s] = np.array(rnd.choice(cols), np.float32)
 
 
 def _scale(c, s, cx=540, cy=960, blur=0):
+    """Copy of `c` scaled by `s` about the point (cx, cy) (the frame centre by default), with the border pixels repeated where
+    the scaled copy no longer reaches the edge, and Gaussian-blurred with sigma `blur` when that is not 0. `c` is not changed."""
     M = np.float32([[s, 0, cx * (1 - s)], [0, s, cy * (1 - s)]])
     out = cv2.warpAffine(c, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return cv2.GaussianBlur(out, (0, 0), blur) if blur else out
@@ -28,6 +32,9 @@ def _scale(c, s, cx=540, cy=960, blur=0):
 
 # ------------------------------------------------------------------ 1. negative flash + scale-in (original opener)
 def neg_flash(c, g, face=(540, 760)):
+    """Hook 1, 12 frames. Frames 0-5 (three 2-frame steps): the frame is replaced by a blurred negative at about half
+    brightness with two 48 px squares at seeded random places (cyan for the first two steps, red for the third). Frames 6-11:
+    the frame scales in from 92 %, 96 % and 99 % with a blur of 12, 6 and 2 px. `face` is not used."""
     k = g // 2
     if k < 3:
         inv = cv2.GaussianBlur(255 - c, (0, 0), 9) * 0.92 * 0.55; c[:] = inv
@@ -40,6 +47,9 @@ def neg_flash(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 2. pixel assemble: giant red mosaic resolves
 def pixel_assemble(c, g, face=(540, 760)):
+    """Hook 2, 12 frames: a red-tinted mosaic that resolves into the frame. Each 2-frame step pixelates the frame into cells of
+    144, 96, 64, 40, 24 and 12 px, mixes in red at 55, 40, 25, 12, 5 and 0 %, and scatters 10, 8, 6, 4, 3 and 2 red / pink
+    blocks over x 120-900, y 320-1200. `face` is not used."""
     k = g // 2; sizes = [144, 96, 64, 40, 24, 12]
     if k >= len(sizes): return
     s = sizes[k]; small = cv2.resize(c, (max(1, W // s), max(1, H // s)), interpolation=cv2.INTER_AREA)
@@ -51,6 +61,9 @@ def pixel_assemble(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 3. strip slam: 5 horizontal strips slam in from alternate sides
 def strip_slam(c, g, face=(540, 760)):
+    """Hook 3, 18 frames: the frame is cut into 5 horizontal strips that slide in one after another, 2 frames apart, on a black
+    background. Strips 0, 2 and 4 (from the top) come in from the right and strips 1 and 3 from the left; each overshoots by
+    4 % of the width before it settles and has a red leading edge for its first three steps. `face` is not used."""
     k = g // 2; n = 5; ease = [1.0, 0.55, 0.18, -0.04, 0.0]
     if k >= n - 1 + len(ease): return
     src = c.copy(); c[:] = 0; hh = H // n
@@ -70,6 +83,8 @@ def strip_slam(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 4. red wipe: diagonal red band reveals the frame
 def red_wipe(c, g, face=(540, 760)):
+    """Hook 4, 16 frames (one step per frame): a red band with a white core, slanted by 0.35 px per row, sweeps from left to
+    right with an ease-out. The frame shows behind the band and is black ahead of it. `face` is not used."""
     n = 16
     if g >= n: return
     p = (g + 1) / n; head = -400 + (W + 900) * (1 - (1 - p) ** 2)
@@ -84,6 +99,9 @@ def red_wipe(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 5. zoom punch: smooth 135 % -> 98 % -> 100 % with RGB split
 def zoom_punch(c, g, face=(540, 760)):
+    """Hook 5, 14 frames, smooth (every 60-fps frame): a 135 % zoom about `face` eases out (cubic) to 100 %, drawn as a
+    3-sample zoom blur with the red and blue channels pushed apart horizontally by up to 26 px, closing to 0. The first two
+    frames are mixed 50 % with white."""
     n = 14
     if g >= n: return
     t = g / (n - 1); s = 1.0 + 0.35 * (1 - t) ** 3 - 0.02 * math.sin(math.pi * min(1, t * 1.4)) * (t < 0.72)
@@ -99,6 +117,9 @@ def zoom_punch(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 6. RGB converge: channels fly in from offsets and lock
 def rgb_converge(c, g, face=(540, 760)):
+    """Hook 6, 12 frames: the colour channels start apart and lock together. Each 2-frame step shifts red right and blue left
+    by 90, 60, 34, 16, 6 and 0 px (green down by half of that) and darkens two rows in every six by 35, 25, 15, 8, 3 and 0 %.
+    `face` is not used."""
     k = g // 2; d = [90, 60, 34, 16, 6, 0]
     if k >= len(d): return
     s = d[k]; out = np.zeros_like(c)
@@ -112,6 +133,8 @@ def rgb_converge(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 7. halftone iris: frame opens from his face through a red dot ring
 def halftone_iris(c, g, face=(540, 760)):
+    """Hook 7, 16 frames (one step per frame): a circle centred on `face` opens from a radius of 40 px to 1540 px (ease-out),
+    showing the frame inside and black outside. A ring of red halftone dots on an 18 px grid rides just outside its edge."""
     n = 16
     if g >= n: return
     cx, cy = face; p = (g + 1) / n; r = 40 + 1500 * (1 - (1 - p) ** 2.2)
@@ -126,6 +149,10 @@ def halftone_iris(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 8. slice glitch: displaced horizontal slices settle
 def slice_glitch(c, g, face=(540, 760)):
+    """Hook 8, 14 frames: the frame is cut into horizontal slices 24-140 px tall (random, seeded by the step) and each is
+    shifted sideways by a random amount of up to 260, 180, 120, 70, 30, 10 and 0 px over the 2-frame steps. About 45 % of the
+    slices stay put and 18 % of the others are tinted cyan or red. The first three steps also draw three 4 px white lines.
+    `face` is not used."""
     k = g // 2; amp = [260, 180, 120, 70, 30, 10, 0]
     if k >= len(amp): return
     rnd = random.Random(77 + k); src = c.copy(); y = 0
@@ -143,6 +170,9 @@ def slice_glitch(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 9. letterbox open: black bars part from the centre line
 def letterbox_open(c, g, face=(540, 760)):
+    """Hook 9, 14 frames: black bars open from the horizontal line through the face, y = `face[1]`. Over the 2-frame steps the
+    opening grows to 0, 8, 25, 50, 75, 92 and 100 % of 1100 px above and below that line, and each bar edge gets a 6 px red
+    line. The first two steps also draw a 4 px white line along the centre."""
     k = g // 2; e = [0.0, 0.08, 0.25, 0.5, 0.75, 0.92, 1.0]
     if k >= len(e): return
     cy = face[1]; half = int(e[k] * 1100); top = max(0, cy - half); bot = min(H, cy + half)
@@ -154,6 +184,10 @@ def letterbox_open(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 10. shutter blinds: 12 vertical blinds snap open, staggered
 def shutter_blinds(c, g, face=(540, 760)):
+    """Hook 10, 18 frames: twelve 90 px wide vertical blinds on a dark background snap open from their centres. The middle
+    blinds start first and the others start one step (2 frames) later for every two blinds further out, up to three steps. A
+    blind opens to 30, 70 and 100 % of its width in its first three steps, with a 3 px red line at its left edge for those
+    steps. `face` is not used."""
     k = g // 2; n = 12; e = [0.0, 0.3, 0.7, 1.06, 1.0]
     if k >= n // 2 + len(e): return
     src = c.copy(); c[:] = np.array((14, 6, 8), np.float32); bw = W // n
@@ -167,6 +201,9 @@ def shutter_blinds(c, g, face=(540, 760)):
 
 # ------------------------------------------------------------------ 11. face punch: extreme close-up on his eyes pulls back (reference reel)
 def face_punch(c, g, face=(540, 760)):
+    """Hook 11, 14 frames: an extreme close-up on his eyes (60 px above `face`) that pulls back. The zoom is 2.6x for two
+    steps, then 2.1, 1.6, 1.25, 1.07 and 1.0x, with a few pixels of jitter on steps 1-3. The third step draws a 14 px red
+    frame around the picture."""
     k = g // 2; zs = [2.6, 2.6, 2.1, 1.6, 1.25, 1.07, 1.0]
     if k >= len(zs): return
     cx, cy = face[0], face[1] - 60                      # eyes sit ~60 px above the face centre
