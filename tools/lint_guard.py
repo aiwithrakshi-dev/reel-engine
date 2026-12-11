@@ -5,7 +5,8 @@ import re, sys, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 bad = []
 for fn in ('engine/template_render.py', 'engine/template_styles_b.py'):
-    lines = open(os.path.join(ROOT, fn)).read().splitlines()
+    # UTF-8 like the editor writes it: engine/template_render.py holds non-ASCII text, which crashed this read under a C / cp1252 locale
+    with open(os.path.join(ROOT, fn), encoding='utf-8') as f: lines = f.read().splitlines()
     for i, l in enumerate(lines):
         if re.search(r'comp\(c, (T\.)?text\(|comp\(c, lay,|comp\(c, cut,|comp\(c, lab,|comp\(c, squeeze\(', l) and 'guard: decorative' not in l and not l.lstrip().startswith('def '):
             nxt = lines[i + 1] if i + 1 < len(lines) else ''
