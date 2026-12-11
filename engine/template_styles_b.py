@@ -6,7 +6,7 @@ Shared layout helpers:
   fit(t, s, cap_y)          A-roll scaled by s with his cap at cap_y, blurred room fill around it  -> canvas, zone
   card_frame(...)           A-roll crop as a rounded card (PiP / polaroid / dome)                   -> RGBA, zone
 """
-import math, re, random
+import math, re
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFilter
 from face_guard import FaceZone
