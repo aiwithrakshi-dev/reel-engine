@@ -220,7 +220,7 @@ reel-engine/
 │   └── templates_demo/           ← demo job files for the templates (Day 4 footage)
 ├── samples/                      ← compressed sample reels (web previews)
 ├── tools/                        ← command-line tools, listed below
-├── tests/                        ← unit tests for the pure helpers (captions, QC and post.json checks, edit plan, memory, packaging, Drive and Magnific tools, islands, hooks, face guard, safe zone, paths, templates, Kannada text, fx): python3 -m unittest discover -s tests
+├── tests/                        ← unit tests for the pure helpers (captions, QC and post.json checks, edit plan, memory, packaging, DM document, Drive and Magnific tools, islands, hooks and hook preview, face guard, safe zone, paths, templates, Kannada text, fx, reference-reel devices, skill references, the text-layer lint guard): python3 -m unittest discover -s tests
 ├── docs/                         ← workflow guide, Instagram rulebook, audits, layout notes and change history
 └── requirements.txt
 ```
