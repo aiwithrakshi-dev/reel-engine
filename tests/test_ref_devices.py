@@ -106,6 +106,24 @@ class Slate(unittest.TestCase):
         self.assertTrue((mid - corner > 5).all(), (mid, corner))
         self.assertLess(float(mid[0]), float(mid[1])); self.assertLess(float(mid[1]), float(mid[2]))
 
+    def test_the_vignette_darkens_with_the_distance_from_the_middle_of_the_card(self):
+        """Mean colour of 41 x 41 px windows (the seeded noise averages out to about 0.05); the card is centred on (540, 820)."""
+        c = canvas(); rd.slate(c)
+        want = {(540, 820): (22.7, 26.6, 32.6), (540, 300): (17.6, 20.6, 25.2), (540, 1500): (15.8, 18.6, 22.7),
+                (100, 820): (16.2, 19.0, 23.3), (980, 820): (16.3, 19.1, 23.3), (60, 60): (12.0, 14.1, 17.3), (1020, 1860): (9.6, 11.3, 13.8)}
+        for (x, y), rgb in want.items():
+            got = c[y - 20:y + 21, x - 20:x + 21].mean(axis=(0, 1))
+            for g, w in zip(got, rgb):
+                self.assertAlmostEqual(float(g), w, delta=0.15, msg=f'window at {(x, y)}: {got}')
+
+    def test_the_noise_is_about_2_2_levels_and_the_same_in_all_three_channels(self):
+        c = canvas(); rd.slate(c)
+        window = c[800:841, 520:561]
+        for ch in range(3):
+            self.assertAlmostEqual(float(window[..., ch].std()), 2.25, delta=0.15)
+        d = window[..., 2] - window[..., 0]                  # the same noise is added to red and blue, so only the vignette differs
+        self.assertLess(float(d.std()), 0.3)
+
     def test_the_same_seed_gives_the_same_noise_and_another_seed_a_different_one(self):
         a, b, d = canvas(), canvas(), canvas()
         rd.slate(a, seed=3); rd.slate(b, seed=3); rd.slate(d, seed=4)
@@ -182,6 +200,13 @@ class FaceGrid(unittest.TestCase):
         self.assertEqual(tuple(c[y, 372]), (255, 0, 0))      # right edge of cell 0 (x 110-374)
         self.assertEqual(tuple(c[y, 381]), (0, 0, 0))        # between the two 4 px frames (378-384)
         self.assertEqual(tuple(c[y, 392]), (0, 0, 255))      # left edge of cell 1 (x 388-652)
+
+    def test_three_photos_fill_one_row_that_is_as_tall_as_the_box(self):
+        imgs = self.imgs + [np.full((40, 40, 3), (0, 255, 0), np.uint8)]      # exactly one full row of 3: no second row is reserved
+        c = canvas(); rd.face_grid(c, imgs, 100, 5, box=self.box)
+        x = 242
+        self.assertEqual(tuple(c[1090, x]), (255, 0, 0))                # the cell reaches the bottom of the box (y 1100)
+        self.assertEqual(tuple(c[430, x]), (255, 0, 0))                 # and the top (y 420)
 
     def test_a_fourth_photo_starts_a_second_row_and_the_rows_share_the_box_height(self):
         imgs = self.imgs + [np.full((40, 40, 3), (0, 255, 0), np.uint8), np.full((40, 40, 3), (255, 255, 0), np.uint8)]
