@@ -8,7 +8,10 @@
 2. dialogue check: Whisper on the FINAL mix vs the job words (word error rate; music must not mask the voice)
 3. visual sheets at 3 fps with the safe box + face zone drawn (qc/sheet_XX.jpg) + a join sheet around every cut,
    scene edge and transition (qc/joins.jpg) — look at every sheet.
-Prints PASS only when 1 and 2 pass; the visual review is done by eye on the sheets.
+4. tools/audio_audit.py on the same folder: voice, music bed, SFX and the final mix measured separately
+   (qc/audio_report.md; its FAIL / WARN rows are repeated in the output)
+Prints "QC PASS" only when 1, 2 and 4 pass, otherwise "QC FIX" (the exit status is 0 either way); the visual review
+(step 3) is done by eye on the sheets.
 """
 import sys, os, json, re, subprocess
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
