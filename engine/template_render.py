@@ -34,11 +34,15 @@ FONT_FILES = {'inter': 'Inter%5Bopsz,wght%5D.ttf', 'intertight': 'InterTight%5Bw
 
 
 # ------------------------------------------------------------------ primitives
-def rgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+def rgb(h):
+    """'#RRGGBB' (the # is optional) as an (r, g, b) tuple of ints."""
+    h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
 _fc = {}
 def font(spec, size):
+    """Cached PIL font for `spec`, 'name' or 'name:weight' with a name from FONT_FILES (for example 'inter:700'). The weight sets the weight
+    axis of a variable font and Inter's optical size is fixed at 32. FileNotFoundError says to run setup.sh when the file is missing."""
     name, _, wt = spec.partition(':'); k = (name, size, wt)
     if k in _fc: return _fc[k]
     path = next((os.path.join(d, FONT_FILES[name]) for d in FONT_DIRS if d and os.path.exists(os.path.join(d, FONT_FILES[name]))), None)
@@ -117,6 +121,8 @@ def comp(c, lay, cx, cy, scale=1.0, alpha=1.0, anchor='c', rot=0.0, blur=0):
 
 
 def rounded_card(img, w, h, r=28, border=0, border_col='#FFFFFF', shadow=True):
+    """RGBA uint8 card: the RGB picture `img` cover-fitted and centre-cropped to w x h px with corners of radius `r`, an optional `border` px
+    outline in `border_col` and a soft drop shadow. The array has 40 px of padding on every side, so it is (h + 80) x (w + 80)."""
     ih, iw = img.shape[:2]; s = max(w / iw, h / ih); im = cv2.resize(img, (int(iw * s) + 1, int(ih * s) + 1), interpolation=cv2.INTER_AREA)
     oy, ox = (im.shape[0] - h) // 2, (im.shape[1] - w) // 2; im = im[oy:oy + h, ox:ox + w]
     pad = 40; out = Image.new('RGBA', (w + 2 * pad, h + 2 * pad), (0, 0, 0, 0))
@@ -132,11 +138,14 @@ def rounded_card(img, w, h, r=28, border=0, border_col='#FFFFFF', shadow=True):
 
 
 def vgrad(c0, c1, h=H, w=W):
+    """Float RGB gradient of h x w pixels from the hex colour `c0` at the top to `c1` at the bottom."""
     a, b = np.array(rgb(c0), np.float32), np.array(rgb(c1), np.float32); t = np.linspace(0, 1, h)[:, None, None]
     return (a * (1 - t) + b * t) * np.ones((1, w, 1), np.float32)
 
 
-def ease_out(x): x = min(max(x, 0.0), 1.0); return 1 - (1 - x) ** 3
+def ease_out(x):
+    """Cubic ease-out of `x` clamped to 0..1: fast at the start, 0 -> 0 and 1 -> 1."""
+    x = min(max(x, 0.0), 1.0); return 1 - (1 - x) ** 3
 
 
 def fix_words(words, glossary=None):
@@ -159,9 +168,12 @@ def fix_words(words, glossary=None):
 
 # ------------------------------------------------------------------ source + grade
 class Source:
+    """A video read forward frame by frame (the A-roll). `fps` is the rate used to turn a time into a frame number, and `n` the number of
+    frames; at(t) seeks only when t jumps back or more than 90 frames ahead."""
     def __init__(self, path, fps=30):
         self.cap = cv2.VideoCapture(path); self.fps = fps; self.n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)); self.i = -1; self.cur = None
     def at(self, t):
+        """Frame at time `t` (s) as float32 RGB, clamped to the first and last frame."""
         k = min(self.n - 1, max(0, int(t * self.fps + 1e-6)))
         if k < self.i or k > self.i + 90: self.cap.set(cv2.CAP_PROP_POS_FRAMES, k); self.i = k - 1
         while self.i < k:
@@ -173,6 +185,8 @@ class Source:
 
 _vig = {}
 def grade(img, g):
+    """Colour-grade the float RGB frame `img` with a template's grade dict `g`: 'gain' and 'lift' per channel, 'sat', 'contrast' (about
+    128) and 'vignette' strength (mask cached per strength). Missing keys leave that step off; the result is clipped to 0..255."""
     out = img * np.array(g.get('gain', (1, 1, 1)), np.float32) + np.array(g.get('lift', (0, 0, 0)), np.float32)
     m = out.mean(2, keepdims=True); out = m + (out - m) * g.get('sat', 1.0)
     out = (out - 128) * g.get('contrast', 1.0) + 128
@@ -187,6 +201,8 @@ def grade(img, g):
 
 # ------------------------------------------------------------------ audio
 def synth(kind, sr=48000):
+    """Float32 mono SFX of `kind`, scaled to a peak of 1: 'impact' (0.9 s), 'whoosh' (0.45 s), 'pop' (0.09 s), 'tick' (0.03 s) or 'swell'
+    (0.7 s), made of sines and noise. The noise is seeded by the length, so a kind always sounds the same."""
     t = np.arange(int(sr * {'impact': 0.9, 'whoosh': 0.45, 'pop': 0.09, 'tick': 0.03, 'swell': 0.7}[kind])) / sr; rng = np.random.default_rng(len(t))
     if kind == 'impact': y = np.sin(2 * np.pi * (48 + 40 * np.exp(-t * 8)) * t) * np.exp(-t * 4.5) + rng.normal(0, 1, len(t)) * np.exp(-t * 40) * 0.4
     elif kind == 'whoosh':
@@ -199,6 +215,8 @@ def synth(kind, sr=48000):
 
 _smp = {}
 def _sample(path, sr=48000):
+    """The sound file `path` (anything ffmpeg reads) as mono float32 at `sr`, scaled to a peak of 1. It is decoded once through
+    /tmp/_sfx_<name>.wav and cached."""
     if path not in _smp:
         import soundfile as sf_
         tmp = '/tmp/_sfx_' + os.path.basename(path) + '.wav'
@@ -208,6 +226,12 @@ def _sample(path, sr=48000):
 
 
 def build_audio(job, spec, out_wav, stems_dir=None):
+    """Mix the reel's audio into the WAV `out_wav`: the voice job['vo'], the music job['music'] looped, and SFX placed from the job (an impact at
+    0, a pop or tick for each headline, whooshes at the scene edges, pops for /temp-1 tiles, ticks at quick cuts, impacts on flashes and
+    at job['end_hit'], and for /temp-1 label ticks and punch swooshes). Sounds in job['sfx'] replace the synthesised ones. Levels follow
+    the voice's loudness (job['music_db'], job['music_under'] and job['sfx_db'] override), the music and SFX duck under the words, and
+    the result is normalised to -14 LUFS with a true peak of at most -1.5 dBTP (a second pass corrects a miss of more than 0.3 LU). With
+    `stems_dir` the pre-loudnorm vo / music / sfx stems are written there as WAVs for tools/audio_audit.py."""
     sr = 48000; dur = job['duration']; n = int(sr * dur); sfx = np.zeros(n, np.float32)
     lib = job.get('sfx', {})     # e.g. {'impact': '/path/impact.mp3', 'pop': ..., 'whoosh': ...} (Magnific SFX)
     def add(kind, t, gain):
@@ -277,6 +301,9 @@ def build_audio(job, spec, out_wav, stems_dir=None):
 
 # ------------------------------------------------------------------ the template engine
 class Reel(StylesB, StyleT1):
+    """One reel rendered from a job dict (see the module docstring), with the /temp-8 ... /temp-16 styles (StylesB) and /temp-1 (StyleT1) mixed
+    in. frame(g) returns the uint8 RGB frame number g at 60 fps: the talk, scene, abstract or flash state for that time, a transition
+    blended in around each state change, and then the job's opening hook. The tN_talk / tN_scene methods draw each template."""
     def __init__(self, job):
         self.job = job; self.n = int(job['template']); self.spec = TEMPLATES[self.n]; self.pal = self.spec['palette']
         self.src = Source(job['aroll'], job.get('src_fps', 30)); self.dur = job['duration']
@@ -293,6 +320,8 @@ class Reel(StylesB, StyleT1):
 
     # --- helpers
     def img(self, p):
+        """The picture `p` as uint8 RGB, cached. A library reference such as 'vector:tech-bg/0' (anything with ':' that is not an existing file)
+        is resolved by assets.pick()."""
         if p not in self.imgs:
             if ':' in p and not os.path.exists(p):   # library reference, e.g. 'vector:tech-bg/0' (engine/assets.py)
                 import assets; p2 = assets.pick(p)
@@ -301,6 +330,9 @@ class Reel(StylesB, StyleT1):
         return self.imgs[p]
 
     def check(self, box, what, t, face=True):
+        """Raise ValueError when `box` (x0, y0, x1, y1) leaves the safe zone by more than 2 px, and, for a box that is not None, let
+        FaceZone.check raise when it touches the face: self.face when `face` is True, the FaceZone passed in when there is one, no face check when
+        False. A None box (nothing drawn) is ignored."""
         if box is None: return
         x0, y0, x1, y1 = box
         if x0 < SAFE[0] - 2 or x1 > SAFE[2] + 2 or y0 < SAFE[1] - 2 or y1 > SAFE[3] + 2:
@@ -309,22 +341,27 @@ class Reel(StylesB, StyleT1):
         elif face: face.check(box, f'temp-{self.n} {what}', t)  # layout-specific face zone (split, card, polaroid)
 
     def head_at(self, t):
+        """(index, headline) of the last headline in the job with label_t <= t < its 'until' (default: never ends), or None."""
         cur = None
         for i, h in enumerate(self.heads):
             if h['label_t'] <= t < h.get('until', 1e9): cur = (i, h)
         return cur
 
     def scene_at(self, t):
+        """(index, scene) of the scene with t0 <= t < t1, or None."""
         for i, s in enumerate(self.scenes):
             if s['t0'] <= t < s['t1']: return i, s
         return None
 
     def word_at(self, t):
+        """The (word, start, end) being spoken at time `t`, or None."""
         for w in self.words:
             if w[1] <= t < w[2]: return w
         return None
 
     def chunk_at(self, t, max_words, max_chars):
+        """The caption chunk (captions.chunk_words) on screen at `t`, or None. The chunks are built on the first call from its max_words and
+        max_chars and kept, so the values passed to later calls are ignored."""
         if not hasattr(self, '_chunks'):
             from captions import chunk_words
             self._chunks = chunk_words(self.words, max_words=max_words, max_chars=max_chars)
@@ -348,10 +385,13 @@ class Reel(StylesB, StyleT1):
         return out
 
     def base(self, t):
+        """The A-roll frame at `t` (shifted and punched, see shifted()) through the template's grade."""
         return grade(self.shifted(t), self.spec['grade'])
 
     # --- state machine + transitions
     def state(self, t):
+        """What the frame at `t` shows, as (kind, index): ('flash', t0) for 0.5 s after each job['flash'] time (/temp-7 only), ('abstract', 0) for
+        /temp-2's hook page before job['hook_until'], ('scene', i) inside scene i, otherwise ('talk', 0)."""
         if self.n == 4 and self.job.get('banner') and self.job['banner'][0] <= t < self.job['banner'][1]: pass
         sc = self.scene_at(t)
         fl = [x for x in self.job.get('flash', []) if x <= t < x + 0.5]
@@ -360,6 +400,7 @@ class Reel(StylesB, StyleT1):
         return ('scene', sc[0]) if sc else ('talk', 0)
 
     def render_state(self, st, t):
+        """Draw the state `st` returned by state() at time `t` with talk(), scene(), abstract() or flash()."""
         k, i = st
         if k == 'talk': return self.talk(t)
         if k == 'scene': return self.scene(t, self.scenes[i], i)
@@ -367,6 +408,8 @@ class Reel(StylesB, StyleT1):
         if k == 'flash': return self.flash(t, i)
 
     def frame(self, g):
+        """uint8 RGB frame number `g` at 60 fps: the state at g / 60 s, with the template's transition (kind and length in frames, self.trans)
+        blended around each scene or flash boundary, then the job's hook (default 'zoom_punch') in the template's accent colour."""
         t = g / FPS; st = self.state(t); kind, n = self.trans; half = n / FPS / 2
         bounds = sorted({0.0} | {s['t0'] for s in self.scenes} | {s['t1'] for s in self.scenes} |
                         set(self.job.get('flash', [])) | {x + 0.5 for x in self.job.get('flash', [])} | ({self.job['hook_until']} if self.n == 2 and self.job.get('hook_until') else set()))
@@ -381,6 +424,8 @@ class Reel(StylesB, StyleT1):
         return np.clip(c, 0, 255).astype(np.uint8)
 
     def transition(self, kind, a, b, p):
+        """Blend frame `a` into frame `b` at progress `p` (0..1, clamped) with the look `kind`: leak, glitch, bend, negswoosh, cut, blur, wash, whip,
+        zoom, swoosh or scale. An unknown kind cuts from a to b at p = 0.5."""
         p = min(max(p, 0), 1)
         if kind == 'leak':   # warm light-leak flash (t-8)
             base = a * (1 - p) + b * p; k = math.sin(math.pi * p)
@@ -435,13 +480,17 @@ class Reel(StylesB, StyleT1):
 
     # ================================================================ per-template drawing
     def talk(self, t):
+        """Talking-head frame at `t` for this reel's template: calls tN_talk(t)."""
         return getattr(self, f't{self.n}_talk')(t)
 
     def scene(self, t, sc, i):
+        """Cutaway frame of scene `sc` (number `i`) at `t` for this reel's template: calls tN_scene(t, sc, i)."""
         return getattr(self, f't{self.n}_scene')(t, sc, i)
 
     # ---------------------------------------------------------------- temp-2 Minimal Cinematic
     def abstract(self, t):
+        """/temp-2's opening page before job['hook_until']: the top of the A-roll blurred and washed out into a pale background with the current
+        caption, held on the last line rather than left empty."""
         fr = self.shifted(t); top = cv2.resize(fr[0:420], (W, H)); c = cv2.GaussianBlur(top, (0, 0), 38)
         m = c.mean(2, keepdims=True); c = m + (c - m) * 0.35; c = c * 0.35 + np.array((236, 242, 242), np.float32) * 0.65
         ch = self.chunk_at(t, 3, 18)
@@ -451,6 +500,8 @@ class Reel(StylesB, StyleT1):
         return c
 
     def _t2_words(self, c, t, ch, cy, small, big, ink, check_face=True):
+        """/temp-2 caption at y = `cy`: the words of chunk `ch` spoken so far on one centred line, each fading in and unblurring over 0.12 s; headline
+        words (self.bigset) are bigger and in Playfair italic."""
         lays = []
         for w, s, e in ch['words']:
             if t < s: break
@@ -466,11 +517,14 @@ class Reel(StylesB, StyleT1):
             self.check(box, 'caption', t, face=check_face); x += wdt + gap
 
     def t2_talk(self, t):
+        """/temp-2 Minimal Cinematic, talking head: the graded A-roll with a white caption of up to 3 words under the face."""
         c = self.base(t); ch = self.chunk_at(t, 3, 18)
         if ch: self._t2_words(c, t, ch, cy=self.face.box[3] + 70, small=44, big=72, ink='#FFFFFF')
         return c
 
     def t2_scene(self, t, sc, i):
+        """/temp-2, scene: a plain page (palette 'bg') with sc['title'] at y 690, an optional sc['sub'] and either a tree of up to 3 sc['items'] that
+        grows over about 1.2 s or an sc['image'] card."""
         c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); a = t - sc['t0']
         words = sc['title'].split(); y = 690          # block centred in the safe box (title 690 -> branch labels ~1040)
         x_tot = text(sc['title'], 'inter:700', 84, fill=self.pal['ink'], maxw=860)
@@ -497,6 +551,9 @@ class Reel(StylesB, StyleT1):
 
     # ---------------------------------------------------------------- temp-3 Editorial Script
     def _t3_headline(self, c, t, idx, h, top_y, check_face=True):
+        """/temp-3 headline `h` (number `idx`) with its label at x 90 from label_t and then, from big_t, its big word: a tilted accent-colour
+        Playfair italic word written on from the left when h['script'] is set (default: on odd-numbered headlines), otherwise a heavy word that
+        lands from 1.18x scale, with an optional h['accent'] script word beside it. `top_y` is the label's y."""
         a = t - h['label_t']; lab = text(h['label'], 'inter:800', 42, shadow=(0, 3, 8, 0.6), maxw=820)
         box = comp(c, lab, 90, top_y, anchor='l', alpha=ease_out(a / 0.12)); self.check(box, 'label', t, check_face)
         if t < h['big_t']: return
@@ -515,6 +572,8 @@ class Reel(StylesB, StyleT1):
                 box = comp(c, cut, 660, top_y + 150, rot=6); self.check(box, 'accent word', t, check_face)
 
     def t3_talk(self, t):
+        """/temp-3 Editorial Script, talking head: the headline at the top (y 300) and the spoken word as a caption under the face, left out while
+        it is a headline word."""
         c = self.base(t); hh = self.head_at(t)
         if hh: self._t3_headline(c, t, hh[0], hh[1], top_y=300)
         w = self.word_at(t)
@@ -523,6 +582,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     def t3_scene(self, t, sc, i):
+        """/temp-3, scene: the palette background with the sc['image'] card (660 x 760, slow push-in) and the headline on top."""
         c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); a = t - sc['t0']
         if sc.get('image'):
             card = rounded_card(self.img(sc['image']), 660, 760, r=40); s = 1.0 + 0.04 * a / max(0.1, sc['t1'] - sc['t0'])
@@ -533,6 +593,8 @@ class Reel(StylesB, StyleT1):
 
     # ---------------------------------------------------------------- temp-4 Listicle Chapters
     def t4_talk(self, t):
+        """/temp-4 Listicle Chapters, talking head: the chapter banner while job['banner'] = [t0, t1, title, sub] is on (it leaves 0.25 s after t1)
+        and, under the face, a white caption pill whose words turn from grey to black as they are spoken."""
         c = self.base(t); bn = self.job.get('banner')
         if bn and bn[0] <= t < bn[1] + 0.25: self._t4_banner(c, t, bn)
         ch = self.chunk_at(t, 5, 30)
@@ -549,6 +611,8 @@ class Reel(StylesB, StyleT1):
         return c
 
     def _t4_banner(self, c, t, bn):
+        """/temp-4 chapter banner: a green gradient bar with a wavy bottom edge that slides in from the top (and out again after bn[1]); bn[2] types in
+        as the title and bn[3] fades in under it as a small monospace line."""
         a = t - bn[0]; out = max(0, t - bn[1]) / 0.25; dy = int(-420 * (1 - ease_out(a / 0.2)) - 420 * ease_out(out))
         bh = 410; g = vgrad('#7FA693', '#3F5E4F', h=bh)
         rnd = random.Random(7); edge = [bh - 30 + rnd.randint(-14, 14) for _ in range(28)]
@@ -565,6 +629,8 @@ class Reel(StylesB, StyleT1):
                 box = comp(c, text(bn[3], 'spacemono-b', 28, tracking=6, maxw=860), 512, dy + 370, alpha=ease_out((a - 0.6) / 0.2)); self.check(box, 'banner sub', t)
 
     def t4_scene(self, t, sc, i):
+        """/temp-4, scene: a vertical gradient in the scene's chapter colours (pal['chapters'], cycling) with a kicker ('TIP #n' unless sc['kicker']),
+        the title in capitals typing on at 40 characters a second over up to 3 lines, and an optional floating sc['image'] card."""
         top, bot = self.pal['chapters'][i % len(self.pal['chapters'])]; c = vgrad(top, bot); a = t - sc['t0']
         noise = np.random.default_rng(i).normal(0, 3, (H, W, 1)).astype(np.float32); c = c + noise
         box = comp(c, text(sc.get('kicker', f'TIP #{i + 1}'), 'spacemono-b', 34, fill='#EAF2F8', tracking=10), 512, 330, alpha=ease_out(a / 0.2)); self.check(box, 'kicker', t, face=False)
@@ -585,6 +651,8 @@ class Reel(StylesB, StyleT1):
 
     # ---------------------------------------------------------------- temp-5 Bold Yellow Creator
     def t5_talk(self, t):
+        """/temp-5 Bold Yellow Creator, talking head: the headline label in capitals at y 288, the big word in the accent colour typing in at 30
+        letters a second at y 392, and the spoken word in capitals under the face."""
         c = self.base(t); hh = self.head_at(t)
         if hh:
             i, h = hh; a = t - h['label_t']
@@ -601,6 +669,8 @@ class Reel(StylesB, StyleT1):
         return c
 
     def t5_scene(self, t, sc, i):
+        """/temp-5, scene: even-numbered scenes are a white grid page with a screenshot card (sc['image']); odd-numbered ones a purple
+        perspective grid with a tilted phone-style sc['image'] and an iMessage-style bubble holding sc['title']."""
         a = t - sc['t0']
         if i % 2 == 0:   # white grid page + screenshot card
             c = np.full((H, W, 3), rgb(self.pal['grid_bg']), np.float32)
@@ -628,6 +698,8 @@ class Reel(StylesB, StyleT1):
 
     # ---------------------------------------------------------------- temp-6 Orange Explainer
     def t6_talk(self, t):
+        """/temp-6 Orange Explainer, talking head: on the bottom line the chunk's key word (a headline word, else the longest) in a gold gradient and
+        above it the other words in a small white line, each shown only once spoken."""
         c = self.base(t); ch = self.chunk_at(t, 5, 30)
         if ch:
             ws = [w for w in ch['words'] if w[1] <= t]
@@ -644,6 +716,8 @@ class Reel(StylesB, StyleT1):
         return c
 
     def t6_scene(self, t, sc, i):
+        """/temp-6, scene: an orange grid page with two moving white sweeps, sc['title'] at y 380 and either a tweet-style card (sc['quote']: name,
+        handle, text typing on at 45 characters a second) or an sc['image'] card."""
         a = t - sc['t0']; c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32)
         for x in range(0, W, 54): c[:, x:x + 2] = rgb(self.pal['grid'])
         for y in range(0, H, 54): c[y:y + 2] = rgb(self.pal['grid'])
@@ -666,10 +740,12 @@ class Reel(StylesB, StyleT1):
 
     # ---------------------------------------------------------------- temp-7 SaaS Split
     def _t7_face(self):
+        """Set up the /temp-7 split layout in self.t7 (A-roll at scale 0.92, panel from y 610) and return the face zone for it."""
         f = self.job['face']; s = 0.92; self.t7 = dict(s=s, oy=650 - f['cap_top'] * s, ox=540 - 540 * s, y0=610)
         return FaceZone.from_head(650, f['chin'] * s + self.t7['oy'], f['x0'] * s + self.t7['ox'], f['x1'] * s + self.t7['ox'])
 
     def _lavender(self):
+        """The /temp-7 background (cached): the palette 'bg' colour with three soft blobs. A copy is returned."""
         if not hasattr(self, '_lav'):
             c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
             for cx, cy, r in ((200, 420, 420), (900, 560, 380), (540, 1500, 500)):
@@ -679,6 +755,8 @@ class Reel(StylesB, StyleT1):
         return self._lav.copy()
 
     def _t7_word(self, c, t, cy, check_face=True):
+        """/temp-7 kinetic word centred at y = `cy`: the headline's big word for 0.9 s from big_t, otherwise the word being spoken, popping in at
+        0.85x, 1.06x and 1.0x over three frames."""
         hh = self.head_at(t); w = self.word_at(t)
         if hh and hh[1]['big_t'] <= t < hh[1]['big_t'] + 0.9:
             s, word = hh[1]['big_t'], hh[1]['big']
@@ -688,6 +766,8 @@ class Reel(StylesB, StyleT1):
         box = comp(c, text(word, 'intertight:800', 120, fill=self.pal['text'], maxw=800), 512, cy, scale=sc); self.check(box, 'kinetic word', t, check_face)
 
     def t7_talk(self, t):
+        """/temp-7 SaaS Split, talking head: the lavender page with his A-roll at 0.92 scale in a rounded panel from y 610 down and the kinetic
+        word above it (y 440)."""
         c = self._lavender(); p = self.t7; fr = grade(self.shifted(t), self.spec['grade'])
         sw, sh = int(W * p['s']), int(H * p['s']); fr = cv2.resize(fr, (sw, sh), interpolation=cv2.INTER_AREA)
         y0 = p['y0']; src_y0 = int(y0 - p['oy']); hgt = min(H - y0 - 10, sh - src_y0); x0 = int(p['ox'])
@@ -698,6 +778,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     def t7_scene(self, t, sc, i):
+        """/temp-7, scene: the lavender page with the sc['image'] card (up to 900 x 700), sc['title'] at y 330 and the spoken word on an accent chip at y 1190."""
         a = t - sc['t0']; c = self._lavender()
         if sc.get('image'):
             im = self.img(sc['image']); ih, iw = im.shape[:2]; wcard = 900; hcard = min(700, int(wcard * ih / iw))
@@ -712,6 +793,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     def flash(self, t, t0):
+        """/temp-7 flash frame at `t`: an accent-colour page with the big word of the headline at `t0` (default 'NOW') popping in over three frames."""
         c = np.full((H, W, 3), rgb(self.pal['accent']), np.float32); hh = self.head_at(t0 + 0.01)
         word = hh[1]['big'] if hh else 'NOW'; b = t - t0
         box = comp(c, text(word, 'intertight:800', 130, maxw=800), 512, 960, scale=[0.85, 1.06, 1.0][min(2, int(b * 30))]); self.check(box, 'flash word', t, face=False)
@@ -720,6 +802,8 @@ class Reel(StylesB, StyleT1):
 
 # ------------------------------------------------------------------ CLI
 def render_range(job, g0, g1, out):
+    """Render the 60-fps frames g0 up to (not including) g1, capped at the job's duration, to the silent video `out` through ffmpeg (x264
+    ultrafast, CRF 10). It is an intermediate part: full() re-encodes it in the final mux."""
     r = Reel(job); g1 = min(g1, int(job['duration'] * FPS))
     ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
                            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)   # intermediate part: the final mux re-encodes
@@ -730,6 +814,8 @@ def render_range(job, g0, g1, out):
 
 
 def full(job, out):
+    """Render the whole reel to `out`: two halves rendered in parallel by this script into out + '.parts/', the audio from build_audio(), then
+    ffmpeg joins them (x264 CRF 17 at 60 fps, AAC 320k). Raises SystemExit('render failed') when a half fails."""
     n = int(job['duration'] * FPS); mid = n // 2; tmp = out + '.parts'; os.makedirs(tmp, exist_ok=True); jp = os.path.join(tmp, 'job.json')
     json.dump(job, open(jp, 'w'))
     ps = [subprocess.Popen([sys.executable, __file__, jp, str(a), str(b), os.path.join(tmp, f'p{k}.mp4')]) for k, (a, b) in enumerate(((0, mid), (mid, n)))]
