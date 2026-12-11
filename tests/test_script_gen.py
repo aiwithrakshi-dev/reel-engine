@@ -1,5 +1,6 @@
 """Tests for the pure helpers in tools/script_gen.py that turn a transcript into the draft edit plan: speech islands and
-source -> reel time, token cleaning, sentence splitting, topic energy, the hook log reader and headline labels.
+source -> reel time, token cleaning, sentence splitting, topic energy, the hook log reader and headline labels, and the
+keyword picker (score_token, pick_keyword), the chest-row cards (chest_items) and the draft Instagram caption (ig_caption).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -12,7 +13,8 @@ import json, os, sys, tempfile, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from script_gen import load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for
+from script_gen import (load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
+                        chest_items, ig_caption)
 
 DAY4_ISLANDS = os.path.join(ROOT, 'examples', 'day4_android_studio', 'islands_day4.py')
 
@@ -24,6 +26,11 @@ def words(*spec):
 
 def texts(sents):
     return [[w[0] for w in s] for s in sents]
+
+
+def sent(text):
+    """sent('Open Android Studio') -> [['Open', 0.0, 0.4], ['Android', 0.5, 0.9], ...]: one word every half second."""
+    return [[w, k * 0.5, k * 0.5 + 0.4] for k, w in enumerate(text.split())]
 
 
 class TempDir(unittest.TestCase):
@@ -176,6 +183,145 @@ class LabelFor(unittest.TestCase):
     def test_label_is_at_most_28_characters(self):
         s = words('supercalifragilistic', 0, 1, 'expialidocious', 1, 2, 'word', 2, 3, 'KEY', 3, 4)
         self.assertEqual(label_for(s, 3, 3), 'supercalifragilistic expiali')
+
+
+class ScoreToken(unittest.TestCase):
+    def test_nothing_and_stop_words_score_minus_9(self):
+        for tok in ('the', 'I', '', '...'):
+            self.assertEqual(score_token(tok, 2), -9, tok)
+
+    def test_a_digit_adds_3_5_and_money_and_versions_count_as_digits(self):
+        self.assertEqual(score_token('40', 2), 3.5)
+        self.assertEqual(score_token('$5', 0), 3.5)
+        self.assertAlmostEqual(score_token('v2.5', 0), 4.1)   # 3.5 + 0.6 for 4 characters
+
+    def test_a_capital_counts_only_after_the_first_word(self):
+        self.assertAlmostEqual(score_token('Claude', 1), 3.6)   # 3 + 0.6
+        self.assertAlmostEqual(score_token('Claude', 0), 0.6)
+
+    def test_camel_case_and_all_caps_add_2(self):
+        self.assertAlmostEqual(score_token('ChatGPT', 1), 5.6)   # 3 capital + 2 camel + 0.6
+        self.assertEqual(score_token('API', 0), 2.0)
+
+    def test_power_words_and_ui_words_add_their_own_bonus(self):
+        self.assertAlmostEqual(score_token('free', 0), 3.6)       # POWER 3 + 0.6
+        self.assertAlmostEqual(score_token('settings', 0), 1.1)   # 0.6 + 0.5 for a UI word
+
+    def test_length_bonus_is_for_4_to_12_characters_and_very_long_words_are_penalised(self):
+        self.assertEqual(score_token('hex', 0), 0.0)
+        self.assertAlmostEqual(score_token('lowercase', 0), 0.6)
+        self.assertEqual(score_token('supercalifragilistic', 1), -1.0)   # 20 characters: -1, and the capital rule does not apply
+
+
+class PickKeyword(unittest.TestCase):
+    def test_no_word_qualifies(self):
+        self.assertIsNone(pick_keyword(sent('the and of')))
+        self.assertIsNone(pick_keyword(sent('hex')))   # a score of 0 never wins
+
+    def test_capitalised_words_grow_into_a_phrase(self):
+        sc, i, j, phrase = pick_keyword(sent('Open Android Studio now'))
+        self.assertEqual((i, j, phrase), (1, 2, 'Android Studio'))
+        self.assertAlmostEqual(sc, 4.4)   # 3.6 for Android + 0.8 for the second word
+
+    def test_a_number_takes_its_noun(self):
+        self.assertEqual(pick_keyword(sent('I built 40 agents today'))[1:], (2, 3, '40 agents'))
+
+    def test_two_power_words_make_a_phrase(self):
+        self.assertEqual(pick_keyword(sent('free launch today'))[3], 'free launch')
+
+    def test_the_phrase_stops_at_punctuation(self):
+        self.assertEqual(pick_keyword(sent('Try Android, Studio rocks'))[3], 'Studio')   # not 'Android Studio'
+        self.assertEqual(pick_keyword(sent('Try Android Studio rocks'))[3], 'Android Studio')
+
+    def test_a_phrase_over_16_characters_falls_back_to_its_first_word(self):
+        self.assertEqual(pick_keyword(sent('Say Anthropic Foundation Models'))[1:], (1, 1, 'Anthropic'))
+
+    def test_a_word_already_used_is_pushed_down_by_2_5(self):
+        s = sent('Try ChatGPT or Claude')                    # ChatGPT 5.6, Claude 3.6: a penalty of 2.5 flips them, 1.0 would not
+        self.assertEqual(pick_keyword(s)[3], 'ChatGPT')
+        self.assertEqual(pick_keyword(s, used=('CHATGPT',))[3], 'Claude')
+        sc, i, j, phrase = pick_keyword(sent('Open Android Studio now'), used=('ANDROID',))
+        self.assertEqual(phrase, 'Studio')
+        self.assertAlmostEqual(sc, 4.1)
+
+    def test_the_first_word_is_not_boosted_by_its_capital(self):
+        self.assertEqual(pick_keyword(sent('Claude Code'))[3], 'Code')
+
+
+class ChestItems(unittest.TestCase):
+    def test_three_or_more_names_and_two_commas_give_tiles_at_their_spoken_start_up_to_four(self):
+        self.assertEqual(chest_items(sent('Claude, Codex, Gemini, Grok, Cursor are here')),
+                         [('tile', 'Claude', 0.0), ('tile', 'Codex', 0.5), ('tile', 'Gemini', 1.0), ('tile', 'Grok', 1.5)])
+
+    def test_consecutive_capitalised_words_are_one_name(self):
+        self.assertEqual(chest_items(sent('Claude Agent, Codex, Gemini')),
+                         [('tile', 'Claude Agent', 0.0), ('tile', 'Codex', 1.0), ('tile', 'Gemini', 1.5)])
+
+    def test_fewer_than_two_commas_or_three_names_give_no_tiles(self):
+        self.assertEqual(chest_items(sent('Claude, Codex and Gemini are here')), [])
+        self.assertEqual(chest_items(sent('Claude, Codex are here')), [])
+        self.assertEqual(chest_items(sent('Claude Codex Gemini are here')), [])
+
+    def test_the_word_after_not_becomes_a_struck_pill_skipping_the_article(self):
+        self.assertEqual(chest_items(sent('this is not a sponsor ad')), [('struck_pill', 'sponsor', 2.0)])
+
+    def test_the_word_after_comment_becomes_an_upper_case_cta_card_at_the_word_comment(self):
+        self.assertEqual(chest_items(sent('Comment "guide" below')), [('cta_card', 'GUIDE', 0.0)])
+        self.assertEqual(chest_items(sent('so please comment model now')), [('cta_card', 'MODEL', 1.0)])
+
+    def test_nothing_special_gives_no_cards(self):
+        self.assertEqual(chest_items(sent('so nothing special here')), [])
+
+
+class IgCaption(unittest.TestCase):
+    HEADS = [('Today Gemini 4 just launched with a free tier', 'Gemini 4'), ('It beats Claude and GPT on code tests', 'code tests'),
+             ('Sources say Google changed the context window', 'window'), ('You can try it inside Android Studio today for free', 'Android Studio'),
+             ('The setup takes two minutes', 'two minutes'), ('Comment MODEL for the full guide', 'MODEL')]
+
+    def plan(self, energy='high', cta=True, n=6):
+        return {'headlines': [{'sentence': s, 'big': b} for s, b in self.HEADS[:n]], 'energy': energy,
+                'chest_row': ([{'type': 'tile', 'text': 'x'}, {'type': 'cta_card', 'text': 'MODEL'}] if cta else [])}
+
+    def lines(self, **kw):
+        return ig_caption(self.plan(**kw), []).split('\n')
+
+    def test_layout_is_four_caption_lines_a_blank_a_tag_line_and_the_draft_note(self):
+        out = self.lines()
+        self.assertEqual(out[4], '')
+        self.assertTrue(out[5].startswith('#') and out[5].endswith('#aiwithrakshith'))
+        self.assertTrue(out[7].startswith('(DRAFT:'))
+
+    def test_first_line_joins_the_first_two_sentences_and_only_a_high_energy_topic_gets_the_emoji(self):
+        high, calm = self.lines(energy='high'), self.lines(energy='calm')
+        self.assertTrue(high[0].startswith('Today Gemini 4 just launched with a free tier It beats Claude'))
+        self.assertTrue(high[0].endswith('code tests \U0001F92F'))
+        self.assertFalse(calm[0].endswith('\U0001F92F'))
+
+    def test_the_last_caption_line_uses_the_cta_keyword_or_falls_back_to_save_and_send(self):
+        self.assertTrue(self.lines(cta=True)[3].startswith('Comment "MODEL" and I\'ll send it to you'))
+        self.assertTrue(self.lines(cta=False)[3].startswith('Save this and send it to someone who needs it'))
+
+    def test_the_last_line_always_carries_the_source_placeholder_and_the_not_sponsored_note(self):
+        self.assertTrue(self.lines()[3].endswith('Sources: <official source> \u00b7 not sponsored'))
+
+    def test_tags_are_four_keywords_and_the_brand_tag_unique_and_lowercase(self):
+        tags = self.lines()[5].split()
+        self.assertEqual(len(tags), len(set(tags)))
+        self.assertEqual(len(tags), 5)             # four keyword tags and the brand tag, when there are enough keywords
+        self.assertEqual(tags[-1], '#aiwithrakshith')
+        self.assertTrue(all(t == t.lower() and t.startswith('#') for t in tags))
+
+    def test_a_proper_name_inside_a_sentence_becomes_a_tag_but_a_sentence_opener_and_a_listed_word_do_not(self):
+        tags = self.lines()[5].split()
+        self.assertIn('#claude', tags)             # "It beats Claude and GPT"
+        self.assertIn('#androidstudio', tags)      # two capitalised words, joined
+        self.assertFalse(any(t.startswith('#today') for t in tags))   # "Today Gemini" opens its sentence
+        self.assertNotIn('#google', tags)          # a capitalised name inside a sentence, but on the skip list
+        self.assertNotIn('#40', tags)
+
+    def test_with_few_keywords_the_generic_tags_fill_in(self):
+        plan = {'headlines': [{'sentence': 'it is quick', 'big': 'quick'}, {'sentence': 'so is this', 'big': '2026'}], 'energy': 'medium', 'chest_row': []}
+        self.assertEqual(ig_caption(plan, []).split('\n')[5], '#quick #aitools #ai #aiwithrakshith')
 
 
 if __name__ == '__main__':
