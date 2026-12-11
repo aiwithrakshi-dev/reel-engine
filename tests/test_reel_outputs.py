@@ -1,0 +1,140 @@
+"""Tests for the parts of tools/reel_outputs.py that test_qc_helpers.py does not cover: read_post (how a bad post.json
+is reported) and dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind).
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+caption_checks, post_problems and dm_doc_name are tested in test_qc_helpers.py. Here node, zip, soffice and the
+watermark font are replaced by stand-ins, so no Node, LibreOffice, font or media is needed and nothing is written outside
+a temporary folder.
+"""
+import json, os, subprocess, sys, tempfile, textwrap, unittest
+from unittest import mock
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'engine'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import reel_outputs as ro
+
+POST = {'slug': 'day1_test', 'keyword': 'MODEL', 'caption': ['Gemini 4 is here', 'One fact', 'Comment MODEL for the guide'],
+        'hashtags': ['#gemini4', '#aitools', '#aiwithrakshith'], 'alt_text': 'x' * 45, 'pinned_comment': 'pin', 'dm_message': 'hi {link}'}
+
+
+class Stop(Exception):
+    """What the test's error callback raises, as argparse's ap.error exits."""
+
+
+def fail(msg):
+    raise Stop(msg)
+
+
+class ReadPost(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, 'post.json')
+
+    def write(self, text):
+        with open(self.path, 'w', encoding='utf-8') as f: f.write(text)
+
+    def test_a_complete_post_comes_back_unchanged(self):
+        self.write(json.dumps(POST))
+        self.assertEqual(ro.read_post(self.path, ('slug',) + ro.POST_KEYS, fail), POST)
+
+    def test_a_kannada_post_is_read_as_utf8(self):
+        post = dict(POST, caption=['ಕನ್ನಡ line', 'two', 'Comment MODEL'])
+        self.write(json.dumps(post, ensure_ascii=False))
+        self.assertEqual(ro.read_post(self.path, ro.POST_KEYS, fail)['caption'][0], 'ಕನ್ನಡ line')
+
+    def test_invalid_json_names_the_file_and_the_parser_error(self):
+        self.write('{"slug": ')
+        with self.assertRaises(Stop) as cm: ro.read_post(self.path, ro.POST_KEYS, fail)
+        self.assertTrue(str(cm.exception).startswith(f'{self.path} is not valid JSON: '), str(cm.exception))
+
+    def test_every_problem_is_listed_after_the_file_name(self):
+        post = {k: v for k, v in POST.items() if k not in ('slug', 'alt_text')}
+        self.write(json.dumps(post))
+        with self.assertRaises(Stop) as cm: ro.read_post(self.path, ('slug',) + ro.POST_KEYS, fail)
+        self.assertEqual(str(cm.exception), f'{self.path}: no "slug"; no "alt_text"')
+
+    def test_the_slug_is_only_required_when_the_caller_asks_for_it(self):
+        self.write(json.dumps({k: v for k, v in POST.items() if k != 'slug'}))
+        self.assertNotIn('slug', ro.read_post(self.path, ro.POST_KEYS, fail))   # reel_package.py's keys, no slug
+        with self.assertRaises(Stop): ro.read_post(self.path, ('slug',) + ro.POST_KEYS, fail)
+
+    def test_a_json_list_is_reported_not_crashed_on(self):
+        self.write('["caption"]')
+        with self.assertRaises(Stop) as cm: ro.read_post(self.path, ro.POST_KEYS, fail)
+        self.assertEqual(str(cm.exception), f'{self.path}: it is not a JSON object')
+
+
+class DmDoc(unittest.TestCase):
+    """dm_doc() with the three external programs replaced; `calls` records them in order."""
+    SPEC = {'title': 'ಕನ್ನಡ checklist — ✓', 'sections': [{'heading': 'One', 'paragraphs': ['p']}]}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.out = os.path.join(self.tmp.name, 'pkg'); os.makedirs(self.out)
+        self.base = os.path.join(self.out, 'day1_dm_check')
+        self.calls = []; self.spec_bytes = None; self.node_fails = False
+
+    def fake_sh(self, cmd):
+        self.calls.append(cmd[0])
+        if cmd[0] == 'node':
+            with open(cmd[2], 'rb') as f: self.spec_bytes = f.read()
+            if self.node_fails: raise subprocess.CalledProcessError(1, cmd)
+            with open(cmd[4], 'wb') as f: f.write(b'docx')
+        elif cmd[0] == 'soffice':
+            with open(os.path.join(cmd[cmd.index('--outdir') + 1], os.path.basename(cmd[-1])[:-5] + '.pdf'), 'wb') as f: f.write(b'pdf')
+
+    def run_dm_doc(self):
+        def wm(path, text='x'):
+            with open(path, 'wb') as f: f.write(b'png')
+        def fake_run(cmd, **kw): self.calls.append(cmd[0])   # the zip -d call, whose exit status is ignored
+        with mock.patch.object(ro, 'sh', self.fake_sh), mock.patch.object(ro, 'watermark_png', wm), \
+                mock.patch.object(ro.subprocess, 'run', fake_run):
+            return ro.dm_doc(self.SPEC, self.base, self.out)
+
+    def test_steps_run_in_order_and_both_paths_come_back(self):
+        docx, pdf = self.run_dm_doc()
+        self.assertEqual(self.calls, ['node', 'zip', 'soffice'])
+        self.assertEqual((docx, pdf), (self.base + '.docx', self.base + '.pdf'))
+        self.assertTrue(os.path.exists(docx) and os.path.exists(pdf))
+
+    def test_the_spec_is_written_as_utf8_json_with_kannada_kept_as_text(self):
+        self.run_dm_doc()
+        self.assertEqual(json.loads(self.spec_bytes.decode('utf-8')), self.SPEC)
+        self.assertIn('ಕನ್ನಡ'.encode('utf-8'), self.spec_bytes)
+
+    def test_temp_files_are_removed_after_a_good_run(self):
+        self.run_dm_doc()
+        self.assertEqual(sorted(os.listdir(self.out)), ['day1_dm_check.docx', 'day1_dm_check.pdf'])
+
+    def test_a_failing_node_step_stops_the_run_and_leaves_no_temp_files(self):
+        self.node_fails = True
+        with self.assertRaises(subprocess.CalledProcessError): self.run_dm_doc()
+        self.assertEqual(self.calls, ['node'])   # no zip, no soffice
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_the_spec_is_utf8_under_an_ascii_locale(self):
+        """The platform's default encoding must not decide how the spec is written: dm_doc.js always reads UTF-8."""
+        driver = textwrap.dedent('''
+            import json, os, subprocess, sys, tempfile
+            sys.path.insert(0, sys.argv[1] + '/engine'); sys.path.insert(0, sys.argv[1] + '/tools')
+            import reel_outputs as ro
+            seen = {}
+            def wm(path, text='x'): open(path, 'wb').write(b'png')
+            def sh(cmd):
+                if cmd[0] == 'node': seen['spec'] = open(cmd[2], 'rb').read()
+            ro.watermark_png = wm; ro.sh = sh; ro.subprocess.run = lambda *a, **k: None
+            out = tempfile.mkdtemp()
+            ro.dm_doc(json.loads(sys.argv[2]), os.path.join(out, 'x'), out)
+            print(json.dumps(json.loads(seen['spec'].decode('utf-8')), ensure_ascii=True), sorted(os.listdir(out)))
+        ''')
+        env = dict(os.environ, LC_ALL='C', PYTHONUTF8='0', PYTHONCOERCECLOCALE='0')
+        r = subprocess.run([sys.executable, '-c', driver, ROOT, json.dumps(self.SPEC)], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), json.dumps(self.SPEC, ensure_ascii=True) + ' []')
+
+
+if __name__ == '__main__':
+    unittest.main()
