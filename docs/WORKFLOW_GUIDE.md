@@ -33,6 +33,38 @@ Steps 1–7 run once. Step 8 repeats until every check passes, and only then doe
 8. **Audit loop.** Check every frame at 12 fps or more. Fix, re-render that range and re-audit until nothing fails.
 9. **Deliver.** 60 fps MP4, cover, SRT, Instagram caption, facts, credits, QC report.
 
+### Commands for each step
+
+Run from the repo root; the scripts in `tools/` print their usage with `-h`, and `python3 tools/doctor.py` must print READY
+first. "Templates" means the job-driven templates (`/temp-N`): those tools read or write a `job.json`. A reel built by hand
+has its own render script instead (README, "Engine files").
+
+| Step | Command | What it does |
+|---|---|---|
+| 2 | `python3 tools/prep_reel.py raw.mp4 asr.json out_dir` | Templates: tightened A-roll, cleaned voice, reel-time `words.json`, and `prep.json` (pauses cut, jump-cut list, face box) |
+| 4 | `python3 tools/fetch_media.py <url> <out_dir>` | Official media from a product page, with `sources.csv` and a contact sheet |
+| 5 | `python3 tools/memory.py suggest --energy high` | Next template and hooks not used in the last 5 reels |
+| 5 | `python3 tools/script_gen.py --words words.json --islands islands.py --brand global --out plan/` | Hand-built reels: draft plan in `plan/` (`edl.json`, `plan.md`, `captions.srt`, `instagram_caption_draft.txt`) from a Whisper transcript |
+| 6 | `python3 tools/make_job.py <reel_dir> plan.json` | Templates: `job.json` from the prep output and a short plan |
+| 6 | `python3 engine/template_render.py job.json --full out.mp4` | Templates: the 60 fps render, in two halves, joined with the audio mix |
+| 8 | `python3 tools/batch_audit.py <reel_dir>` | Templates: `qc_audit.py`, a Whisper check of the final mix, the audio audit and the visual sheets in `qc/`; prints QC PASS or QC FIX |
+| 8 | `python3 tools/safe_zone_check.py reel.mp4 --fps 12 --out qc/` | Safe-zone contact sheets for any reel |
+| 8 | `python3 tools/remix_audio.py <reel_dir>` | Templates, after an audio FIX: rebuilds only the audio and muxes it into `reel.mp4` |
+| 9 | `python3 tools/reel_package.py --video reel.mp4 --job job.json --post post.json --title "<title>" --out pkg/` | The five final outputs below, plus the Drive package |
+| 9 | `python3 tools/drive_publish.py pkg/` | Uploads the package to the Drive day folder |
+| 9 | `python3 tools/log_delivery.py <reel_dir>` | Templates: logs the hook and the reel, so the next reel's audit sees the hook as used |
+
+### The five final outputs
+
+Every reel, on every template, is finished only when all five exist (`skill/aiwithrakshith-kinetic-reel-editor/SKILL.md`
+§12 has the rules; `reel_package.py` or `tools/reel_outputs.py` builds them from `post.json`):
+
+1. Instagram thumbnail, 1080×1920, and its 3:4 profile-grid crop.
+2. 4K 60 fps video (2160×3840), next to the 1080p 60 fps file.
+3. Short SEO caption, with alt text and a pinned comment.
+4. DM reply (`dm_message.txt`) for everyone who comments the keyword.
+5. DM document, `.docx` and `.pdf`, with the "AI with Rakshith" watermark on every page (`tools/dm_doc.js`).
+
 ## Language rules
 
 | Raw video | Brand | Top headline | Captions | Post caption |
