@@ -1,22 +1,36 @@
 # Audio: VO chain, music bed (Black_Asphalt re-sequenced on the beat with drop-outs), procedural SFX,
 # B-roll stereo proof in cutaway 2, sidechain duck, loudness to -14 LUFS / -1 dBTP.
-import sys, json, math, random, subprocess, os
+"""Audio for the Day 4 reel. It has no functions to call: importing or running it does the whole job, in this order.
+
+Inputs, all in the per-reel folder WD = $REEL_REEL_DIR + '/' (default /home/claude/work/): words_final.json (reel time of each
+word, looked up by the keys in TYPE and POPS), music/Black_Asphalt.mp3, broll_audio.wav (cutaway 2's own sound, read from
+24.125 s on) and vo_tight_raw.wav (from cut_vo.py), plus islands.snapped() and scripts/master.py. Needs ffmpeg, librosa, scipy and
+soundfile on the path.
+
+Outputs, in WD: sfx.wav (the synthesised SFX events), music_bed.wav, broll_pan.wav (the B-roll sound panned left to right) and
+pan_env.json (its per-frame left / right level for the pulsing speaker icons), vo_proc.wav, mix_pre.wav, and then master.py writes
+mix_final.wav next to mix_pre.wav. The SFX random generator is seeded (3), so every run makes the same sounds.
+
+Set REEL_REEL_DIR: without it this file works in /home/claude/work but master.py looks for mix_pre.wav in /home/claude/d4."""
+import sys, json, math, subprocess, os
 import numpy as np, soundfile as sf, librosa
 from scipy import signal
 sys.path.insert(0, os.path.dirname(__file__))
 from islands import snapped
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from paths import WORK as _W
 SR = 48000; WD = _os.environ.get('REEL_REEL_DIR', '/home/claude/work') + '/'  # per-reel folder (words_final.json, sfx)
 WK = json.load(open(WD + 'words_final.json')); wt = lambda k: WK[k]
 J = [s[2] for s in snapped()][1:]; VO_END = snapped()[-1][3]; END_T = round(VO_END + 0.82, 2); HIT_T = VO_END + 0.28
 N = int(END_T * SR) + SR // 10
 F = lambda t: int(round(t * 30)); fr = lambda f: f / 30.0
 rng = np.random.default_rng(3)
-def sh(x): return subprocess.run(x, shell=True, check=True)
+def sh(x):
+    """Run the shell command `x`; a non-zero exit raises CalledProcessError."""
+    return subprocess.run(x, shell=True, check=True)
 
 # ---------------------------------------------------------------- SFX synthesis
 def env(n, a=0.002, d=0.2):
+    """Envelope of `n` samples at SR: a linear attack over `a` s, then an exponential decay with time constant `d` s."""
     t = np.arange(n) / SR; e = np.minimum(1, t / max(a, 1e-4)) * np.exp(-t / d); return e
 def bandsweep(n, f0, f1, q=0.6):
     """noise whose band centre sweeps f0->f1 (STFT mask)."""
@@ -26,11 +40,18 @@ def bandsweep(n, f0, f1, q=0.6):
     M = np.exp(-((np.log(fr_[:, None] + 1) - np.log(c[None, :])) ** 2) / (2 * q * q))
     y = librosa.istft(S * M, hop_length=256, length=n + 2048)[:n]; return y / (np.abs(y).max() + 1e-9)
 def sine_sweep(n, f0, f1):
+    """Sine wave of `n` samples whose frequency moves exponentially from f0 to f1 Hz."""
     f = np.exp(np.linspace(np.log(f0), np.log(f1), n)); return np.sin(2 * np.pi * np.cumsum(f) / SR)
-def lp(x, fc): b, a = signal.butter(2, fc / (SR / 2)); return signal.lfilter(b, a, x)
-def hp(x, fc): b, a = signal.butter(2, fc / (SR / 2), 'high'); return signal.lfilter(b, a, x)
+def lp(x, fc):
+    """2nd-order Butterworth low-pass of `x` at `fc` Hz (one forward pass, so it also shifts the phase)."""
+    b, a = signal.butter(2, fc / (SR / 2)); return signal.lfilter(b, a, x)
+def hp(x, fc):
+    """2nd-order Butterworth high-pass of `x` at `fc` Hz (one forward pass, so it also shifts the phase)."""
+    b, a = signal.butter(2, fc / (SR / 2), 'high'); return signal.lfilter(b, a, x)
 
 def s_impact(big=1.0):
+    """Cinematic hit: a 70 -> 34 Hz sine thump with a low-passed noise punch and a high-passed click, saturated. 0.9 s long; with
+    big > 1, 1.5 s and an extra low noise tail."""
     n = int(SR * (0.9 + 0.6 * (big > 1))); x = sine_sweep(n, 70, 34) * env(n, 0.001, 0.32 * big) * 1.0
     x += lp(rng.normal(0, 1, n), 2500) * env(n, 0.0005, 0.03) * 0.8
     x += hp(rng.normal(0, 1, n), 4000) * env(n, 0.0005, 0.012) * 0.4
@@ -38,6 +59,8 @@ def s_impact(big=1.0):
         x += lp(rng.normal(0, 1, n), 900) * env(n, 0.01, 0.45) * 0.18
     return np.tanh(x * 1.6) * 0.9
 def s_glitch(L=0.2):
+    """`L` seconds of data glitch: 8-30 ms bursts of square wave (300-3500 Hz) or 3-level stepped noise, high-passed at 200 Hz and
+    fading to 40 %."""
     n = int(SR * L); x = np.zeros(n); i = 0
     while i < n:
         seg = int(SR * rng.uniform(0.008, 0.03)); fq = rng.uniform(300, 3500)
@@ -45,28 +68,42 @@ def s_glitch(L=0.2):
         if rng.random() < 0.3: sq = np.round(rng.normal(0, 1, len(t)) * 3) / 3 * 0.5
         x[i:i + len(t)] = sq; i += seg + int(SR * rng.uniform(0, 0.012))
     return hp(x, 200) * np.linspace(1, 0.4, n) * 0.5
-def s_tick(): n = int(SR * 0.012); return hp(rng.normal(0, 1, n), 3000) * env(n, 0.0002, 0.002) * 0.6
+def s_tick():
+    """12 ms click of high-passed noise."""
+    n = int(SR * 0.012); return hp(rng.normal(0, 1, n), 3000) * env(n, 0.0002, 0.002) * 0.6
 def s_blip():
+    """50 ms square-wave blip at one of 1200, 1500, 1800 or 2400 Hz."""
     n = int(SR * 0.05); fq = rng.choice([1200, 1500, 1800, 2400]); t = np.arange(n) / SR
     return np.sign(np.sin(2 * np.pi * fq * t)) * env(n, 0.001, 0.015) * 0.25
 def s_zap():
+    """0.42 s zap: a noise sweep from 400 to 7000 Hz plus a 90 Hz sawtooth buzz, saturated."""
     n = int(SR * 0.42); x = bandsweep(n, 400, 7000, 0.5) * np.sin(np.linspace(0, np.pi, n)) ** 1.5 * 0.7
     t = np.arange(n) / SR; buzz = signal.sawtooth(2 * np.pi * (90 + 60 * np.sin(2 * np.pi * 23 * t)) * t) * 0.18 * np.sin(np.linspace(0, np.pi, n))
     return np.tanh((x + hp(buzz, 300)) * 1.5) * 0.6
-def s_whoosh(L=0.38): n = int(SR * L); return bandsweep(n, 250, 3500, 0.7) * np.sin(np.linspace(0, np.pi, n)) ** 2 * 0.6
-def s_boom(): n = int(SR * 0.6); return np.tanh(sine_sweep(n, 62, 38) * env(n, 0.003, 0.22) * 1.8) * 0.75
+def s_whoosh(L=0.38):
+    """`L` seconds of air whoosh: a noise sweep from 250 to 3500 Hz that fades in and out."""
+    n = int(SR * L); return bandsweep(n, 250, 3500, 0.7) * np.sin(np.linspace(0, np.pi, n)) ** 2 * 0.6
+def s_boom():
+    """0.6 s low boom: a sine sweep from 62 to 38 Hz, saturated."""
+    n = int(SR * 0.6); return np.tanh(sine_sweep(n, 62, 38) * env(n, 0.003, 0.22) * 1.8) * 0.75
 def s_riser(L):
+    """`L` seconds of riser: a noise sweep from 300 to 6000 Hz and a sine from 180 to 1400 Hz, both growing louder to the end."""
     n = int(SR * L); t = np.linspace(0, 1, n)
     x = bandsweep(n, 300, 6000, 0.6) * t ** 2 * 0.5 + sine_sweep(n, 180, 1400) * t ** 3 * 0.15
     return x
 def s_pop():
+    """90 ms pop: a falling sine sweep from 1100 to 260 Hz with a short burst of noise at the start."""
     n = int(SR * 0.09); x = sine_sweep(n, 1100, 260) * env(n, 0.0005, 0.03) * 0.7
     x[:60] += rng.normal(0, 0.4, 60); return x
-def s_swish(): n = int(SR * 0.16); return bandsweep(n, 1500, 7000, 0.5) * np.sin(np.linspace(0, np.pi, n)) * 0.4
+def s_swish():
+    """0.16 s swish: a noise sweep from 1500 to 7000 Hz."""
+    n = int(SR * 0.16); return bandsweep(n, 1500, 7000, 0.5) * np.sin(np.linspace(0, np.pi, n)) * 0.4
 
 # ---------------------------------------------------------------- SFX events (mirror render.py timeline)
 EV = []
-def ev(t, snd, db=0.0, pan=0.0): EV.append((t, snd, db, pan))
+def ev(t, snd, db=0.0, pan=0.0):
+    """Queue sound `snd` for time `t` (s) at `db` dB with pan -1 (left) .. +1 (right) in the event list EV."""
+    EV.append((t, snd, db, pan))
 ev(0.0, s_impact(1.2), -1); ev(0.0, s_glitch(0.25), -8)
 # big word type-ons: per-letter ticks (-28 dB) + one data blip/glitch burst at reveal start
 TYPE = [  # (start_time, n_letters, step_frames)
@@ -116,6 +153,8 @@ for k in range(4): ev(VO_END + 0.05 + 0.18 * k, s_blip(), -26)
 ev(HIT_T, s_impact(1.6), 0)
 
 def place(buf, t, x, db=0.0, pan=0.0):
+    """Mix the mono sound `x` into the stereo buffer `buf` in place at `t` s, `db` dB, with an equal-power pan (-1 left .. +1 right).
+    A sound that runs past the end of the buffer is cut; one that starts outside it is skipped."""
     i = int(t * SR); g = 10 ** (db / 20); l = math.cos((pan + 1) * math.pi / 4); r = math.sin((pan + 1) * math.pi / 4)
     n = min(len(x), len(buf) - i)
     if n <= 0 or i < 0: return
