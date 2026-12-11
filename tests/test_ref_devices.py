@@ -1,0 +1,205 @@
+"""Tests for the helpers behind the reference-reel devices in engine/ref_devices.py: the pop-in scale, how a card or badge image is
+laid onto the canvas (centred, scaled, clipped at the edges), the slate background, the line wrapping of card titles and the order
+in which the cells of a photo grid pop in.
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+They need numpy, OpenCV and Pillow, but no fonts: the devices that draw text (news_stack, badge, prompt_card) are not run, and
+_wrap gets a stand-in font that only has getlength(). Nothing is written to disk. The canvases are full 1080x1920 float arrays,
+because _paste clips to the module's W and H.
+"""
+import os, sys, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'engine'))
+import numpy as np
+from PIL import Image
+import ref_devices as rd
+
+W, H = rd.W, rd.H
+
+
+def canvas(value=0.0):
+    return np.full((H, W, 3), value, np.float32)
+
+
+def solid(w, h, rgba):
+    return np.full((h, w, 4), rgba, np.uint8)
+
+
+class TenPerCharFont:
+    """Stand-in for a PIL font: every character is 10 px wide."""
+    def getlength(self, s):
+        return 10 * len(s)
+
+
+class Pop(unittest.TestCase):
+    def test_a_device_is_hidden_until_its_start_frame_and_the_start_frame_itself_is_still_0(self):
+        self.assertEqual(rd._pop(9, 10), 0.0)
+        self.assertEqual(rd._pop(0, 10), 0.0)
+        self.assertEqual(rd._pop(10, 10), 0.0)
+
+    def test_it_pops_to_0_62_then_overshoots_to_1_08_then_settles_at_1(self):
+        self.assertEqual([rd._pop(f, 10) for f in (11, 12, 13)], [0.62, 1.08, 1.0])
+
+    def test_it_stays_at_1_afterwards(self):
+        self.assertEqual(rd._pop(500, 10), 1.0)
+
+
+class Paste(unittest.TestCase):
+    def test_an_opaque_layer_covers_its_own_area_centred_on_the_point(self):
+        c = canvas(); rd._paste(c, solid(10, 10, (255, 0, 0, 255)), 100, 100)
+        self.assertTrue((c[95:105, 95:105] == (255, 0, 0)).all())
+        self.assertEqual(c.sum(), 100 * 255)               # nothing outside that 10 x 10 block, and no other channel
+        self.assertEqual(tuple(c[94, 100]), (0, 0, 0))
+        self.assertEqual(tuple(c[105, 100]), (0, 0, 0))
+
+    def test_a_half_transparent_layer_is_mixed_with_what_is_under_it(self):
+        c = canvas(100.0); rd._paste(c, solid(4, 4, (255, 255, 255, 128)), 50, 50)
+        self.assertAlmostEqual(float(c[50, 50, 0]), 100 * (1 - 128 / 255) + 255 * 128 / 255, places=3)
+        self.assertEqual(float(c[10, 10, 0]), 100.0)
+
+    def test_a_fully_transparent_layer_changes_nothing(self):
+        c = canvas(77.0); rd._paste(c, solid(8, 8, (255, 0, 0, 0)), 50, 50)
+        self.assertTrue((c == 77.0).all())
+
+    def test_a_scale_of_zero_or_less_draws_nothing(self):
+        for s in (0, 0.0, -1.0):
+            c = canvas(); rd._paste(c, solid(10, 10, (255, 0, 0, 255)), 100, 100, s)
+            self.assertEqual(c.sum(), 0, s)
+
+    def test_the_scale_resizes_the_layer_about_its_centre(self):
+        c = canvas(); rd._paste(c, solid(10, 10, (0, 255, 0, 255)), 100, 100, 2.0)
+        self.assertTrue((c[90:110, 90:110] == (0, 255, 0)).all())
+        self.assertEqual(c.sum(), 20 * 20 * 255)
+
+    def test_a_layer_hanging_over_the_edge_is_clipped_not_an_error(self):
+        c = canvas(); rd._paste(c, solid(10, 10, (255, 0, 0, 255)), 0, 0)
+        self.assertTrue((c[0:5, 0:5] == (255, 0, 0)).all())
+        self.assertEqual(c.sum(), 5 * 5 * 255)
+        c = canvas(); rd._paste(c, solid(10, 10, (255, 0, 0, 255)), W, H)
+        self.assertTrue((c[H - 5:, W - 5:] == (255, 0, 0)).all())
+        self.assertEqual(c.sum(), 5 * 5 * 255)
+
+    def test_a_layer_wholly_outside_the_canvas_draws_nothing(self):
+        for cx, cy in ((-100, -100), (W + 100, 50), (50, H + 100)):
+            c = canvas(); rd._paste(c, solid(10, 10, (255, 0, 0, 255)), cx, cy)
+            self.assertEqual(c.sum(), 0, (cx, cy))
+
+    def test_a_pillow_image_works_as_well_as_an_array(self):
+        c = canvas(); rd._paste(c, Image.new('RGBA', (6, 6), (0, 0, 255, 255)), 40, 40)
+        self.assertTrue((c[37:43, 37:43] == (0, 0, 255)).all())
+        self.assertEqual(c.sum(), 36 * 255)
+
+
+class Slate(unittest.TestCase):
+    def test_it_replaces_whatever_was_on_the_canvas(self):
+        c = canvas(255.0); rd.slate(c)
+        self.assertLess(float(c.max()), 60.0)
+
+    def test_it_is_dark_blue_grey_in_the_middle_and_darker_in_the_corners(self):
+        c = canvas(); rd.slate(c)
+        mid = c[810:830, 530:550].mean(axis=(0, 1)); corner = c[:20, :20].mean(axis=(0, 1))
+        for got, want in zip(mid, (23, 27, 33)):
+            self.assertAlmostEqual(float(got), want, delta=1.0)
+        self.assertTrue((mid - corner > 5).all(), (mid, corner))
+        self.assertLess(float(mid[0]), float(mid[1])); self.assertLess(float(mid[1]), float(mid[2]))
+
+    def test_the_same_seed_gives_the_same_noise_and_another_seed_a_different_one(self):
+        a, b, d = canvas(), canvas(), canvas()
+        rd.slate(a, seed=3); rd.slate(b, seed=3); rd.slate(d, seed=4)
+        self.assertTrue((a == b).all())
+        self.assertFalse((a == d).all())
+
+
+class Wrap(unittest.TestCase):
+    f = TenPerCharFont()
+
+    def test_text_that_fits_stays_on_one_line(self):
+        self.assertEqual(rd._wrap('one two three', self.f, 1000), ['one two three'])
+
+    def test_it_breaks_at_spaces_when_the_line_would_be_too_wide(self):
+        self.assertEqual(rd._wrap('one two three', self.f, 75), ['one two', 'three'])
+
+    def test_a_line_may_be_exactly_as_wide_as_the_limit(self):
+        self.assertEqual(rd._wrap('abc def', self.f, 70), ['abc def'])
+        self.assertEqual(rd._wrap('abc def', self.f, 69), ['abc', 'def'])
+
+    def test_extra_spaces_and_newlines_are_squeezed_to_single_spaces(self):
+        self.assertEqual(rd._wrap('  one \n two  ', self.f, 1000), ['one two'])
+
+    def test_no_text_gives_no_lines(self):
+        self.assertEqual(rd._wrap('', self.f, 100), [])
+        self.assertEqual(rd._wrap('   ', self.f, 100), [])
+
+    def test_a_word_wider_than_the_limit_in_the_middle_gets_a_line_of_its_own(self):
+        self.assertEqual(rd._wrap('a bbbbbbbbbb c', self.f, 50), ['a', 'bbbbbbbbbb', 'c'])
+
+    def test_no_line_is_wider_than_the_limit_unless_it_is_one_long_word(self):
+        text = 'the quick brown fox jumps over the lazy dog again and again'
+        for maxw in (60, 100, 150, 250):
+            for line in rd._wrap(text, self.f, maxw):
+                self.assertLessEqual(self.f.getlength(line), maxw, (maxw, line))
+            self.assertEqual(' '.join(rd._wrap(text, self.f, maxw)), text)   # nothing lost or reordered
+
+
+class FaceGrid(unittest.TestCase):
+    """Two solid photos in a 3-column grid: box (110, 420, 930, 1100), gap 14, so each cell is 264 x 680 px."""
+    box = (110, 420, 930, 1100)
+
+    def setUp(self):
+        rd._cache.clear()    # the cell cache is keyed on id(image), which Python may reuse between tests
+        self.imgs = [np.full((40, 40, 3), (255, 0, 0), np.uint8), np.full((40, 40, 3), (0, 0, 255), np.uint8)]
+
+    def centre(self, cell):
+        return 110 + cell * (264 + 14) + 132, 420 + 340
+
+    def drawn(self, c, cell):
+        x, y = self.centre(cell)
+        return tuple(c[y, x])
+
+    def test_nothing_is_drawn_before_the_start_frame(self):
+        c = canvas(); rd.face_grid(c, self.imgs, 4, 5, box=self.box)
+        self.assertEqual(c.sum(), 0)
+
+    def test_the_first_cell_shows_its_photo_in_the_middle_once_it_has_popped_in(self):
+        c = canvas(); rd.face_grid(c, self.imgs, 5 + 3, 5, box=self.box)
+        self.assertEqual(self.drawn(c, 0), (255, 0, 0))
+
+    def test_cells_pop_in_one_by_one_two_frames_apart_in_reading_order(self):
+        c = canvas(); rd.face_grid(c, self.imgs, 5 + 2, 5, box=self.box)      # cell 1 starts now: still scale 0
+        self.assertEqual(self.drawn(c, 0), (255, 0, 0))
+        self.assertEqual(self.drawn(c, 1), (0, 0, 0))
+        c = canvas(); rd.face_grid(c, self.imgs, 5 + 3, 5, box=self.box)      # cell 1 is at 0.62 of its size
+        self.assertEqual(self.drawn(c, 1), (0, 0, 255))
+        c = canvas(); rd.face_grid(c, self.imgs, 5 + 3, 5, box=self.box, step=4)   # a longer step delays it
+        self.assertEqual(self.drawn(c, 1), (0, 0, 0))
+
+    def test_the_cells_sit_side_by_side_with_the_14_px_gap_between_their_frames(self):
+        c = canvas(); rd.face_grid(c, self.imgs, 100, 5, box=self.box)
+        y = 760
+        self.assertEqual(tuple(c[y, 372]), (255, 0, 0))      # right edge of cell 0 (x 110-374)
+        self.assertEqual(tuple(c[y, 381]), (0, 0, 0))        # between the two 4 px frames (378-384)
+        self.assertEqual(tuple(c[y, 392]), (0, 0, 255))      # left edge of cell 1 (x 388-652)
+
+    def test_a_fourth_photo_starts_a_second_row_and_the_rows_share_the_box_height(self):
+        imgs = self.imgs + [np.full((40, 40, 3), (0, 255, 0), np.uint8), np.full((40, 40, 3), (255, 255, 0), np.uint8)]
+        c = canvas(); rd.face_grid(c, imgs, 100, 5, box=self.box)       # 2 rows of 333 px (680 - 14 gap), cell 3 is row 1, column 0
+        x = 242
+        self.assertEqual(tuple(c[586, x]), (255, 0, 0))
+        self.assertEqual(tuple(c[750, x]), (255, 0, 0))                 # bottom of row 0 (y 420-753)
+        self.assertEqual(tuple(c[760, x]), (0, 0, 0))                   # the gap between the frames (757-763)
+        self.assertEqual(tuple(c[770, x]), (255, 255, 0))               # top of row 1 (y 767-1100)
+        self.assertEqual(tuple(c[1090, x]), (255, 255, 0))
+
+    def test_cells_stay_inside_the_box_apart_from_their_4_px_white_frame(self):
+        c = canvas(); rd.face_grid(c, self.imgs, 100, 5, box=self.box)
+        ys, xs = np.nonzero(c.sum(axis=2))
+        self.assertGreaterEqual(xs.min(), self.box[0] - 4); self.assertLessEqual(xs.max(), self.box[2] + 4)
+        self.assertGreaterEqual(ys.min(), self.box[1] - 4); self.assertLessEqual(ys.max(), self.box[3] + 4)
+        self.assertEqual(tuple(c[ys.min(), xs.min() + 20]), (255, 255, 255))      # the frame is white
+
+
+if __name__ == '__main__':
+    unittest.main()
