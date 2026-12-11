@@ -130,15 +130,19 @@ def dm_doc_name(title):   # cut like reel_package.slugify: never ends in '_', an
 def dm_doc(spec, out_base, workdir):
     """Build the DM document from the post.json "dm_doc" spec: tools/dm_doc.js writes out_base.docx, the folder entries are
     removed from that archive (zip's exit status is ignored: it is 12 when there is nothing to remove), and LibreOffice
-    converts it to out_base.pdf. The watermark PNG and the spec JSON go through workdir and are deleted again.
+    converts it to out_base.pdf. The watermark PNG and the spec JSON go through workdir and are deleted again, also when
+    a step fails (they used to stay in the package folder). The spec is written as UTF-8, which is how dm_doc.js reads it.
     Returns (docx_path, pdf_path)."""
-    wm = os.path.join(workdir, 'watermark.png'); watermark_png(wm, spec.get('watermark', 'AI with Rakshith'))
-    js = os.path.join(workdir, 'dm_spec.json')
-    with open(js, 'w') as f: json.dump(spec, f, ensure_ascii=False)
-    sh(['node', os.path.join(HERE, 'dm_doc.js'), js, wm, out_base + '.docx'])
-    subprocess.run(['zip', '-d', out_base + '.docx', '*/'], capture_output=True)
-    sh(['soffice', '--headless', '--convert-to', 'pdf', '--outdir', os.path.dirname(out_base) or '.', out_base + '.docx'])
-    os.remove(wm); os.remove(js)
+    wm = os.path.join(workdir, 'watermark.png'); js = os.path.join(workdir, 'dm_spec.json')
+    try:
+        watermark_png(wm, spec.get('watermark', 'AI with Rakshith'))
+        with open(js, 'w', encoding='utf-8') as f: json.dump(spec, f, ensure_ascii=False)   # Kannada text: not the platform's encoding
+        sh(['node', os.path.join(HERE, 'dm_doc.js'), js, wm, out_base + '.docx'])
+        subprocess.run(['zip', '-d', out_base + '.docx', '*/'], capture_output=True)
+        sh(['soffice', '--headless', '--convert-to', 'pdf', '--outdir', os.path.dirname(out_base) or '.', out_base + '.docx'])
+    finally:
+        for tmp in (wm, js):
+            if os.path.exists(tmp): os.remove(tmp)
     return out_base + '.docx', out_base + '.pdf'
 
 
