@@ -10,7 +10,10 @@ command -v ffmpeg >/dev/null || { echo "!! install ffmpeg first (apt install ffm
 PIP="python3 -m pip install -q -r requirements.txt"
 $PIP 2>/dev/null || $PIP --break-system-packages
 G=https://raw.githubusercontent.com/google/fonts/main/ofl
-get() { [ -s "$FONTS/$2" ] || curl -fsSL "$G/$1/$2" -o "$FONTS/$2" && echo "font $2"; }
+# fetch URL FILE: download through FILE.part and rename when complete, so a download that stops half-way is never taken
+# for a finished file by the -s test below (it used to stay in work/fonts or work/models and was never fetched again)
+fetch() { curl -fsSL "$1" -o "$2.part" && mv "$2.part" "$2" || { rm -f "$2.part"; echo "!! could not download $1 (check the connection, then re-run ./setup.sh)"; return 1; }; }
+get() { [ -s "$FONTS/$2" ] || fetch "$G/$1/$2" "$FONTS/$2" && echo "font $2"; }
 get intertight 'InterTight%5Bwght%5D.ttf';  get intertight 'InterTight-Italic%5Bwght%5D.ttf'
 get inter 'Inter%5Bopsz,wght%5D.ttf';        get anton 'Anton-Regular.ttf'
 get playfairdisplay 'PlayfairDisplay%5Bwght%5D.ttf'; get playfairdisplay 'PlayfairDisplay-Italic%5Bwght%5D.ttf'
@@ -18,7 +21,7 @@ get montserrat 'Montserrat%5Bwght%5D.ttf';   get montserrat 'Montserrat-Italic%5
 get spacemono 'SpaceMono-Regular.ttf';       get spacemono 'SpaceMono-Bold.ttf'
 get notosanskannada 'NotoSansKannada%5Bwdth,wght%5D.ttf'
 if [ "${1:-}" != "--no-model" ] && [ ! -s "$MODELS/rvm_resnet50_fp32.onnx" ]; then
-  curl -fsSL https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_resnet50_fp32.onnx -o "$MODELS/rvm_resnet50_fp32.onnx"
+  fetch https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_resnet50_fp32.onnx "$MODELS/rvm_resnet50_fp32.onnx"
 fi
 # DM documents (tools/dm_doc.js): Node + docx, LibreOffice for the PDF copy
 if command -v node >/dev/null; then node -e "require('docx')" 2>/dev/null || npm install --no-save --silent docx || echo "!! npm install docx failed"
