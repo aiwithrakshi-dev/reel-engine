@@ -1,12 +1,13 @@
-# Devices from Rakshith's reference reel ("ChatGPT GIF update", Nov 2026), in the house palette.
-# Each returns / draws onto a float32 canvas (H x W x 3, 0..255) and keeps inside the safe zone x 65-960, y 270-1250.
-#
-#   slate(canvas)                                   dark slate full-frame background (for UI / card scenes)
-#   news_stack(canvas, items, f, f0, cx, y0)        stacked news cards popping in, red "NEW" sticker on the first
-#   face_grid(canvas, imgs, f, f0, cols, box)       grid of photos popping in one by one (2 frames apart)
-#   badge(canvas, text, f, f0, cx, cy)              big red badge ("FREE") with overshoot pop
-#   prompt_card(canvas, text, f, f0, box, mention)  dark prompt bubble typing 2 chars/frame, @mention in a red chip
-# f / f0 are 30-fps-unit frame numbers (at 60 fps pass f = g // 2) so the steps stay snappy.
+"""Devices from Rakshith's reference reel ("ChatGPT GIF update", Nov 2026), in the house palette.
+Each returns / draws onto a float32 canvas (H x W x 3, 0..255) and keeps inside the safe zone x 65-960, y 270-1250.
+
+  slate(canvas)                                   dark slate full-frame background (for UI / card scenes)
+  news_stack(canvas, items, f, f0, cx, y0)        stacked news cards popping in, red "NEW" sticker on the first
+  face_grid(canvas, imgs, f, f0, cols, box)       grid of photos popping in one by one (2 frames apart)
+  badge(canvas, text, f, f0, cx, cy)              big red badge ("FREE") with overshoot pop
+  prompt_card(canvas, text, f, f0, box, mention)  dark prompt bubble typing 2 chars/frame, @mention in a red chip
+f / f0 are 30-fps-unit frame numbers (at 60 fps pass f = g // 2) so the steps stay snappy.
+"""
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFilter
 from captions import font
