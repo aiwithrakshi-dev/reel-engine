@@ -4,7 +4,8 @@ RAW is `word@seconds` pairs read off the old tightened reel. W maps each word to
 or -1 when the word is not on that reel: its source time falls in a cut pause or outside the speech, or its stamp lies past the
 end of the old reel. A number after a repeated word (ಒಂದೇ2, ಒಂದೇ3) keeps the keys apart.
 
-It imports `islands`, so the engine folder has to be on sys.path (run it from engine/). Run as a script it prints `word value | ...`.
+It imports `islands` from a scripts/ folder in the folder it is run from (a copy of engine/islands.py, as whisper_islands.py expects) or
+from engine/ when that is where it runs. Run as a script it prints `word value | ...`.
 """
 import sys; sys.path.insert(0,'scripts')
 from islands import ISL, src_to_reel
