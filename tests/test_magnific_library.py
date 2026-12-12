@@ -141,6 +141,35 @@ class LibraryFiles(unittest.TestCase):
         with open(path) as f:
             self.assertEqual(f.read().strip(), ','.join(ml.FIELDS))
 
+    def test_a_kannada_title_survives_record_and_index_and_is_stored_as_utf_8(self):
+        title = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 desk'
+        ml.record(dict(self.row('1'), title=title))
+        self.assertEqual([r['title'] for r in ml._rows()], [title])
+        with open(ml.index(), 'rb') as f:
+            self.assertIn(title.encode('utf-8'), f.read())
+        with open(ml.MANIFEST, 'rb') as f:
+            self.assertIn(title.encode('utf-8'), f.read())
+
+    def test_load_json_reads_utf_8(self):
+        path = os.path.join(self.lib, 'plan.json'); os.makedirs(self.lib, exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{"theme": "\u0cb9\u0cc7\u0c97\u0cc6"}')
+        self.assertEqual(ml._load_json(path), {'theme': '\u0cb9\u0cc7\u0c97\u0cc6'})
+
+    def test_the_manifest_round_trips_when_the_platform_default_encoding_is_ascii(self):
+        """A child Python started with an ASCII default encoding: record() and _rows() must still carry a Kannada title."""
+        import subprocess
+        title = '\u0cb9\u0cc7\u0c97\u0cc6'
+        code = ('import sys; sys.path[:0] = [%a]; import magnific_library as ml; ml.LIB = %a; ml.MANIFEST = %a; ml.INDEX = %a; '
+                'ml.record(dict(id="1", type="icon", theme="ai", file="f", style="s", licence="l", title=%a, source="m")); '
+                'assert [r["title"] for r in ml._rows()] == [%a]; ml.index()'
+                % (os.path.join(ROOT, 'tools'), self.lib, ml.MANIFEST, ml.INDEX, title, title))
+        env = dict(os.environ, LC_ALL='C', PYTHONCOERCECLOCALE='0', PYTHONUTF8='0')
+        r = subprocess.run([sys.executable, '-X', 'utf8=0', '-c', code], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(ml.INDEX, 'rb') as f:
+            self.assertIn(title.encode('utf-8'), f.read())
+
 
 class Zips(unittest.TestCase):
     def setUp(self):
