@@ -1,4 +1,9 @@
-# Day 4 (Android Studio BYOA) speech islands, source seconds (silencedetect -35 dB; only pauses >= 0.35 s are cut)
+"""Day 4 (Android Studio BYOA) speech islands, source seconds (silencedetect -35 dB; only pauses >= 0.35 s are cut).
+
+ISL is the list of (start, end) islands in the source video. snapped() puts them on the 0.04 s frame grid and lays them
+end to end on the tightened reel's clock; src_to_reel() and reel_to_src() convert times between the two clocks.
+Run as a script it prints that table, one island per line.
+"""
 import math
 ISL = [(0.00,6.11),(6.458,10.345),(10.683,16.508),(16.803,17.885),(18.03,20.087),(20.276,22.888),
        (23.094,26.498),(26.741,29.297),(29.453,32.51),(32.751,37.235),(37.435,41.13)]
