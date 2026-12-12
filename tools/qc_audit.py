@@ -41,7 +41,7 @@ def tlog_holds(paths, fps=30):
     is merged, using its last frame from any of them. `fps` is the tlog's frame rate."""
     T = {}
     for p in paths:
-        with open(p) as f: log = json.load(f)
+        with open(p, encoding='utf-8') as f: log = json.load(f)
         for k, v in log.items():
             if k in T: T[k]['last'] = max(T[k]['last'], v['last'])
             else: T[k] = dict(v)
@@ -56,7 +56,8 @@ def recent_hooks(n=5):
     """The hooks of the n newest reels, from the table in hook_log.md (newest row first): the first `backticked` name in
     each row. An empty list when the log file does not exist."""
     if not os.path.exists(HOOK_LOG): return []
-    hs = [re.findall(r'`(\w+)`', l)[0] for l in open(HOOK_LOG, encoding='utf-8') if l.startswith('|') and '`' in l]
+    with open(HOOK_LOG, encoding='utf-8') as f:
+        hs = [re.findall(r'`(\w+)`', l)[0] for l in f if l.startswith('|') and '`' in l]
     return hs[:n]
 
 
@@ -73,6 +74,9 @@ def srt_check(path):
 
 
 def main():
+    """Run every check on the video (and on the optional --tlog, --srt, --cover and --sheets inputs), write the PASS / FIX
+    table to --out and print its top rows. Exits 0 when every check passes and 1 otherwise; a missing input file or an
+    unreadable video stops with one line before any check runs."""
     ap = argparse.ArgumentParser(); ap.add_argument('video'); ap.add_argument('--tlog', nargs='*', default=[])
     ap.add_argument('--hook'); ap.add_argument('--new-reel', action='store_true', help='hook must not be in the log yet')
     ap.add_argument('--srt'); ap.add_argument('--cover'); ap.add_argument('--sheets'); ap.add_argument('--out', default='qc_report.md')
@@ -80,7 +84,9 @@ def main():
     # a mistyped path used to end in a traceback after the loudness pass, with no qc_report.md written
     missing = [f'--{k} {p}' for k, ps in (('tlog', a.tlog), ('srt', [a.srt]), ('cover', [a.cover])) for p in ps if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
-    def chk(name, ok, detail): R.append((name, ok, detail))
+    def chk(name, ok, detail):
+        """Record one check: its name, whether it passed, and the detail shown beside it in the report."""
+        R.append((name, ok, detail))
     info = probe(a.video); v = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
     if v is None: sys.exit(f'{a.video} has no video stream')
     au = next((s for s in info['streams'] if s['codec_type'] == 'audio'), None)
@@ -112,7 +118,8 @@ def main():
          '| Check | Result | Detail |', '|---|---|---|'] + [f"| {n} | {'PASS' if o else 'FIX'} | {d} |" for n, o, d in R]
     L += ['\nManual checks still required: nothing over the face · facts match facts.md · jump cuts hidden · captions synced to lips ·'
           ' Instagram labels (AI info / Paid Partnership) set correctly · Instagram auto-captions OFF when captions are burned in.']
-    open(a.out, 'w', encoding='utf-8').write('\n'.join(L) + '\n'); print('\n'.join(L[:2 + len(R) + 2]))
+    with open(a.out, 'w', encoding='utf-8') as f: f.write('\n'.join(L) + '\n')
+    print('\n'.join(L[:2 + len(R) + 2]))
     sys.exit(0 if ok else 1)
 
 
