@@ -1,9 +1,17 @@
-# Baseline Kannada word stamps (Part B §3, old TIGHT reel time) -> source time -> new reel time
+"""Baseline Kannada word stamps (Part B §3): each word's time on the old TIGHT reel clock -> source time -> time on the new reel.
+
+RAW is `word@seconds` pairs read off the old tightened reel. W maps each word to its time on the current reel clock (islands.py),
+or -1 when the word is not on that reel: its source time falls in a cut pause or outside the speech, or its stamp lies past the
+end of the old reel. A number after a repeated word (ಒಂದೇ2, ಒಂದೇ3) keeps the keys apart.
+
+It imports `islands`, so the engine folder has to be on sys.path (run it from engine/). Run as a script it prints `word value | ...`.
+"""
 import sys; sys.path.insert(0,'scripts')
 from islands import ISL, src_to_reel
 OLD=[]; t=0
 for a,b in ISL: OLD.append((a,b,t)); t+=b-a
 def old_reel_to_src(x):
+    """Old tightened-reel time (s) -> source time (s), using the unsnapped islands laid end to end. None when `x` is past the end of that reel."""
     for a,b,r0 in OLD:
         if x < r0+(b-a)+1e-6: return a+(x-r0)
 RAW="""ಒಂದೇ@0.10 ಒಂದು@0.66 ಕಟ್ಇಲ್ಲ@1.02 ಎಡಿಟಿಂಗ್@1.93 ಕೂಡಇಲ್ಲ@2.42 ಇಡೀಸೀನ್@3.11 ನಾನು@4.06 AI@4.50 ಬಳಸಿ@4.82 ಒಂದೇ2@5.30 ಟೇಕಲ್ಲಿ@5.84 ಮಾಡಿದೀನಿ@6.24
@@ -15,6 +23,6 @@ RAW="""ಒಂದೇ@0.10 ಒಂದು@0.66 ಕಟ್ಇಲ್ಲ@1.02 ಎಡಿ�
 ಹತ್ತು2@34.37 ಕೀಫ್ರೇಮ್@34.98 ಪ್ರಾಂಪ್ಟ್@35.60 ಬೇಕಾ@35.90 ಪ್ರಾಂಪ್ಟ್2@37.00 ಅಂತ@37.36 ಕಮೆಂಟ್@37.52 ಮಾಡಿ@37.96 ಎಲ್ಲಾ@38.42 ಹತ್ತನ್ನೂ@38.81 ಕಳಿಸ್ತೀನಿ@39.23"""
 W={}
 for tok in RAW.split():
-    k,v=tok.split('@'); s=old_reel_to_src(float(v)); W[k]=round(src_to_reel(s) if src_to_reel(s) is not None else -1,3)
+    k,v=tok.split('@'); s=old_reel_to_src(float(v)); r=None if s is None else src_to_reel(s); W[k]=round(r if r is not None else -1,3)
 if __name__=='__main__':
     for k,v in W.items(): print(k,v,end=' | ')
