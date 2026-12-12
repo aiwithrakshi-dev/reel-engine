@@ -17,6 +17,8 @@ GRID = (0, 240, 1080, 1680)      # 3:4 profile-grid centre crop
 
 
 def probe(path):
+    """ffprobe's JSON for the first video stream of `path` (width, height, r_frame_rate, nb_frames, format duration).
+    Exits with a one-line message when ffprobe cannot read the file or the file has no video stream."""
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path],
                        capture_output=True, text=True)
@@ -29,6 +31,8 @@ def probe(path):
 
 
 def frames(path, fps):
+    """Yield the frames of `path` at `fps`, scaled to 1080x1920, as (1920, 1080, 3) uint8 RGB arrays. The generator
+    ends at the first short read, so a file ffmpeg cannot decode yields nothing."""
     cmd = ["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={fps},scale={W}:{H}",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
@@ -42,6 +46,8 @@ def frames(path, fps):
 
 
 def overlay(img):
+    """Return a copy of an RGB frame with the area outside the safe box SAFE tinted red, the safe box outlined in green
+    and the 3:4 profile-grid crop GRID outlined in cyan."""
     im = Image.fromarray(img).convert("RGBA")
     shade = Image.new("RGBA", im.size, (255, 0, 0, 0))
     d = ImageDraw.Draw(shade)
@@ -54,9 +60,11 @@ def overlay(img):
 
 
 def above_zero(kind):
-    # --fps 0 or below made ffmpeg fail and the run still ended "0 sheet(s) written" with exit 0; --cols / --rows 0
-    # crashed (a broken pipe, or "cannot write empty image")
+    """argparse type: `kind` (float or int) that must also be above 0. --fps 0 or below made ffmpeg fail and the run
+    still ended "0 sheet(s) written" with exit 0; --cols / --rows 0 crashed (a broken pipe, or "cannot write empty
+    image")."""
     def check(s):
+        """Convert `s` with `kind`, or raise argparse.ArgumentTypeError when the value is 0 or negative."""
         v = kind(s)
         if v <= 0: raise argparse.ArgumentTypeError(f"{s} must be above 0")
         return v
@@ -65,6 +73,8 @@ def above_zero(kind):
 
 
 def main():
+    """Write contact sheets of the video's frames (every 1/--fps seconds, --cols x --rows tiles per PNG) with the safe
+    box and 3:4 crop drawn on each one. Exits 1 when no frame could be read."""
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--fps", type=above_zero(float), default=12, help="audit rate (>= 12 recommended)")
