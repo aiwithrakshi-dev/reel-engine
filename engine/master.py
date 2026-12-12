@@ -1,4 +1,11 @@
-# loudness to -14 LUFS integrated with a true-peak lookahead limiter (ceiling -1.2 dBTP)
+"""Loudness master for the final mix: gain to -14 LUFS integrated, then a true-peak look-ahead limiter (the ceiling is the
+`ceil_db` default of limit()). The two steps run 4 times in a row.
+
+usage: python3 master.py [mix_pre.wav [mix_final.wav]]
+The input defaults to mix_pre.wav in $REEL_REEL_DIR (or /home/claude/d4 when that is not set); the output defaults to
+mix_final.wav next to the input and is written as 24-bit PCM at the input's sample rate. Each pass prints its loudness
+and true peak. There is no __main__ guard, so importing the module masters the file.
+"""
 import numpy as np, soundfile as sf, pyloudnorm as pyln
 from scipy import signal
 import os, sys
