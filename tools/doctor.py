@@ -10,6 +10,7 @@ import os, sys, shutil, subprocess, importlib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 ok = True
 def line(good, msg):
+    """Print one check as '  OK  msg' or '  !!  msg' and fold it into the global `ok`; any failed check makes doctor exit with 1."""
     global ok; ok &= good; print(('  OK  ' if good else '  !!  ') + msg)
 print('reel-engine doctor')
 line(sys.version_info >= (3, 9), f'python {sys.version.split()[0]} (>= 3.9)')
