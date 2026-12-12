@@ -1,17 +1,18 @@
-# Burned-in captions for the kinetic reel (1080x1920, safe zone x 65-960 / y 270-1250) + SRT export.
-#
-# Two house styles:
-#   karaoke : Inter Tight Bold Italic 44 px, white with dark stroke, one line, the word being spoken turns red.
-#             (SKILL §8 default for talking-head stretches)
-#   chip    : the reference-reel style ("SAVE [THIS]", "JUST [DROPPED]", "[FIX] SINGLE FRAMES"): 2-4 heavy upright caps
-#             words, ONE keyword on a red rounded box, pops in with a stepped overshoot. Use for punch lines over
-#             cutaways / slates, or as the whole caption track for fast "news drop" reels.
-#
-#   from captions import chunk_words, phrases_to_chunks, CaptionTrack, write_srt
-#   chunks = chunk_words(words)                 # words: [(text, start, end), ...] in REEL seconds
-#   track  = CaptionTrack(chunks, mode='karaoke', y_bottom=1245)
-#   track.draw(canvas, t)                       # canvas float32 HxWx3 (0..255), t in reel seconds
-#   write_srt(chunks, 'captions.srt')
+"""Burned-in captions for the kinetic reel (1080x1920, safe zone x 65-960 / y 270-1250) + SRT export.
+
+Two house styles:
+  karaoke : Inter Tight Bold Italic 44 px, white with dark stroke, one line, the word being spoken turns red.
+            (SKILL §8 default for talking-head stretches)
+  chip    : the reference-reel style ("SAVE [THIS]", "JUST [DROPPED]", "[FIX] SINGLE FRAMES"): 2-4 heavy upright caps
+            words, ONE keyword on a red rounded box, pops in with a stepped overshoot. Use for punch lines over
+            cutaways / slates, or as the whole caption track for fast "news drop" reels.
+
+  from captions import chunk_words, phrases_to_chunks, CaptionTrack, write_srt
+  chunks = chunk_words(words)                 # words: [(text, start, end), ...] in REEL seconds
+  track  = CaptionTrack(chunks, mode='karaoke', y_bottom=1245)
+  track.draw(canvas, t)                       # canvas float32 HxWx3 (0..255), t in reel seconds
+  write_srt(chunks, 'captions.srt')
+"""
 import os, re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -54,6 +55,7 @@ def chunk_words(words, max_words=5, max_chars=30, gap=0.25, min_dur=0.45):
     Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line)."""
     chunks, cur = [], []
     def flush():
+        """Close the chunk being built: turn the words in `cur` into one chunk (start of the first word, end of the last) and empty `cur`."""
         if cur:
             chunks.append({'words': list(cur), 'start': cur[0][1], 'end': cur[-1][2], 'text': ' '.join(w[0] for w in cur)})
             cur.clear()
@@ -92,6 +94,7 @@ def write_srt(chunks, path):
     """Write the chunks (from chunk_words or phrases_to_chunks) to `path` as a UTF-8 SRT file, one cue per chunk, with
     spaces and commas stripped from both ends of each cue's text."""
     def ts(x):
+        """`x` seconds as an SRT time HH:MM:SS,mmm, rounded to whole milliseconds before it is split (so 59.9996 is 00:01:00,000)."""
         ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
         return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
     with open(path, 'w', encoding='utf-8') as f:
@@ -128,7 +131,9 @@ def _layer_chip(words, key, size=50, track=3):
     """RGBA layer (float32, 0..1) with one line of chip text: the `words` (already in capitals) in heavy upright Inter Tight,
     `track` px between letters, white with a soft shadow, and the word at index `key` on a red rounded box."""
     f = font(850, size, False); sp = f.getlength(' ') * 1.2
-    def tl(w): return sum(f.getlength(ch) for ch in w) + track * (len(w) - 1)
+    def tl(w):
+        """Width in px of the word `w` set letter by letter with `track` px between letters."""
+        return sum(f.getlength(ch) for ch in w) + track * (len(w) - 1)
     widths = [tl(w) for w in words]; padx, pady = 16, 10
     tw = int(sum(widths) + sp * (len(words) - 1) + 2 * padx) + 20; th = int(size * 1.25 + 2 * pady)
     im = Image.new('RGBA', (tw + 24, th + 28), (0, 0, 0, 0)); d = ImageDraw.Draw(im); x = 12 + padx; y = 14 + pady
@@ -177,6 +182,8 @@ class CaptionTrack:
     face_box: (x0, y0, x1, y1) in reel px the caption must never overlap; hidden: list of (t0, t1) with no captions
     (e.g. while the same headline word is typing)."""
     def __init__(self, chunks, mode='karaoke', y_bottom=1245, cx=512, face_box=None, hidden=(), fps=60, avoid=()):
+        """The arguments are described in the class docstring, with `avoid` a list of (x0, y0, x1, y1) boxes (the chest row's band, say) that
+        draw() raises ValueError for when a caption touches one. `fps` is kept as self.fps; nothing in this class reads it."""
         self.chunks, self.mode, self.yb, self.cx, self.face, self.hidden, self.fps = chunks, mode, y_bottom, cx, face_box, list(hidden), fps
         self.avoid = list(avoid)   # other boxes (chest row y-band etc.) the caption must not touch
         self._cache = {}; self.boxes = []
