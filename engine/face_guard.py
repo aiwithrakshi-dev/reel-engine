@@ -1,17 +1,18 @@
-# Face-clear guard: NO text layer, edit/effect layer or component layer may sit on Rakshith's face.
-#
-# Two mechanisms:
-#   1. protect_face(canvas, pre, zone)  restores the face oval from the frame as it was BEFORE the overlay FX pass
-#      (neon streaks, halftone rings, swooshes, pixel blocks, stickers, badges...). Call it right after drawing the
-#      FX layers on every talking-head frame, so no effect can ever paint over his face.
-#   2. FaceZone.check(box, what, t)     raises if a text/component box (headline, label, caption, chest row, card,
-#      pill, badge) intersects the face zone, so layout mistakes fail the render instead of reaching the reel.
-#
-# Allowed on the face: only WHOLE-FRAME transitions that transform the entire picture for <= 0.2 s (the hook opener,
-# negative flash, RGB/magenta ghost, smear, radial blur). They are not layers on top of him.
-#
-#   zone = FaceZone.from_head(cap_top=505, chin=1100, x0=330, x1=750)      # measured per reel (reel coords)
-#   pre = c.copy(); draw_fx(c); protect_face(c, pre, zone)
+"""Face-clear guard: NO text layer, edit/effect layer or component layer may sit on Rakshith's face.
+
+Two mechanisms:
+  1. protect_face(canvas, pre, zone)  restores the face oval from the frame as it was BEFORE the overlay FX pass
+     (neon streaks, halftone rings, swooshes, pixel blocks, stickers, badges...). Call it right after drawing the
+     FX layers on every talking-head frame, so no effect can ever paint over his face.
+  2. FaceZone.check(box, what, t)     raises if a text/component box (headline, label, caption, chest row, card,
+     pill, badge) intersects the face zone, so layout mistakes fail the render instead of reaching the reel.
+
+Allowed on the face: only WHOLE-FRAME transitions that transform the entire picture for <= 0.2 s (the hook opener,
+negative flash, RGB/magenta ghost, smear, radial blur). They are not layers on top of him.
+
+  zone = FaceZone.from_head(cap_top=505, chin=1100, x0=330, x1=750)      # measured per reel (reel coords)
+  pre = c.copy(); draw_fx(c); protect_face(c, pre, zone)
+"""
 import numpy as np, cv2
 
 
