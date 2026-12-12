@@ -1,13 +1,14 @@
-# Kannada / Kanglish text for headlines and labels (Noto Sans Kannada + Inter Tight, RAQM shaping).
-#
-# - Mixed strings ("Codex ಈಗ", "Android Studio ಒಳಗೆ") are split into script runs: Kannada runs use Noto Sans Kannada,
-#   Latin runs use Inter Tight, so English product names keep the brand font.
-# - Reveal per grapheme cluster (never per code point) so conjuncts like ಕ್ಷ / ಸ್ಟ never break mid-type.
-# - 10° shear gives the italic brand look (Noto Sans Kannada has no italic).
-#
-#   from kannada_text import render_text, clusters, reveal
-#   lay = render_text('Codex ಈಗ', size=52, color=(255,255,255))     # RGBA float32 layer (0..1)
-#   for n in range(len(clusters(s)) + 1): part = reveal(s, n)        # type-on, one cluster per frame
+"""Kannada / Kanglish text for headlines and labels (Noto Sans Kannada + Inter Tight, RAQM shaping).
+
+- Mixed strings ("Codex ಈಗ", "Android Studio ಒಳಗೆ") are split into script runs: Kannada runs use Noto Sans Kannada,
+  Latin runs use Inter Tight, so English product names keep the brand font.
+- Reveal per grapheme cluster (never per code point) so conjuncts like ಕ್ಷ / ಸ್ಟ never break mid-type.
+- 10° shear gives the italic brand look (Noto Sans Kannada has no italic).
+
+  from kannada_text import render_text, clusters, reveal
+  lay = render_text('Codex ಈಗ', size=52, color=(255,255,255))     # RGBA float32 layer (0..1)
+  for n in range(len(clusters(s)) + 1): part = reveal(s, n)        # type-on, one cluster per frame
+"""
 import os, re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, features
@@ -87,6 +88,8 @@ def render_text(text, size=52, color=(255, 255, 255), weight=500, shear=10, shad
     pad = int(size * 0.5) + stroke; w = int(sum(widths)) + 2 * pad; h = asc + desc + 2 * pad
     im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     def draw(img, dx, dy, fill, sw=0):
+        """Draw every script run of the string on `img`, left to right on one shared baseline, shifted by (dx, dy), with an RGBA `fill`
+        and an outline of `sw` px in stroke_color (used for the shadow pass, the text itself and the optional stroke)."""
         d = ImageDraw.Draw(img); x = pad
         for f, (_, t), wd in zip(fonts, parts, widths):
             d.text((x + dx, pad + asc + dy), t, font=f, fill=fill, anchor='ls', stroke_width=sw, stroke_fill=stroke_color + (255,)); x += wd
