@@ -220,7 +220,7 @@ reel-engine/
 │   └── templates_demo/           ← demo job files for the templates (Day 4 footage)
 ├── samples/                      ← compressed sample reels (web previews)
 ├── tools/                        ← command-line tools, listed below
-├── tests/                        ← unit tests for the pure helpers (captions, QC and post.json checks, edit plan, memory, packaging, DM document, Drive and Magnific tools, islands, hooks and hook preview, face guard, safe zone, paths, templates, Kannada text, fx, reference-reel devices, skill references, the text-layer lint guard, the asset resolver, the cap-logo fix, the person + chair matte, the template renderer's helpers and the /temp-8 to /temp-16 style helpers): python3 -m unittest discover -s tests
+├── tests/                        ← unit tests for the pure helpers (captions, QC and post.json checks, edit plan, memory, packaging, DM document, Drive and Magnific tools, islands, the Kannada word-stamp table, hooks and hook preview, face guard, safe zone, paths, templates, Kannada text, fx, reference-reel devices, skill references, the text-layer lint guard, the asset resolver, the cap-logo fix, the person + chair matte, the template renderer's helpers and the /temp-8 to /temp-16 style helpers): python3 -m unittest discover -s tests
 ├── docs/                         ← workflow guide, Instagram rulebook, audits, layout notes and change history
 └── requirements.txt
 ```
@@ -230,7 +230,8 @@ reel-engine/
 |---|---|
 | `fx.py` | Graphics library: 3D italic type-on (1 frame/letter), labels, pills, cards, pixel blocks, neon streak, halftone rings, smear, swoosh, negative/magenta flashes, RGB ghost, icons, grain |
 | `islands.py` | Speech islands (source seconds) snapped outward to whole frames; source ↔ reel time maps |
-| `whisper_islands.py`, `words.py` | Whisper word timings → onset-snapped `words_final.json` |
+| `whisper_islands.py` | Hand-run script: Kannada word timings per speech island (faster-whisper large-v3, from the third island on) → `whisper_words_3on.json` |
+| `words.py` | Baseline Kannada word stamps: old tightened-reel time → source time → current reel time, as the `W` table (printed when run). `audio.py` and the example render scripts read a per-reel `words_final.json` of the same kind |
 | `cut_vo.py` | Tightened voice-over (islands butted, 20 ms crossfades, timing exact) |
 | `matte.py`, `export_matte.py` | RobustVideoMatting resnet50 (ONNX, CPU) person matte on the tightened timeline |
 | `chair_mask.py`, `subject.py` | Gaming-chair mask from the red piping; person + chair, wood-fringe removal, 1 px choke |
