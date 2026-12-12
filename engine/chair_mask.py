@@ -1,7 +1,11 @@
-# Rebuilds chair_mask.png (the red/black gaming chair) from one clean A-roll frame.
-# RVM mattes the person only; the chair is static, so it is a fixed mask traced from its red piping,
-# clipped to a hand-drawn safety polygon. Re-check the polygon if the camera framing ever changes.
-# usage: python3 chair_mask.py <aroll_30fps.mp4> [frame_index] -> chair_mask.png
+"""Rebuilds chair_mask.png (the red/black gaming chair) from one clean A-roll frame.
+
+RVM mattes the person only; the chair is static, so it is a fixed mask traced from its red piping,
+clipped to a hand-drawn safety polygon. Re-check the polygon if the camera framing ever changes.
+
+usage: python3 chair_mask.py <aroll_30fps.mp4> [frame_index] -> chair_mask.png
+frame_index defaults to 30. The mask is written as chair_mask.png in the current folder, and it runs as soon as it is imported.
+"""
 import sys, cv2, numpy as np
 src = sys.argv[1]; n = int(sys.argv[2]) if len(sys.argv) > 2 else 30
 cv = cv2.VideoCapture(src); cv.set(1, n); f = cv.read()[1]
