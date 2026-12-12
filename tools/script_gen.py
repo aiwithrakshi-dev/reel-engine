@@ -41,12 +41,17 @@ DEVICE_SFX = {'neon_streak': 'zap', 'halftone_ring': 'whoosh + boom', 'vertical_
 
 
 # ------------------------------------------------------------------ inputs
+def read_json(path):
+    """The JSON in `path`, read as UTF-8 (phrases.json and the glossary hold Kannada) and closed again."""
+    with open(path, encoding='utf-8') as f: return json.load(f)
+
+
 def load_islands(path):
     """Read the islands file (a JSON list, or a .py file with ISL = [(a, b), ...], which is executed: use only your own) and return
     [(a, b, r0, r1), ...]: each source-time span widened outwards to the 0.04 s grid, and the reel time it starts and ends at, the spans
     laid end to end from 0. None when no path is given (no jump cuts)."""
     if not path: return None
-    with open(path) as f: src = f.read()
+    with open(path, encoding='utf-8') as f: src = f.read()
     if path.endswith('.json'): isl = json.loads(src)
     else:
         ns = {}; exec(compile(src, path, 'exec'), ns); isl = ns['ISL']
@@ -190,6 +195,9 @@ def recent_hooks(log_path, n=5):
 
 # ------------------------------------------------------------------ plan
 def build_plan(words, isl, a):
+    """The draft edit plan as a dict: hook, headlines (label + big word on the spoken word, with typed-by and hold times), chest-row
+    items, cutaway suggestions, the effect for each jump cut, the music bed and the PASS/FIX checks. `words` is [(word, start, end)]
+    in reel seconds, `isl` the list from load_islands (or None), `a` the parsed arguments (energy, hook, hook_log, lang, business, brand)."""
     cuts = [r0 for (_, _, r0, _) in isl[1:]] if isl else []
     end_t = words[-1][2] + 0.82
     energy = a.energy if a.energy != 'auto' else detect_energy(words)
@@ -261,8 +269,13 @@ def build_plan(words, isl, a):
 
 
 def ig_caption(plan, words):
+    """The draft Instagram caption for a plan: four lines (opening, two body lines, the comment-CTA or save line) and a row of
+    hashtags built from names and big words. It is a placeholder to rewrite by hand, and says so in its last line."""
     heads = plan['headlines']; sents = [h['sentence'] for h in heads]
-    def tidy(x): x = x.strip().rstrip(' ,;'); return (x[0].upper() + x[1:] + ('' if x[-1:] in '.!?' else '.')) if x else x
+    def tidy(x):
+        """Trim `x`, capitalise its first letter and end it with a full stop unless it already ends in . ! or ?"""
+        x = x.strip().rstrip(' ,;')
+        return (x[0].upper() + x[1:] + ('' if x[-1:] in '.!?' else '.')) if x else x
     line1 = tidy(' '.join(sents[:2])).rstrip('.') + (' 🤯' if plan['energy'] == 'high' else '')
     rest = sents[2:-2] or sents[1:]
     line2 = tidy(' '.join(rest[:2])); line3 = tidy(max(rest[2:] or [''], key=len))
@@ -281,8 +294,9 @@ def ig_caption(plan, words):
 
 
 def write_outputs(plan, chunks, words, out):
+    """Write the plan to folder `out` (made if needed): edl.json, edl.csv, captions.srt, instagram_caption_draft.txt and plan.md, all as UTF-8."""
     os.makedirs(out, exist_ok=True)
-    json.dump(plan, open(os.path.join(out, 'edl.json'), 'w'), indent=1, ensure_ascii=False)
+    with open(os.path.join(out, 'edl.json'), 'w', encoding='utf-8') as f: json.dump(plan, f, indent=1, ensure_ascii=False)
     with open(os.path.join(out, 'edl.csv'), 'w', newline='', encoding='utf-8') as f:
         wr = csv.writer(f); wr.writerow(['t', 'type', 'text', 'detail'])
         wr.writerow([0.0, 'hook', plan['hook'], plan['hook_sfx']])
@@ -295,7 +309,7 @@ def write_outputs(plan, chunks, words, out):
         rows += [(round(c['start'], 2), 'caption', c['text'], f"until {c['end']:.2f}") for c in chunks]
         for r in sorted(rows, key=lambda r: (r[0], r[1])): wr.writerow(r)
     write_srt(chunks, os.path.join(out, 'captions.srt'))
-    open(os.path.join(out, 'instagram_caption_draft.txt'), 'w', encoding='utf-8').write(ig_caption(plan, words))
+    with open(os.path.join(out, 'instagram_caption_draft.txt'), 'w', encoding='utf-8') as f: f.write(ig_caption(plan, words))
     L = [f"# Edit plan ({plan['brand']}, {plan['lang']}) · {plan['end_t']} s · energy **{plan['energy']}**\n",
          f"- **Hook:** `{plan['hook']}` (SFX: {plan['hook_sfx']})", f"- **Music bed:** {plan['music']} (new track, log it)",
          f"- **Loop:** {plan['loop_tip']}\n", '## Checks\n', '| Check | Result | Detail |', '|---|---|---|']
@@ -306,10 +320,11 @@ def write_outputs(plan, chunks, words, out):
     L += ['\n## Cutaways (~25 % of runtime)\n'] + [f"- {c['t0']}-{c['t1']} s · {c['suggest']}" for c in plan['cutaways']]
     L += ['\n## Jump cuts\n'] + [f"- {d['t']} s · {d['device']} · SFX {d['sfx']}" for d in plan['jump_cut_devices']]
     L += ['\n## Captions\n', f'{len(chunks)} chunks → `captions.srt` (burned in; turn OFF Instagram auto-captions so they don\'t double up).']
-    open(os.path.join(out, 'plan.md'), 'w', encoding='utf-8').write('\n'.join(L) + '\n')
+    with open(os.path.join(out, 'plan.md'), 'w', encoding='utf-8') as f: f.write('\n'.join(L) + '\n')
 
 
 def interactive(plan):
+    """Walk the headlines in the terminal (for --interactive): Enter keeps one, a new BIG WORD or "label | BIG" replaces it, "-" drops it. Edits `plan` in place."""
     print('\nReview headlines: Enter = keep · type NEW BIG WORD · "label | BIG" to change both · "-" to drop')
     keep = []
     for h in plan['headlines']:
@@ -322,6 +337,8 @@ def interactive(plan):
 
 
 def main():
+    """Read the transcript (--words, or --phrases with --lang kn), islands and glossary, draft the plan, optionally review it with
+    --interactive, and write the files into --out."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--words'); ap.add_argument('--phrases'); ap.add_argument('--islands')
     ap.add_argument('--lang', default='en', choices=['en', 'kn']); ap.add_argument('--brand', default='global', choices=['global', 'kannada'])
@@ -334,9 +351,9 @@ def main():
     a = ap.parse_args()
     if a.lang == 'kn' and not a.phrases: ap.error('--lang kn needs --phrases phrases.json')
     if a.lang == 'en' and not a.words: ap.error('needs --words words.json (Kannada video: --lang kn --phrases phrases.json)')
-    isl = load_islands(a.islands); gl = json.load(open(a.glossary)) if a.glossary else {}
+    isl = load_islands(a.islands); gl = read_json(a.glossary) if a.glossary else {}
     if a.lang == 'kn':
-        ph = json.load(open(a.phrases)); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
+        ph = read_json(a.phrases); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
         chunks, words = [], []
         for p_ in ph:                                             # one sentence per Kannada phrase
             cs = phrases_to_chunks([p_]); chunks += cs
@@ -344,7 +361,7 @@ def main():
             if ws: ws[-1] = (ws[-1][0].rstrip('.,') + '.', ws[-1][1], ws[-1][2])
             words += ws
     else:
-        src = json.load(open(a.words))
+        src = read_json(a.words)
         words = [(w, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.2) for w, s, e in src if to_reel(s, isl) is not None]
         chunks = chunk_words(words)
     if gl:
