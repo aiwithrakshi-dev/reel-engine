@@ -69,6 +69,9 @@ def over_c(canvas, lay, cx, cy, op=1.0, s=1.0, rot=0.0):
 class BigWord:
     """Per-letter sprites of the heavy red italic word with gradient, extrude, bevel and shadow."""
     def __init__(self, text, cap, maxw=900, weight=900, track=-0.04, front=False):
+        """Cut `text` into one sprite per letter. The font size is chosen so a capital is `cap` px tall (cap = 0.727 x size) and is shrunk
+        when the word would be wider than `maxw` px. `weight` is the font weight and `track` the letter spacing as a fraction of the size.
+        `front` is accepted for the callers that pass it and is not used."""
         size = int(cap / 0.727)
         f = font(weight, size)
         width = f.getlength(text) + track * size * (len(text) - 1) + 0.14 * size * text.count(' ')
@@ -86,6 +89,8 @@ class BigWord:
         self.cap = int(size * 0.727)
 
     def _sprite(self, ch, f, asc, desc, pad, x):
+        """The RGBA float sprite of one letter `ch` in font `f` (ascent `asc`, descent `desc`, `pad` px of margin): red gradient face, extruded
+        side, bevel highlight and soft shadow. Returns {img, x (its left edge, `x` less the margin), ch}, or None for a glyph with no pixels."""
         bw = int(f.getlength(ch) + 2 * pad + self.size * 0.3); bh = asc + desc + 2 * pad
         m = Image.new('L', (bw, bh), 0); ImageDraw.Draw(m).text((pad, pad), ch, font=f, fill=255)
         M = np.asarray(m, np.float32) / 255
@@ -157,6 +162,8 @@ class BigWord:
 class Label:
     """A short line of small italic text, cut into words so draw() can scatter them in one by one (white with a soft shadow by default)."""
     def __init__(self, text, size=60, color=WHITE, weight=400, shadow=True):
+        """Render each space-separated word of `text` at `size` px in `color` (an RGB tuple) and font `weight`, with a blurred drop shadow when
+        `shadow` is set, as layers placed left to right; self.width and self.h give the whole line's size."""
         self.words = []; f = font(weight, size); x = 0
         for wd in text.split(' '):
             w = int(f.getlength(wd)) + 16; h = int(size * 1.45)
