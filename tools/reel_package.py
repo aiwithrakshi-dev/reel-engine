@@ -22,22 +22,29 @@ CSS = ('body{font-family:Arial,sans-serif;font-size:11pt;color:#111} h1{font-siz
 
 
 def _read(path):
-    with open(path) as f: return f.read()
+    """The text of `path`, read as UTF-8 whatever the platform's default encoding is (captions and QC reports can hold Kannada)."""
+    with open(path, encoding='utf-8') as f: return f.read()
 
 
 def _write(path, text):
-    with open(path, 'w') as f: f.write(text)
+    """Write `text` to `path` as UTF-8, to match the <meta charset="utf-8"> in the HTML and the encoding _read expects."""
+    with open(path, 'w', encoding='utf-8') as f: f.write(text)
 
 
 def _load_json(path):
-    with open(path) as f: return json.load(f)
+    """The JSON in `path` (job.json, a words file), read as UTF-8."""
+    with open(path, encoding='utf-8') as f: return json.load(f)
 
 
-def slugify(s):   # the 48-character cut never ends in '_'; a title with no a-z/0-9 (all Kannada) gives 'reel', not ''
+def slugify(s):
+    """File-name stem for a title: lowercase a-z / 0-9 runs joined by '_', at most 48 characters and never ending in '_'.
+    A title with no a-z/0-9 at all (all Kannada) gives 'reel', not ''."""
     return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')[:48].rstrip('_') or 'reel'
 
 
-def fmt(t):   # m:ss.cc; seconds that round up to 60.00 carry into the minute (59.996 -> 1:00.00, not 0:60.00)
+def fmt(t):
+    """Seconds as m:ss.cc for the timeline Doc. Seconds that round up to 60.00 carry into the minute (59.996 -> 1:00.00,
+    not 0:60.00)."""
     s = f'{t % 60:05.2f}'
     return f'{int(t // 60) + 1}:00.00' if s == '60.00' else f'{int(t // 60)}:{s}'
 
@@ -98,7 +105,9 @@ def timeline_html(title, job, spec, meta, qc=None):
             + (qc_html(qc) if qc else '') + '</body></html>')
 
 
-def iso_date(s):   # names the Drive day folder; a bad one used to fail only at the very end, after the 4K master
+def iso_date(s):
+    """argparse type for --date: `s` as YYYY-MM-DD. The date names the Drive day folder, and a bad one used to fail only
+    at the very end, after the 4K master was made."""
     try: return datetime.datetime.strptime(s, '%Y-%m-%d').date().isoformat()
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
 
@@ -113,6 +122,8 @@ def qc_html(md):
 
 
 def main():
+    """Check the arguments and every input file first, then build the package in --out: the reel and its thumbnails, the
+    caption and timeline HTML, (with --post) the 4K master, caption.txt, DM reply and DM document, and manifest.json."""
     ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--job')
     ap.add_argument('--template', type=int, choices=sorted(TEMPLATES), metavar='N', help='template number (1-16) when there is no --job')
     ap.add_argument('--title', required=True); ap.add_argument('--caption'); ap.add_argument('--qc')
