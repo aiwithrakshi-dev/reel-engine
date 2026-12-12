@@ -15,9 +15,10 @@ rd, planp = sys.argv[1], sys.argv[2]
 
 
 def load(path):
-    """The JSON file at path, or a one-line exit saying which file is not valid JSON (it used to be a JSONDecodeError traceback)."""
+    """The JSON file at path, read as UTF-8 whatever the platform default is, or a one-line exit saying which file is not valid JSON
+    (it used to be a JSONDecodeError traceback)."""
     try:
-        with open(path) as f: return json.load(f)
+        with open(path, encoding='utf-8') as f: return json.load(f)   # plan.json holds Kannada (word_fix, glossary, titles)
     except ValueError as e: sys.exit(f'{path} is not valid JSON: {e}')
 
 
