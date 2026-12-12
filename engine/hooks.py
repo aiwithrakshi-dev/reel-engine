@@ -1,11 +1,12 @@
-# Hook animation library: the first 0.2–0.3 s opener of every reel, in the house style.
-# Every reel uses a DIFFERENT hook from its recent predecessors (see skill references/05-hooks.md and
-# references/hook_log.md). All hooks are written for 60 fps: g = frame index at 60 fps from the start of the reel.
-#
-#   from hooks import apply_hook, HOOKS, pick_hook
-#   apply_hook('pixel_assemble', canvas, g, face=(540, 700))   # canvas: float32 H x W x 3 (0..255), composited frame
-#
-# Stepped hooks hold each state for 2 frames (the snappy 30-fps grammar); "smooth" hooks use every 60-fps frame.
+"""Hook animation library: the first 0.2–0.3 s opener of every reel, in the house style.
+Every reel uses a DIFFERENT hook from its recent predecessors (see skill references/05-hooks.md and
+references/hook_log.md). All hooks are written for 60 fps: g = frame index at 60 fps from the start of the reel.
+
+  from hooks import apply_hook, HOOKS, pick_hook
+  apply_hook('pixel_assemble', canvas, g, face=(540, 700))   # canvas: float32 H x W x 3 (0..255), composited frame
+
+Stepped hooks hold each state for 2 frames (the snappy 30-fps grammar); "smooth" hooks use every 60-fps frame.
+"""
 import math, random
 import numpy as np, cv2
 
