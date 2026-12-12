@@ -25,6 +25,17 @@ CFG = os.path.expanduser('~/.reel_engine'); SCOPES = ['https://www.googleapis.co
 FOLDER = 'application/vnd.google-apps.folder'; DOC = 'application/vnd.google-apps.document'
 
 
+def save_token(path, text):
+    """Write the OAuth token (it holds a refresh token, i.e. access to the Drive account) to `path` as UTF-8, readable by its
+    owner only. The folder is made if needed, an existing token.json that was saved world-readable is tightened too, and the
+    file is closed again. On Windows the permission bits are not enforced, so the chmod is best effort."""
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f: f.write(text)
+    try: os.chmod(path, 0o600)
+    except OSError: pass
+
+
 def service():
     """An authorised Drive v3 client: a service account when REEL_DRIVE_SA is set, otherwise the OAuth desktop client in
     ~/.reel_engine (the first run opens a browser and stores token.json; later runs reuse or refresh it)."""
@@ -41,7 +52,7 @@ def service():
         if not creds or not creds.valid:
             if creds and creds.expired and creds.refresh_token: creds.refresh(Request())
             else: creds = InstalledAppFlow.from_client_secrets_file(os.path.join(CFG, 'credentials.json'), SCOPES).run_local_server(port=0)
-            os.makedirs(CFG, exist_ok=True); open(tok, 'w').write(creds.to_json())
+            save_token(tok, creds.to_json())
     return build('drive', 'v3', credentials=creds, cache_discovery=False)
 
 
