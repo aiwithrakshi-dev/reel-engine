@@ -26,6 +26,7 @@ def slug(title):
 
 
 def read(path):
+    """The whole text of the file at `path`, read as UTF-8 and closed again."""
     with open(path, encoding='utf-8') as f: return f.read()
 
 
