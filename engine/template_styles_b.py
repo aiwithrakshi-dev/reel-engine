@@ -96,6 +96,8 @@ class StylesB:
         bg = cv2.GaussianBlur(cv2.resize(src[0:int(H * 0.55)], (W, H)), (0, 0), 28) * darken
         key = ('fitmask', sw, sh, oy)
         def mk():
+            """The edge-feather mask (sh x sw x 1, 0..1) for a picture drawn at (sw, sh): 50 px ramps at the left and right edges, and a 60 px
+            ramp at the top when the picture starts below y 0."""
             m = np.ones((sh, sw), np.float32); r = np.linspace(0, 1, 50)
             m[:, :50] *= r[None, :]; m[:, -50:] *= r[::-1][None, :]
             if oy > 0: m[:60] *= np.linspace(0, 1, 60)[:, None]
@@ -327,6 +329,7 @@ class StylesB:
     def _t11_bg(self):
         """/temp-11 background (cached): a near-black green page with a grid of dim green dots every 28 px."""
         def mk():
+            """Build the page: the green-glow blob page with a 2 px dim green dot at every 28 px grid point."""
             c = blob_page('#040605', [(540, 520, 460, '#0E4A1A', 0.75)])
             for y in range(14, H, 28):
                 for x in range(14, W, 28): c[y:y + 2, x:x + 2] = c[y:y + 2, x:x + 2] * 0.4 + np.array((40, 120, 55)) * 0.6
@@ -456,6 +459,7 @@ class StylesB:
         caption at y 1215."""
         T = _tr(); a = t - sc['t0']
         def mk():
+            """Build the page: the dark blue blob page with a 1 px grid line every 64 px in both directions."""
             c = blob_page('#090D19', [(540, 700, 560, '#121A33', 0.9)])
             for x in range(0, W, 64): c[:, x:x + 1] = (26, 34, 60)
             for y in range(0, H, 64): c[y:y + 1] = (26, 34, 60)
