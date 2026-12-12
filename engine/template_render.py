@@ -60,6 +60,11 @@ def font(spec, size):
     _fc[k] = f; return f
 
 
+def read_json(path):
+    """The JSON in `path` (a job, a words file or a glossary), read as UTF-8 whatever the platform default is, and closed again."""
+    with open(path, encoding='utf-8') as f: return json.load(f)
+
+
 _tc = {}
 def text(s, spec, size, fill='#FFFFFF', stroke=0, stroke_fill='#000000', shadow=None, tracking=0, grad=None,
          glow=None, maxw=None):
@@ -68,12 +73,15 @@ def text(s, spec, size, fill='#FFFFFF', stroke=0, stroke_fill='#000000', shadow=
     k = (s, spec, size, fill, stroke, stroke_fill, shadow, tracking, grad, glow, maxw)
     if k in _tc: return _tc[k]
     f = font(spec, size)
-    def width(fo): return sum(fo.getlength(ch) for ch in s) + tracking * max(0, len(s) - 1) if tracking else fo.getlength(s)
+    def width(fo):
+        """Width in px of the line `s` in font `fo`, with `tracking` px added between letters."""
+        return sum(fo.getlength(ch) for ch in s) + tracking * max(0, len(s) - 1) if tracking else fo.getlength(s)
     while maxw and width(f) > maxw and size > 20: size = int(size * 0.94); f = font(spec, size)
     asc, desc = f.getmetrics(); pad = int(size * 0.45) + stroke + (glow[1] * 2 if glow else 0)
     w = int(width(f)) + 2 * pad; h = asc + desc + 2 * pad
     mask = Image.new('L', (w, h), 0); d = ImageDraw.Draw(mask)
     def draw(dr, fill_, sw=0, sf=None):
+        """Draw the line on `dr` at (pad, pad) in `fill_`, letter by letter when `tracking` is set, with an outline of `sw` px in `sf`."""
         if tracking:
             x = pad
             for ch in s: dr.text((x, pad), ch, font=f, fill=fill_, stroke_width=sw, stroke_fill=sf); x += f.getlength(ch) + tracking
@@ -155,7 +163,7 @@ def fix_words(words, glossary=None):
     for w, s, e in words:
         if out and w.startswith('-') and len(w) > 1: pw, ps, pe = out.pop(); out.append((pw + w, ps, e)); continue
         out.append((w, s, e))
-    if isinstance(glossary, str): glossary = json.load(open(glossary))
+    if isinstance(glossary, str): glossary = read_json(glossary)
     if glossary:
         g = {k.lower().replace(' ', ''): v for k, v in glossary.items()}
         fixed = []
@@ -171,6 +179,7 @@ class Source:
     """A video read forward frame by frame (the A-roll). `fps` is the rate used to turn a time into a frame number, and `n` the number of
     frames; at(t) seeks only when t jumps back or more than 90 frames ahead."""
     def __init__(self, path, fps=30):
+        """Open the video at `path`; `fps` is the frame rate that at() uses to turn a time into a frame number."""
         self.cap = cv2.VideoCapture(path); self.fps = fps; self.n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)); self.i = -1; self.cur = None
     def at(self, t):
         """Frame at time `t` (s) as float32 RGB, clamped to the first and last frame."""
@@ -235,6 +244,8 @@ def build_audio(job, spec, out_wav, stems_dir=None):
     sr = 48000; dur = job['duration']; n = int(sr * dur); sfx = np.zeros(n, np.float32)
     lib = job.get('sfx', {})     # e.g. {'impact': '/path/impact.mp3', 'pop': ..., 'whoosh': ...} (Magnific SFX)
     def add(kind, t, gain):
+        """Mix one sound into the SFX bed at `t` s: the library sample or synthesised `kind`, scaled by `gain`, with a long tail faded out
+        after a per-kind length (impact 0.75 s, whoosh 0.6, swoosh 0.4, pop 0.28, tick 0.2, anything else 0.8)."""
         y = (_sample(lib[kind]) if kind in lib else synth(kind)) * gain
         L = int(sr * {'impact': 0.75, 'whoosh': 0.6, 'swoosh': 0.4, 'pop': 0.28, 'tick': 0.2}.get(kind, 0.8))
         if len(y) > L:   # cut long library tails so they never sit under the next words (audio audit)
@@ -305,10 +316,12 @@ class Reel(StylesB, StyleT1):
     in. frame(g) returns the uint8 RGB frame number g at 60 fps: the talk, scene, abstract or flash state for that time, a transition
     blended in around each state change, and then the job's opening hook. The tN_talk / tN_scene methods draw each template."""
     def __init__(self, job):
+        """Set up the renderer for `job`: the template spec and palette, the A-roll Source, the face zone, the glossary-fixed words (job['words']
+        is a list of [word, start, end] or the path of a JSON file), headlines, scenes and the transition for this template."""
         self.job = job; self.n = int(job['template']); self.spec = TEMPLATES[self.n]; self.pal = self.spec['palette']
         self.src = Source(job['aroll'], job.get('src_fps', 30)); self.dur = job['duration']
         f = job['face']; self.face = FaceZone.from_head(f['cap_top'], f['chin'], f['x0'], f['x1'])
-        self.words = [tuple(w) for w in json.load(open(job['words']))] if isinstance(job['words'], str) else [tuple(w) for w in job['words']]
+        self.words = [tuple(w) for w in (read_json(job['words']) if isinstance(job['words'], str) else job['words'])]
         self.words = fix_words(self.words, job.get('glossary'))
         self.heads = job.get('headlines', []); self.scenes = job.get('scenes', [])
         self.bigset = {w.lower() for h in self.heads for w in re.findall(r'[\w+]+', h['big'])}
@@ -817,12 +830,12 @@ def full(job, out):
     """Render the whole reel to `out`: two halves rendered in parallel by this script into out + '.parts/', the audio from build_audio(), then
     ffmpeg joins them (x264 CRF 17 at 60 fps, AAC 320k). Raises SystemExit('render failed') when a half fails."""
     n = int(job['duration'] * FPS); mid = n // 2; tmp = out + '.parts'; os.makedirs(tmp, exist_ok=True); jp = os.path.join(tmp, 'job.json')
-    json.dump(job, open(jp, 'w'))
+    with open(jp, 'w', encoding='utf-8') as f: json.dump(job, f)
     ps = [subprocess.Popen([sys.executable, __file__, jp, str(a), str(b), os.path.join(tmp, f'p{k}.mp4')]) for k, (a, b) in enumerate(((0, mid), (mid, n)))]
     for p in ps:
         if p.wait() != 0: raise SystemExit('render failed')
     wav = os.path.join(tmp, 'mix.wav'); build_audio(job, TEMPLATES[int(job['template'])], wav)
-    open(os.path.join(tmp, 'parts.txt'), 'w').write("file 'p0.mp4'\nfile 'p1.mp4'\n")
+    with open(os.path.join(tmp, 'parts.txt'), 'w') as f: f.write("file 'p0.mp4'\nfile 'p1.mp4'\n")
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(tmp, 'parts.txt'), '-i', wav, '-map', '0:v', '-map', '1:a',
                     '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', '60', '-crf', '17', '-maxrate', '35M', '-bufsize', '70M',
                     '-preset', 'veryfast', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-shortest', '-movflags', '+faststart', out], check=True)
@@ -830,7 +843,7 @@ def full(job, out):
 
 
 if __name__ == '__main__':
-    job = json.load(open(sys.argv[1]))
+    job = read_json(sys.argv[1])
     if sys.argv[2] == '--audio': build_audio(job, TEMPLATES[int(job['template'])], sys.argv[3], stems_dir=(sys.argv[4] if len(sys.argv) > 4 else None))
     elif sys.argv[2] == '--full': full(job, sys.argv[3])
     elif sys.argv[4].endswith('.mp4'): render_range(job, int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
