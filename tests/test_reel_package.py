@@ -1,19 +1,19 @@
 """Tests for the pure helpers in tools/reel_package.py: the slug that names every file in the package, the --date that
 names the Drive day folder, the m:ss.cc times in the timeline Doc, the caption checks in the caption Doc, and the QC
-table copied from qc_report.md into the timeline Doc.
+table copied from qc_report.md into the timeline Doc, and the UTF-8 file helpers (_read, _write, _load_json).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need only the standard library (reel_package.py imports engine/templates.py, which is plain Python): no fonts,
-media, ffmpeg or Drive, and nothing is written to disk.
+media, ffmpeg or Drive, and nothing is written to disk except a few files in a temporary folder.
 """
-import argparse, os, re, sys, unittest
+import argparse, json, os, re, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from reel_package import slugify, iso_date, fmt, caption_html, qc_html
+from reel_package import slugify, iso_date, fmt, caption_html, qc_html, _read, _write, _load_json
 
 
 class Slugify(unittest.TestCase):
@@ -114,6 +114,57 @@ class QcHtml(unittest.TestCase):
             ['Resolution 1080×1920', 'PASS', '1080×1920'],
             ['60 fps (constant)', 'PASS', '60/1, 900 frames for 15.00 s'],
             ['Loudness −14 LUFS ±1', 'FIX', '-16.2 LUFS']])
+
+
+KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 \u2705'     # Kannada, an em dash and an emoji: the characters a caption can hold
+
+
+class FileHelpers(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+
+    def test_write_then_read_gives_the_same_text(self):
+        p = os.path.join(self.dir, 'caption.txt')
+        _write(p, KANNADA)
+        self.assertEqual(_read(p), KANNADA)
+
+    def test_the_file_on_disk_is_utf_8(self):
+        p = os.path.join(self.dir, 'caption.txt')
+        _write(p, KANNADA)
+        with open(p, 'rb') as f: self.assertEqual(f.read(), KANNADA.encode('utf-8'))
+
+    def test_write_replaces_what_was_there(self):
+        p = os.path.join(self.dir, 'a.txt')
+        _write(p, 'a longer first version'); _write(p, 'short')
+        self.assertEqual(_read(p), 'short')
+
+    def test_load_json_reads_kannada_text(self):
+        p = os.path.join(self.dir, 'job.json')
+        with open(p, 'w', encoding='utf-8') as f: json.dump({'title': KANNADA}, f, ensure_ascii=False)
+        self.assertEqual(_load_json(p), {'title': KANNADA})
+
+    def test_reading_and_writing_leave_no_open_file_behind(self):
+        import gc, warnings
+        p = os.path.join(self.dir, 'x.json')
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', ResourceWarning)
+            _write(p, '{"a": 1}'); _read(p); _load_json(p)
+            gc.collect()
+
+    def test_a_missing_file_is_a_file_not_found_error(self):
+        for fn in (_read, _load_json):
+            with self.assertRaises(FileNotFoundError):
+                fn(os.path.join(self.dir, 'nope'))
+
+    def test_the_round_trip_works_when_the_platform_default_encoding_is_ascii(self):
+        """A child Python started with an ASCII default encoding: _write and _read must still carry Kannada."""
+        p = os.path.join(self.dir, 'child.txt')
+        code = ('import sys; sys.path[:0] = [%a, %a]; from reel_package import _read, _write; '       # %a: ASCII-only source for the child
+                '_write(%a, %a); assert _read(%a) == %a' % (os.path.join(ROOT, 'engine'), os.path.join(ROOT, 'tools'), p, KANNADA, p, KANNADA))
+        env = dict(os.environ, LC_ALL='C', PYTHONCOERCECLOCALE='0', PYTHONUTF8='0')
+        r = subprocess.run([sys.executable, '-X', 'utf8=0', '-c', code], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(p, 'rb') as f: self.assertEqual(f.read(), KANNADA.encode('utf-8'))
 
 
 if __name__ == '__main__':
