@@ -45,6 +45,7 @@ def title_overlay(jpg, title, sub=None, grid=None, y=250, serif=True):
     im = Image.open(jpg).convert('RGBA'); lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); sh = Image.new('RGBA', im.size, (0, 0, 0, 0))
     d, ds = ImageDraw.Draw(lay), ImageDraw.Draw(sh)
     def F(name, size, w):
+        """The font file `name` at `size` px, set to variable-font weight `w` where the font has a weight axis (a static font is used as it is)."""
         f = ImageFont.truetype(font_path(name), size)
         try: f.set_variation_by_axes([w])
         except Exception: pass
@@ -123,7 +124,9 @@ def watermark_png(path, text='AI with Rakshith'):
     im.rotate(35, resample=Image.BICUBIC).save(path)
 
 
-def dm_doc_name(title):   # cut like reel_package.slugify: never ends in '_', and an all-Kannada title gives 'doc', not ''
+def dm_doc_name(title):
+    """File-name stem for the DM document, cut like reel_package.slugify but at 40 characters: a-z / 0-9 runs joined by '_', never ending
+    in '_', and 'doc' for a title with no a-z/0-9 (all Kannada), not ''."""
     return re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')[:40].rstrip('_') or 'doc'
 
 
@@ -147,6 +150,9 @@ def dm_doc(spec, out_base, workdir):
 
 
 def main():
+    """Make the Instagram outputs for one reel from post.json into --out: the cover (+ grid crop, with the title overlay when the post has one), the
+    1080p copy and the 4K master (unless --no-4k), caption.txt, dm_message.txt, the DM document, and outputs_report.md. Exits 1 when a caption
+    check fails."""
     ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--post', required=True)
     ap.add_argument('--out', required=True); ap.add_argument('--thumb'); ap.add_argument('--thumb-t', type=float, default=2.0)
     ap.add_argument('--no-4k', action='store_true'); a = ap.parse_args()
@@ -160,14 +166,14 @@ def main():
     if not a.no_4k: v4k = os.path.join(a.out, f'{slug}_4k_60fps.mp4'); master_4k(a.video, v4k); res['video_4k'] = v4k
     cap = '\n'.join(post['caption']) + '\n\n' + ' '.join(post['hashtags'])
     extra = f"\n\n---\nAlt text (Advanced settings > Accessibility):\n{post['alt_text']}\n\nPinned comment:\n{post['pinned_comment']}\n"
-    with open(os.path.join(a.out, 'caption.txt'), 'w') as f: f.write(cap + extra)
+    with open(os.path.join(a.out, 'caption.txt'), 'w', encoding='utf-8') as f: f.write(cap + extra)
     res['caption'] = cap
-    with open(os.path.join(a.out, 'dm_message.txt'), 'w') as f: f.write(post['dm_message'] + '\n')
+    with open(os.path.join(a.out, 'dm_message.txt'), 'w', encoding='utf-8') as f: f.write(post['dm_message'] + '\n')
     if post.get('dm_doc'):
         res['dm_doc'] = dm_doc(post['dm_doc'], os.path.join(a.out, f"{slug}_dm_{dm_doc_name(post['dm_doc']['title'])}"), a.out)
     checks = caption_checks(post)
     rep = '# Instagram outputs\n\n| Check | Result |\n|---|---|\n' + ''.join(f"| {k} | {'PASS' if v else 'FIX'} |\n" for k, v in checks)
-    with open(os.path.join(a.out, 'outputs_report.md'), 'w') as f: f.write(rep)
+    with open(os.path.join(a.out, 'outputs_report.md'), 'w', encoding='utf-8') as f: f.write(rep)
     print(rep); print(json.dumps(res, indent=1))
     if not all(v for _, v in checks): sys.exit(1)
 
