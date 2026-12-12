@@ -47,7 +47,7 @@ def faces(img, crop):
 flag = 0
 for rd in sys.argv[1:]:
     try:
-        with open(os.path.join(rd, 'plan.json')) as pf: p = json.load(pf)
+        with open(os.path.join(rd, 'plan.json'), encoding='utf-8') as pf: p = json.load(pf)   # UTF-8: scene titles can be Kannada
     except (OSError, ValueError) as e:   # like a window that was never scanned, a reel whose plan can't be read must not pass as CLEAN
         flag += 1; print(f'{rd}  -> not scanned: plan.json is missing or not valid JSON ({e})'); continue
     for s in p.get('scenes', []):
