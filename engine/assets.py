@@ -18,7 +18,8 @@ LIB = os.environ.get('REEL_ASSETS') or os.path.join(WORK, 'assets')
 def rows():
     """Rows of the library's asset_index.csv (type, theme, file, ...) as dicts; [] when the library has no index."""
     p = os.path.join(LIB, 'asset_index.csv')
-    return list(csv.DictReader(open(p))) if os.path.exists(p) else []
+    if not os.path.exists(p): return []
+    with open(p, newline='', encoding='utf-8') as f: return list(csv.DictReader(f))   # UTF-8, as tools/magnific_library.py index writes it
 
 
 def files(kind, theme):
@@ -29,7 +30,9 @@ def files(kind, theme):
     return sorted(glob.glob(os.path.join(LIB, kind + 's', theme, '*')))
 
 
-def _hex(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+def _hex(h):
+    """'#RRGGBB' (the '#' is optional) as an (r, g, b) tuple of ints 0-255."""
+    h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
 @functools.lru_cache(512)
