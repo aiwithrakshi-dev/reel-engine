@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import memory
 
 def iso_date(s):   # the logs are sorted by this string, so it must be YYYY-MM-DD ("5 Dec" would sort above every real date)
+    """argparse type for --date: `s` as a YYYY-MM-DD string (2026-1-5 is accepted and comes back as 2026-01-05), else ArgumentTypeError."""
     try: return datetime.datetime.strptime(s, '%Y-%m-%d').date().isoformat()
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
 
