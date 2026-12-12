@@ -1,6 +1,7 @@
 """Tests for the pure helpers in tools/script_gen.py that turn a transcript into the draft edit plan: speech islands and
 source -> reel time, token cleaning, sentence splitting, topic energy, the hook log reader and headline labels, and the
-keyword picker (score_token, pick_keyword), the chest-row cards (chest_items) and the draft Instagram caption (ig_caption).
+keyword picker (score_token, pick_keyword), the chest-row cards (chest_items), the draft Instagram caption (ig_caption), and the
+JSON reader and the plan files (read_json, write_outputs), which must be UTF-8 whatever the platform's default encoding is.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -13,8 +14,8 @@ import json, os, sys, tempfile, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from script_gen import (load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
-                        chest_items, ig_caption)
+from script_gen import (read_json, load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
+                        chest_items, ig_caption, write_outputs)
 
 DAY4_ISLANDS = os.path.join(ROOT, 'examples', 'day4_android_studio', 'islands_day4.py')
 
@@ -322,6 +323,99 @@ class IgCaption(unittest.TestCase):
     def test_with_few_keywords_the_generic_tags_fill_in(self):
         plan = {'headlines': [{'sentence': 'it is quick', 'big': 'quick'}, {'sentence': 'so is this', 'big': '2026'}], 'energy': 'medium', 'chest_row': []}
         self.assertEqual(ig_caption(plan, []).split('\n')[5], '#quick #aitools #ai #aiwithrakshith')
+
+
+KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6'          # "how is it" in Kannada script
+
+
+class ReadJson(TempDir):
+    def test_reads_utf_8_with_kannada_text(self):
+        p = self.path('phrases.json', json.dumps({'words': [KANNADA]}, ensure_ascii=False))
+        self.assertEqual(read_json(p), {'words': [KANNADA]})
+
+    def test_the_file_is_closed_again(self):
+        import gc, warnings
+        p = self.path('a.json', '[1, 2]')
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', ResourceWarning)
+            self.assertEqual(read_json(p), [1, 2])
+            gc.collect()
+
+    def test_a_missing_file_raises_file_not_found(self):
+        with self.assertRaises(FileNotFoundError):
+            read_json(os.path.join(self.dir, 'nope.json'))
+
+
+class WriteOutputs(TempDir):
+    def plan(self, text='Open Android Studio'):
+        head = {'id': 'h1', 'label_t': 0.4, 'label': 'open', 'big_t': 0.9, 'big': 'Studio', 'typed_t': 0.3, 'hold': 1.2, 'ok': True, 'sentence': text}
+        return {'brand': 'aiwithrakshith', 'lang': 'kn', 'end_t': 12.5, 'energy': 'medium', 'hook': 'H1', 'hook_sfx': 'whoosh',
+                'music': 'bed.mp3', 'loop_tip': 'end on the first frame', 'checks': [('Hook in 3 s', True, 'ok'), ('Cutaways', False, 'too few')],
+                'headlines': [head], 'chest_row': [{'t': 1.0, 'type': 'cta_card', 'text': 'MODEL', 'head': 'cta'}],
+                'cutaways': [{'t0': 2.0, 't1': 3.0, 'suggest': 'screen recording'}],
+                'jump_cut_devices': [{'t': 4.0, 'device': 'zoom', 'sfx': 'pop'}]}
+
+    def chunks(self, text):
+        return [{'start': 0.0, 'end': 1.5, 'text': text, 'words': []}]
+
+    def test_writes_the_five_files_into_a_folder_it_creates(self):
+        out = os.path.join(self.dir, 'new', 'plan')
+        write_outputs(self.plan(), self.chunks('Open Studio'), [], out)
+        self.assertEqual(sorted(os.listdir(out)), ['captions.srt', 'edl.csv', 'edl.json', 'instagram_caption_draft.txt', 'plan.md'])
+
+    def test_edl_json_is_the_plan_itself_with_kannada_kept_as_text(self):
+        out = os.path.join(self.dir, 'o'); plan = self.plan(KANNADA)
+        write_outputs(plan, self.chunks(KANNADA), [], out)
+        with open(os.path.join(out, 'edl.json'), 'rb') as f: raw = f.read()
+        self.assertIn(KANNADA.encode('utf-8'), raw)            # written as UTF-8 text, not as \\u escapes
+        self.assertEqual(json.loads(raw.decode('utf-8')), json.loads(json.dumps(plan)))
+
+    def test_every_file_is_utf_8_and_carries_the_kannada_caption(self):
+        out = os.path.join(self.dir, 'o')
+        write_outputs(self.plan(KANNADA), self.chunks(KANNADA), [], out)
+        for name in ('edl.csv', 'captions.srt', 'instagram_caption_draft.txt', 'plan.md'):
+            with open(os.path.join(out, name), 'rb') as f: text = f.read().decode('utf-8')
+            self.assertIn(KANNADA, text, name)
+
+    def test_the_csv_has_the_header_then_rows_sorted_by_time(self):
+        import csv
+        out = os.path.join(self.dir, 'o')
+        write_outputs(self.plan(), self.chunks('Open Studio'), [], out)
+        with open(os.path.join(out, 'edl.csv'), newline='', encoding='utf-8') as f: rows = list(csv.reader(f))
+        self.assertEqual(rows[0], ['t', 'type', 'text', 'detail'])
+        self.assertEqual(rows[1], ['0.0', 'hook', 'H1', 'whoosh'])
+        times = [float(r[0]) for r in rows[1:]]
+        self.assertEqual(times, sorted(times))
+        self.assertIn(['0.0', 'caption', 'Open Studio', 'until 1.50'], rows)
+
+    def test_a_headline_that_is_too_tight_is_marked_in_the_csv_and_in_plan_md(self):
+        plan = self.plan(); plan['headlines'][0]['ok'] = False
+        out = os.path.join(self.dir, 'o')
+        write_outputs(plan, self.chunks('x'), [], out)
+        with open(os.path.join(out, 'edl.csv'), encoding='utf-8') as f: self.assertIn('hold 1.2 s TOO TIGHT', f.read())
+        with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: self.assertIn('1.2 \u26a0', f.read())
+
+    def test_plan_md_lists_each_check_as_pass_or_fix(self):
+        out = os.path.join(self.dir, 'o')
+        write_outputs(self.plan(), self.chunks('x'), [], out)
+        with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: md = f.read()
+        self.assertIn('| Hook in 3 s | PASS | ok |', md)
+        self.assertIn('| Cutaways | FIX | too few |', md)
+        self.assertIn('1 chunks', md)
+
+    def test_files_are_utf_8_even_when_the_platform_default_is_not(self):
+        """Run in a child Python whose default text encoding is ASCII: the Kannada files must still be written."""
+        import subprocess
+        out = os.path.join(self.dir, 'child')
+        code = ('import sys, json; sys.path[:0] = [%r, %r]; from script_gen import write_outputs; '
+                'kn = json.loads(%r); plan = json.loads(%r); write_outputs(plan, [{"start": 0.0, "end": 1.0, "text": kn, "words": []}], [], %r)'
+                % (os.path.join(ROOT, 'engine'), os.path.join(ROOT, 'tools'), json.dumps(KANNADA), json.dumps(self.plan(KANNADA)), out))
+        env = dict(os.environ, LC_ALL='C', PYTHONCOERCECLOCALE='0', PYTHONUTF8='0', PYTHONIOENCODING='ascii:replace')
+        r = subprocess.run([sys.executable, '-X', 'utf8=0', '-c', code], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for name in ('edl.json', 'edl.csv', 'captions.srt', 'instagram_caption_draft.txt', 'plan.md'):
+            with open(os.path.join(out, name), 'rb') as f: raw = f.read()
+            self.assertIn(KANNADA.encode('utf-8'), raw, name)
 
 
 if __name__ == '__main__':
