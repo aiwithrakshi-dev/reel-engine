@@ -1,14 +1,15 @@
-# The 16 reel templates (/temp-1 ... /temp-16). Single source of truth: the renderer reads these specs and
-# tools/template_docs.py writes templates/temp-N/TEMPLATE.md from them.
-#
-# Shared by EVERY template (non-negotiable):
-#   - 1080x1920, 60 fps, H.264 + AAC, -14 LUFS / <= -1 dBTP
-#   - Instagram safe zone x 65-960, y 270-1250 for every readable/persistent element
-#   - FACE-CLEAR: no text / component / effect layer on the face oval (engine/face_guard.py)
-#   - layout grid: 6 columns inside the safe box (65..960, gutter 20), rows: HEAD band y 280-430 (above the cap),
-#     FACE band (cap..chin, nothing on it), CAPTION band chin+40 .. 1245
-#   - captions synced to speech (never early), max 30 chars per line, every visual event gets an SFX
-#   - unique hook from engine/hooks.py (not used in the last 5 reels), tinted with the template accent
+"""The 16 reel templates (/temp-1 ... /temp-16). Single source of truth: the renderer reads these specs and
+tools/template_docs.py writes templates/temp-N/TEMPLATE.md from them.
+
+Shared by EVERY template (non-negotiable):
+  - 1080x1920, 60 fps, H.264 + AAC, -14 LUFS / <= -1 dBTP
+  - Instagram safe zone x 65-960, y 270-1250 for every readable/persistent element
+  - FACE-CLEAR: no text / component / effect layer on the face oval (engine/face_guard.py)
+  - layout grid: 6 columns inside the safe box (65..960, gutter 20), rows: HEAD band y 280-430 (above the cap),
+    FACE band (cap..chin, nothing on it), CAPTION band chin+40 .. 1245
+  - captions synced to speech (never early), max 30 chars per line, every visual event gets an SFX
+  - unique hook from engine/hooks.py (not used in the last 5 reels), tinted with the template accent
+"""
 SAFE = (65, 270, 960, 1250)
 
 TEMPLATES = {
