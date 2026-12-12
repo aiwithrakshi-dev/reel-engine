@@ -24,25 +24,32 @@ def read_frames(path, start, n):
     return frames
 
 def label(img, text):
+    """Draw `text` on a black rounded tag at the bottom left (x 60, y 1720-1800) of a 1080x1920 RGB frame and return
+    the frame as an array; the input is not changed. It is a preview label only, so it ignores the safe box."""
     im = Image.fromarray(img); d = ImageDraw.Draw(im)
     try: f = ImageFont.truetype('DejaVuSans-Bold.ttf', 44)
     except OSError: f = ImageFont.load_default()
     d.rounded_rectangle((60, 1720, 60 + 26 * len(text) + 40, 1800), 18, fill=(0, 0, 0))
     d.text((80, 1735), text, font=f, fill=(255, 255, 255)); return np.asarray(im)
 
-def xy(s):   # "530x840" or "530" used to stop in a ValueError traceback, "530,840,1" only after ffmpeg had started writing --out
+def xy(s):
+    """argparse type for --face: "X,Y" in pixels as an (x, y) tuple of ints. Anything else (such as "530x840", "530" or
+    "530,840,1") is an argparse error up front, before ffmpeg starts writing --out."""
     try: x, y = (int(v) for v in s.split(','))
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a face centre in pixels, X,Y (e.g. 540,760)')
     return x, y
 
 
 def frame_count(s):
+    """argparse type for --seg: a whole number of frames per hook, at least 1 (a non-number is argparse's own error)."""
     n = int(s)
     if n < 1: raise argparse.ArgumentTypeError(f'{s} frames: each hook needs at least 1')
     return n
 
 
 def main():
+    """Read --seg frames of the reel from --start, run each hook in engine/hooks.py over them with the face at --face,
+    pipe the labelled frames to ffmpeg as --out, and save a PNG strip of ten frames per hook next to it."""
     ap = argparse.ArgumentParser(); ap.add_argument('video'); ap.add_argument('--start', type=float, default=0.25)
     ap.add_argument('--face', type=xy, default='540,760', help='face centre X,Y on the 1080x1920 frame (default 540,760)')
     ap.add_argument('--seg', type=frame_count, default=66, help='frames per hook (default 66 = 1.1 s at 60 fps)')
