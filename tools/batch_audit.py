@@ -33,7 +33,9 @@ rd = sys.argv[1]; reel = os.path.join(rd, 'reel.mp4')
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
 words = fix_words([tuple(w) for w in job['words']], job.get('glossary'))
 chunks = chunk_words(words, max_words=7, max_chars=30)
-def ts(x):   # SRT time from whole milliseconds: formatting the seconds as a float turned 59.9996 into "00:00:60,000"
+def ts(x):
+    """`x` seconds as an SRT time HH:MM:SS,mmm. It rounds to whole milliseconds first: formatting the seconds as a float turned 59.9996 into
+    "00:00:60,000"."""
     ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
     return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
 with open(os.path.join(rd, 'captions.srt'), 'w', encoding='utf-8') as f:   # UTF-8, as qc_audit.srt_check reads it
@@ -57,7 +59,10 @@ from faster_whisper import WhisperModel
 m = WhisperModel('medium', device='cpu', compute_type='int8', cpu_threads=2)
 x, _ = sf.read(wav, dtype='float32'); segs, _ = m.transcribe(x, beam_size=3, language='en')
 NUM = {w: str(i) for i, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
-def norm(txt):   # captions write numbers as digits ("1x", "+", "5-second"); Whisper writes words — compare like with like
+def norm(txt):
+    """`txt` as a list of lower-case word tokens for the caption-vs-speech comparison. Captions write numbers as digits ("1x", "+",
+    "5-second") and Whisper writes words, so signs are spelled out (+ as plus, % as percent, $5 as 5 dollars, 3x as 3 x) and the number
+    words zero to twenty become digits."""
     t = txt.lower().replace('+', ' plus ').replace('%', ' percent ').replace('–', ' to ').replace('-', ' ').replace('→', ' ')
     t = re.sub(r'(\d)x\b', r'\1 x', t); t = re.sub(r'\$(\d)', r'\1 dollars ', t)
     toks = re.findall(r"[a-z0-9.']+", t)
@@ -76,6 +81,7 @@ with open(os.path.join(qc, 'final_mix_transcript.txt'), 'w', encoding='utf-8') a
 fz = job['face']; FX0, FY0, FX1, FY1 = int(fz['x0']) - 24, int(fz['cap_top']) - 24, int(fz['x1']) + 24, int(fz['chin']) + 24
 cap = cv2.VideoCapture(reel); n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); fps = cap.get(cv2.CAP_PROP_FPS)
 def tile(g):
+    """Frame `g` of the reel at 270x480 with the safe box (green), the face zone (red) and its time drawn on it; None when it cannot be read."""
     cap.set(cv2.CAP_PROP_POS_FRAMES, g); ok, im = cap.read()
     if not ok: return None
     cv2.rectangle(im, (65, 270), (960, 1250), (0, 255, 0), 3); cv2.rectangle(im, (FX0, FY0), (FX1, FY1), (0, 0, 255), 2)
