@@ -1,5 +1,6 @@
-# Graphics library for the kinetic-type reel (1080x1920 @ 30 fps).
-# All layers are float32 RGBA (straight alpha, 0..1); the canvas is float32 RGB 0..255.
+"""Graphics library for the kinetic-type reel (1080x1920 @ 30 fps).
+All layers are float32 RGBA (straight alpha, 0..1); the canvas is float32 RGB 0..255.
+"""
 import numpy as np, cv2, math, random
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 W, H, FPS = 1080, 1920, 30
