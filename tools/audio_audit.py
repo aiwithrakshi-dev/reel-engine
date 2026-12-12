@@ -33,6 +33,7 @@ qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exi
 build_audio(job, spec, os.path.join(st, 'mix_check.wav'), stems_dir=st)
 
 def load(p):
+    """The WAV `p` as (mono samples, sample rate): the mean of its channels."""
     y, sr = sf.read(p, always_2d=True); return y.mean(1), sr
 vo, sr = load(os.path.join(st, 'vo.wav')); mu, _ = load(os.path.join(st, 'music.wav')); sx, _ = load(os.path.join(st, 'sfx.wav'))
 n = min(len(vo), len(mu), len(sx)); vo, mu, sx = vo[:n], mu[:n], sx[:n]
@@ -63,11 +64,14 @@ gap = ~speech & (tc < iv[-1][1] if iv else True)
 
 rows = []; fails = 0; warns = 0
 def row(area, check, ok, detail, warn=False):
+    """Add one line to the report table: PASS when `ok`, else WARN when `warn` is set, else FAIL; the globals fails and warns count the last two."""
     global fails, warns
     st_ = 'PASS' if ok else ('WARN' if warn else 'FAIL'); fails += (st_ == 'FAIL'); warns += (st_ == 'WARN')
     rows.append(f'| {area} | {check} | {st_} | {detail} |')
 
 def integ(y, mask_t):
+    """Integrated loudness (LUFS) of `y` over the 100 ms around each window centre tc[mask_t]; -70.0 when those windows add up to under 0.5 s
+    or the meter returns no finite value."""
     idx = np.zeros(len(y), bool)
     for c in tc[mask_t]: idx[int((c - 0.05) * sr):int((c + 0.05) * sr)] = True
     seg = y[idx]
