@@ -84,6 +84,40 @@ class FindAndFolder(unittest.TestCase):
         self.assertEqual(svc.files().created, [dict(name='2026-11 November', mimeType=dp.FOLDER, parents=['root-id'])])
 
 
+class SaveToken(unittest.TestCase):
+    """save_token() keeps the OAuth refresh token private to its owner (POSIX permission bits; Windows does not enforce them)."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, 'cfg', 'token.json')
+
+    def mode(self):
+        return os.stat(self.path).st_mode & 0o777
+
+    def test_the_folder_is_made_and_the_text_is_written_as_utf_8(self):
+        dp.save_token(self.path, '{"note": "ಕನ್ನಡ"}')
+        with open(self.path, 'rb') as f:
+            self.assertEqual(f.read().decode('utf-8'), '{"note": "ಕನ್ನಡ"}')
+
+    @unittest.skipIf(os.name == 'nt', 'permission bits are not enforced on Windows')
+    def test_a_new_token_file_is_readable_by_its_owner_only(self):
+        dp.save_token(self.path, '{}')
+        self.assertEqual(self.mode(), 0o600)
+
+    @unittest.skipIf(os.name == 'nt', 'permission bits are not enforced on Windows')
+    def test_an_old_world_readable_token_file_is_tightened_when_it_is_rewritten(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w') as f: f.write('old')
+        os.chmod(self.path, 0o644)
+        dp.save_token(self.path, 'new')
+        self.assertEqual(self.mode(), 0o600)
+        with open(self.path) as f: self.assertEqual(f.read(), 'new')
+
+    def test_a_longer_old_file_is_truncated_not_left_with_a_tail(self):
+        dp.save_token(self.path, 'x' * 50)
+        dp.save_token(self.path, 'short')
+        with open(self.path) as f: self.assertEqual(f.read(), 'short')
+
+
 class PublishChecks(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.pkg = tmp.name
