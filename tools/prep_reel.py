@@ -80,6 +80,8 @@ for x, y in isl: reel.append((x, y, t)); t += y - x
 D = t
 
 def src_to_reel(s):
+    """Source time `s` (seconds in the raw file) as reel time on the tightened clock, or None when `s` falls in a cut pause.
+    The islands are `reel`'s (start, end, reel start) triples; 1 microsecond of slack keeps the island edges."""
     for x, y, r in reel:
         if x - 1e-6 <= s <= y + 1e-6: return r + (s - x)
     return None
@@ -91,7 +93,7 @@ for w, s, e in words:
         nxt = [r for x, y, r in reel if x >= s]; rs = nxt[0] if nxt else D
     if re_ is None: re_ = rs + (e - s)
     W2.append([w, round(rs, 3), round(max(re_, rs + 0.05), 3)])
-json.dump(W2, open(os.path.join(a.out, 'words.json'), 'w'), indent=0)
+with open(os.path.join(a.out, 'words.json'), 'w', encoding='utf-8') as f: json.dump(W2, f, indent=0)
 
 # ---- tight A-roll + VO in one ffmpeg pass
 parts_v = ''.join(f"[0:v]trim=start={x:.4f}:end={y:.4f},setpts=PTS-STARTPTS[v{i}];" for i, (x, y) in enumerate(isl))
@@ -122,5 +124,5 @@ dy = int(max(0, min(505 - cap_top, 1100 - chin)))          # cap >= 505 and chin
 prep = dict(raw=a.raw, fps=fps, src_duration=dur, duration=round(D, 3), islands=[[round(x, 4), round(y, 4)] for x, y in isl],
             cuts=[round(r, 3) for x, y, r in reel[1:]], face_src=dict(cap_top=cap_top, chin=chin, x0=x0, x1=x1),
             face_src_c=face_c, dy=dy, n_face_frames=len(boxes))
-json.dump(prep, open(os.path.join(a.out, 'prep.json'), 'w'), indent=1)
+with open(os.path.join(a.out, 'prep.json'), 'w', encoding='utf-8') as f: json.dump(prep, f, indent=1)
 print(json.dumps({k: prep[k] for k in ('duration', 'dy', 'face_src', 'n_face_frames')}), 'cuts', len(prep['cuts']))
