@@ -47,11 +47,12 @@ def api(path, params=None, key=None):
 def _rows():
     """The rows of manifest.csv as dicts; [] before the first download."""
     if not os.path.exists(MANIFEST): return []
-    with open(MANIFEST) as f: return list(csv.DictReader(f))
+    with open(MANIFEST, newline='', encoding='utf-8') as f: return list(csv.DictReader(f))
 
 
 def _load_json(path):
-    with open(path) as f: return json.load(f)
+    """The JSON in `path` (the build plan, memory/drive_index.json), read as UTF-8."""
+    with open(path, encoding='utf-8') as f: return json.load(f)
 
 
 def done_ids():
@@ -62,7 +63,7 @@ def done_ids():
 def record(row):
     """Append one downloaded item to manifest.csv (the header is written with the first row)."""
     new = not os.path.exists(MANIFEST); os.makedirs(LIB, exist_ok=True)
-    with open(MANIFEST, 'a', newline='') as f:
+    with open(MANIFEST, 'a', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, FIELDS); new and w.writeheader(); w.writerow(row)
 
 
@@ -145,7 +146,7 @@ def index():
     """Rewrite asset_index.csv, the copy of manifest.csv the renderer reads, and return its path."""
     rows = _rows()
     os.makedirs(LIB, exist_ok=True)   # no library yet: a first build stopped by the cap, or `index` before any pull/build
-    with open(INDEX, 'w', newline='') as f:
+    with open(INDEX, 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, FIELDS); w.writeheader(); [w.writerow(r) for r in rows]
     return INDEX
 
@@ -190,6 +191,7 @@ def pull(a):
     import io
     svc = dp.service(); di = _load_json(os.path.join(ROOT, 'memory', 'drive_index.json')); root = di['asset_library']['id']
     def walk(fid):
+        """Yield every non-folder file below Drive folder `fid` ({id, name, mimeType}), going into sub-folders."""
         for f in svc.files().list(q=f"'{fid}' in parents and trashed=false", fields='files(id,name,mimeType)').execute().get('files', []):
             if f['mimeType'] == dp.FOLDER: yield from walk(f['id'])
             else: yield f
