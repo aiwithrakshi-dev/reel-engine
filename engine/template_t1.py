@@ -1,9 +1,10 @@
-# /temp-1 Red Kinetic as a job-driven template (no per-reel script needed).
-# Talk: his real room (graded, no matte), white label pill + giant red 3D italic keyword in the HEAD band above the cap,
-#       one-line 3D white/red English caption in the CAPTION band under the chin, red edge glow, halftone band, glint,
-#       pixel blocks, grain. Scene: full cutaway: blurred B-roll backdrop + red-framed B-roll card with push-in,
-#       title pill in the HEAD band, caption continues at the bottom.
-# Every readable box goes through self.check() (safe zone + face oval). Sizes are checked at their PEAK pop scale.
+"""/temp-1 Red Kinetic as a job-driven template (no per-reel script needed).
+Talk: his real room (graded, no matte), white label pill + giant red 3D italic keyword in the HEAD band above the cap,
+      one-line 3D white/red English caption in the CAPTION band under the chin, red edge glow, halftone band, glint,
+      pixel blocks, grain. Scene: full cutaway: blurred B-roll backdrop + red-framed B-roll card with push-in,
+      title pill in the HEAD band, caption continues at the bottom.
+Every readable box goes through self.check() (safe zone + face oval). Sizes are checked at their PEAK pop scale.
+"""
 import math, random
 import numpy as np, cv2
 from PIL import Image, ImageDraw
