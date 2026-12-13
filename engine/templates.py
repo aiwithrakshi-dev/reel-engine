@@ -10,6 +10,8 @@ Shared by EVERY template (non-negotiable):
   - captions synced to speech (never early), max 30 chars per line, every visual event gets an SFX
   - unique hook from engine/hooks.py (not used in the last 5 reels), tinted with the template accent
 """
+from __future__ import annotations
+from typing import Any
 SAFE = (65, 270, 960, 1250)
 
 TEMPLATES = {
@@ -244,7 +246,7 @@ TEMPLATES = {
 }
 
 
-def get(n):
+def get(n: int | str) -> dict[str, Any]:
     """The spec dict of template `n`: a number (3) or text such as '3', 'temp-3' or '/temp-3' (as /temp-N is written in
     the skill and in job files). KeyError for a number that is not a template, ValueError for text with no number."""
     if isinstance(n, str): n = int(n.replace('/temp-', '').replace('temp-', ''))
