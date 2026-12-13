@@ -13,7 +13,10 @@ job.json (see templates/README.md):
   kicker?, quote?}], banner [t0, t1, title, sub], flash [t...], hook, vo, music, music_db
 Every readable box is checked against the safe zone and the face oval (FaceZone.check) — a violation stops the render.
 """
+from __future__ import annotations
 import os, sys, json, math, random, re, subprocess
+from collections.abc import Iterable, Sequence
+from typing import Any
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -25,6 +28,8 @@ from template_styles_b import StylesB
 from template_t1 import StyleT1
 
 W, H, FPS = 1080, 1920, 60
+Box = tuple[int, int, int, int]  # x0, y0, x1, y1 in canvas px
+Job = dict[str, Any]  # a job.json (see the module docstring)
 from paths import FONT_DIRS
 FONT_FILES = {'inter': 'Inter%5Bopsz,wght%5D.ttf', 'intertight': 'InterTight%5Bwght%5D.ttf',
               'intertight-i': 'InterTight-Italic%5Bwght%5D.ttf', 'anton': 'Anton-Regular.ttf',
@@ -34,13 +39,13 @@ FONT_FILES = {'inter': 'Inter%5Bopsz,wght%5D.ttf', 'intertight': 'InterTight%5Bw
 
 
 # ------------------------------------------------------------------ primitives
-def rgb(h):
+def rgb(h: str) -> tuple[int, int, int]:
     """'#RRGGBB' (the # is optional) as an (r, g, b) tuple of ints."""
     h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-_fc = {}
-def font(spec, size):
+_fc: dict[tuple[str, int, str], ImageFont.FreeTypeFont] = {}
+def font(spec: str, size: int) -> ImageFont.FreeTypeFont:
     """Cached PIL font for `spec`, 'name' or 'name:weight' with a name from FONT_FILES (for example 'inter:700'). The weight sets the weight
     axis of a variable font and Inter's optical size is fixed at 32. FileNotFoundError says to run setup.sh when the file is missing."""
     name, _, wt = spec.partition(':'); k = (name, size, wt)
@@ -60,27 +65,28 @@ def font(spec, size):
     _fc[k] = f; return f
 
 
-def read_json(path):
+def read_json(path: str) -> Any:
     """The JSON in `path` (a job, a words file or a glossary), read as UTF-8 whatever the platform default is, and closed again."""
     with open(path, encoding='utf-8') as f: return json.load(f)
 
 
-_tc = {}
-def text(s, spec, size, fill='#FFFFFF', stroke=0, stroke_fill='#000000', shadow=None, tracking=0, grad=None,
-         glow=None, maxw=None):
+_tc: dict[tuple[Any, ...], np.ndarray] = {}
+def text(s: str, spec: str, size: int, fill: str = '#FFFFFF', stroke: int = 0, stroke_fill: str = '#000000',
+         shadow: tuple[float, float, float, float] | None = None, tracking: float = 0, grad: tuple[str, str] | None = None,
+         glow: tuple[str, int, float] | None = None, maxw: int | None = None) -> np.ndarray:
     """RGBA uint8 layer of one line. shadow=(dx, dy, blur, alpha); grad=(top_hex, bottom_hex); glow=(hex, radius, gain).
     maxw shrinks the font until the line fits."""
     k = (s, spec, size, fill, stroke, stroke_fill, shadow, tracking, grad, glow, maxw)
     if k in _tc: return _tc[k]
     f = font(spec, size)
-    def width(fo):
+    def width(fo: ImageFont.FreeTypeFont) -> float:
         """Width in px of the line `s` in font `fo`, with `tracking` px added between letters."""
         return sum(fo.getlength(ch) for ch in s) + tracking * max(0, len(s) - 1) if tracking else fo.getlength(s)
     while maxw and width(f) > maxw and size > 20: size = int(size * 0.94); f = font(spec, size)
     asc, desc = f.getmetrics(); pad = int(size * 0.45) + stroke + (glow[1] * 2 if glow else 0)
     w = int(width(f)) + 2 * pad; h = asc + desc + 2 * pad
     mask = Image.new('L', (w, h), 0); d = ImageDraw.Draw(mask)
-    def draw(dr, fill_, sw=0, sf=None):
+    def draw(dr: ImageDraw.ImageDraw, fill_: Any, sw: int = 0, sf: Any = None) -> None:
         """Draw the line on `dr` at (pad, pad) in `fill_`, letter by letter when `tracking` is set, with an outline of `sw` px in `sf`."""
         if tracking:
             x = pad
@@ -107,7 +113,8 @@ def text(s, spec, size, fill='#FFFFFF', stroke=0, stroke_fill='#000000', shadow=
     arr = np.asarray(out); _tc[k] = arr; return arr
 
 
-def comp(c, lay, cx, cy, scale=1.0, alpha=1.0, anchor='c', rot=0.0, blur=0):
+def comp(c: np.ndarray, lay: np.ndarray, cx: float, cy: float, scale: float = 1.0, alpha: float = 1.0, anchor: str = 'c', rot: float = 0.0,
+         blur: float = 0) -> Box | None:
     """Composite RGBA uint8 `lay` onto float canvas. anchor: c (centre), l (left-middle), bl (bottom-left), b (bottom-centre).
     Returns the drawn box (x0, y0, x1, y1) of the visible glyph area (padding trimmed)."""
     if alpha <= 0.003 or scale <= 0.01: return None
@@ -128,7 +135,7 @@ def comp(c, lay, cx, cy, scale=1.0, alpha=1.0, anchor='c', rot=0.0, blur=0):
     return (X0 + xs.min(), Y0 + ys.min(), X0 + xs.max(), Y0 + ys.max()) if len(xs) else None
 
 
-def rounded_card(img, w, h, r=28, border=0, border_col='#FFFFFF', shadow=True):
+def rounded_card(img: np.ndarray, w: int, h: int, r: int = 28, border: int = 0, border_col: str = '#FFFFFF', shadow: bool = True) -> np.ndarray:
     """RGBA uint8 card: the RGB picture `img` cover-fitted and centre-cropped to w x h px with corners of radius `r`, an optional `border` px
     outline in `border_col` and a soft drop shadow. The array has 40 px of padding on every side, so it is (h + 80) x (w + 80)."""
     ih, iw = img.shape[:2]; s = max(w / iw, h / ih); im = cv2.resize(img, (int(iw * s) + 1, int(ih * s) + 1), interpolation=cv2.INTER_AREA)
@@ -145,18 +152,18 @@ def rounded_card(img, w, h, r=28, border=0, border_col='#FFFFFF', shadow=True):
     return np.asarray(out)
 
 
-def vgrad(c0, c1, h=H, w=W):
+def vgrad(c0: str, c1: str, h: int = H, w: int = W) -> np.ndarray:
     """Float RGB gradient of h x w pixels from the hex colour `c0` at the top to `c1` at the bottom."""
     a, b = np.array(rgb(c0), np.float32), np.array(rgb(c1), np.float32); t = np.linspace(0, 1, h)[:, None, None]
     return (a * (1 - t) + b * t) * np.ones((1, w, 1), np.float32)
 
 
-def ease_out(x):
+def ease_out(x: float) -> float:
     """Cubic ease-out of `x` clamped to 0..1: fast at the start, 0 -> 0 and 1 -> 1."""
     x = min(max(x, 0.0), 1.0); return 1 - (1 - x) ** 3
 
 
-def fix_words(words, glossary=None):
+def fix_words(words: Iterable[tuple[str, float, float]], glossary: dict[str, str] | str | None = None) -> list[tuple[str, float, float]]:
     """ASR clean-up before anything is drawn: join hyphen-split tokens ('Anti' + '-Gravity.' -> 'Anti-Gravity.'), then
     apply the reel's verified spellings (glossary dict or path: {'Juni': 'Junie', 'Anti-Gravity': 'Antigravity'})."""
     out = []
@@ -178,10 +185,10 @@ def fix_words(words, glossary=None):
 class Source:
     """A video read forward frame by frame (the A-roll). `fps` is the rate used to turn a time into a frame number, and `n` the number of
     frames; at(t) seeks only when t jumps back or more than 90 frames ahead."""
-    def __init__(self, path, fps=30):
+    def __init__(self, path: str, fps: float = 30) -> None:
         """Open the video at `path`; `fps` is the frame rate that at() uses to turn a time into a frame number."""
         self.cap = cv2.VideoCapture(path); self.fps = fps; self.n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)); self.i = -1; self.cur = None
-    def at(self, t):
+    def at(self, t: float) -> np.ndarray:
         """Frame at time `t` (s) as float32 RGB, clamped to the first and last frame."""
         k = min(self.n - 1, max(0, int(t * self.fps + 1e-6)))
         if k < self.i or k > self.i + 90: self.cap.set(cv2.CAP_PROP_POS_FRAMES, k); self.i = k - 1
@@ -192,8 +199,8 @@ class Source:
         return cv2.cvtColor(self.cur, cv2.COLOR_BGR2RGB).astype(np.float32)
 
 
-_vig = {}
-def grade(img, g):
+_vig: dict[float, np.ndarray] = {}
+def grade(img: np.ndarray, g: dict[str, Any]) -> np.ndarray:
     """Colour-grade the float RGB frame `img` with a template's grade dict `g`: 'gain' and 'lift' per channel, 'sat', 'contrast' (about
     128) and 'vignette' strength (mask cached per strength). Missing keys leave that step off; the result is clipped to 0..255."""
     out = img * np.array(g.get('gain', (1, 1, 1)), np.float32) + np.array(g.get('lift', (0, 0, 0)), np.float32)
@@ -209,7 +216,7 @@ def grade(img, g):
 
 
 # ------------------------------------------------------------------ audio
-def synth(kind, sr=48000):
+def synth(kind: str, sr: int = 48000) -> np.ndarray:
     """Float32 mono SFX of `kind`, scaled to a peak of 1: 'impact' (0.9 s), 'whoosh' (0.45 s), 'pop' (0.09 s), 'tick' (0.03 s) or 'swell'
     (0.7 s), made of sines and noise. The noise is seeded by the length, so a kind always sounds the same."""
     t = np.arange(int(sr * {'impact': 0.9, 'whoosh': 0.45, 'pop': 0.09, 'tick': 0.03, 'swell': 0.7}[kind])) / sr; rng = np.random.default_rng(len(t))
@@ -222,8 +229,8 @@ def synth(kind, sr=48000):
     return (y / (np.abs(y).max() + 1e-9)).astype(np.float32)
 
 
-_smp = {}
-def _sample(path, sr=48000):
+_smp: dict[str, np.ndarray] = {}
+def _sample(path: str, sr: int = 48000) -> np.ndarray:
     """The sound file `path` (anything ffmpeg reads) as mono float32 at `sr`, scaled to a peak of 1. It is decoded once through
     /tmp/_sfx_<name>.wav and cached."""
     if path not in _smp:
@@ -234,7 +241,7 @@ def _sample(path, sr=48000):
     return _smp[path]
 
 
-def build_audio(job, spec, out_wav, stems_dir=None):
+def build_audio(job: Job, spec: dict[str, Any], out_wav: str, stems_dir: str | None = None) -> None:
     """Mix the reel's audio into the WAV `out_wav`: the voice job['vo'], the music job['music'] looped, and SFX placed from the job (an impact at
     0, a pop or tick for each headline, whooshes at the scene edges, pops for /temp-1 tiles, ticks at quick cuts, impacts on flashes and
     at job['end_hit'], and for /temp-1 label ticks and punch swooshes). Sounds in job['sfx'] replace the synthesised ones. Levels follow
@@ -243,7 +250,7 @@ def build_audio(job, spec, out_wav, stems_dir=None):
     `stems_dir` the pre-loudnorm vo / music / sfx stems are written there as WAVs for tools/audio_audit.py."""
     sr = 48000; dur = job['duration']; n = int(sr * dur); sfx = np.zeros(n, np.float32)
     lib = job.get('sfx', {})     # e.g. {'impact': '/path/impact.mp3', 'pop': ..., 'whoosh': ...} (Magnific SFX)
-    def add(kind, t, gain):
+    def add(kind: str, t: float, gain: float) -> None:
         """Mix one sound into the SFX bed at `t` s: the library sample or synthesised `kind`, scaled by `gain`, with a long tail faded out
         after a per-kind length (impact 0.75 s, whoosh 0.6, swoosh 0.4, pop 0.28, tick 0.2, anything else 0.8)."""
         y = (_sample(lib[kind]) if kind in lib else synth(kind)) * gain
@@ -315,7 +322,7 @@ class Reel(StylesB, StyleT1):
     """One reel rendered from a job dict (see the module docstring), with the /temp-8 ... /temp-16 styles (StylesB) and /temp-1 (StyleT1) mixed
     in. frame(g) returns the uint8 RGB frame number g at 60 fps: the talk, scene, abstract or flash state for that time, a transition
     blended in around each state change, and then the job's opening hook. The tN_talk / tN_scene methods draw each template."""
-    def __init__(self, job):
+    def __init__(self, job: Job) -> None:
         """Set up the renderer for `job`: the template spec and palette, the A-roll Source, the face zone, the glossary-fixed words (job['words']
         is a list of [word, start, end] or the path of a JSON file), headlines, scenes and the transition for this template."""
         self.job = job; self.n = int(job['template']); self.spec = TEMPLATES[self.n]; self.pal = self.spec['palette']
@@ -332,7 +339,7 @@ class Reel(StylesB, StyleT1):
         if self.n == 7: self.face = self._t7_face()
 
     # --- helpers
-    def img(self, p):
+    def img(self, p: str) -> np.ndarray:
         """The picture `p` as uint8 RGB, cached. A library reference such as 'vector:tech-bg/0' (anything with ':' that is not an existing file)
         is resolved by assets.pick()."""
         if p not in self.imgs:
@@ -342,7 +349,7 @@ class Reel(StylesB, StyleT1):
             self.imgs[p] = np.asarray(Image.open(p2).convert('RGB'))
         return self.imgs[p]
 
-    def check(self, box, what, t, face=True):
+    def check(self, box: Box | None, what: str, t: float, face: bool = True) -> None:
         """Raise ValueError when `box` (x0, y0, x1, y1) leaves the safe zone by more than 2 px, and, for a box that is not None, let
         FaceZone.check raise when it touches the face: self.face when `face` is True, the FaceZone passed in when there is one, no face check when
         False. A None box (nothing drawn) is ignored."""
@@ -353,26 +360,26 @@ class Reel(StylesB, StyleT1):
         if face is True: self.face.check(box, f'temp-{self.n} {what}', t)
         elif face: face.check(box, f'temp-{self.n} {what}', t)  # layout-specific face zone (split, card, polaroid)
 
-    def head_at(self, t):
+    def head_at(self, t: float) -> tuple[int, dict[str, Any]] | None:
         """(index, headline) of the last headline in the job with label_t <= t < its 'until' (default: never ends), or None."""
         cur = None
         for i, h in enumerate(self.heads):
             if h['label_t'] <= t < h.get('until', 1e9): cur = (i, h)
         return cur
 
-    def scene_at(self, t):
+    def scene_at(self, t: float) -> tuple[int, dict[str, Any]] | None:
         """(index, scene) of the scene with t0 <= t < t1, or None."""
         for i, s in enumerate(self.scenes):
             if s['t0'] <= t < s['t1']: return i, s
         return None
 
-    def word_at(self, t):
+    def word_at(self, t: float) -> tuple[str, float, float] | None:
         """The (word, start, end) being spoken at time `t`, or None."""
         for w in self.words:
             if w[1] <= t < w[2]: return w
         return None
 
-    def chunk_at(self, t, max_words, max_chars):
+    def chunk_at(self, t: float, max_words: int, max_chars: int) -> dict[str, Any] | None:
         """The caption chunk (captions.chunk_words) on screen at `t`, or None. The chunks are built on the first call from its max_words and
         max_chars and kept, so the values passed to later calls are ignored."""
         if not hasattr(self, '_chunks'):
@@ -382,7 +389,7 @@ class Reel(StylesB, StyleT1):
             if c['start'] <= t < c['end']: return c
         return None
 
-    def shifted(self, t):
+    def shifted(self, t: float) -> np.ndarray:
         """A-roll moved down by job['dy'] (same framing as the house render); the opened strip is the room's top rows stretched."""
         src = self.src.at(t); dy = int(self.job.get('dy', 0))
         cuts = self.job.get('punch')
@@ -397,12 +404,12 @@ class Reel(StylesB, StyleT1):
         out[:dy] = ext[:dy]; k = np.linspace(1, 0, 60)[:, None, None]; out[dy:dy + 60] = ext[dy:] * k + out[dy:dy + 60] * (1 - k)
         return out
 
-    def base(self, t):
+    def base(self, t: float) -> np.ndarray:
         """The A-roll frame at `t` (shifted and punched, see shifted()) through the template's grade."""
         return grade(self.shifted(t), self.spec['grade'])
 
     # --- state machine + transitions
-    def state(self, t):
+    def state(self, t: float) -> tuple[str, Any]:
         """What the frame at `t` shows, as (kind, index): ('flash', t0) for 0.5 s after each job['flash'] time (/temp-7 only), ('abstract', 0) for
         /temp-2's hook page before job['hook_until'], ('scene', i) inside scene i, otherwise ('talk', 0)."""
         if self.n == 4 and self.job.get('banner') and self.job['banner'][0] <= t < self.job['banner'][1]: pass
@@ -412,7 +419,7 @@ class Reel(StylesB, StyleT1):
         if self.n == 2 and t < self.job.get('hook_until', 0): return ('abstract', 0)
         return ('scene', sc[0]) if sc else ('talk', 0)
 
-    def render_state(self, st, t):
+    def render_state(self, st: tuple[str, Any], t: float) -> np.ndarray:
         """Draw the state `st` returned by state() at time `t` with talk(), scene(), abstract() or flash()."""
         k, i = st
         if k == 'talk': return self.talk(t)
@@ -420,7 +427,7 @@ class Reel(StylesB, StyleT1):
         if k == 'abstract': return self.abstract(t)
         if k == 'flash': return self.flash(t, i)
 
-    def frame(self, g):
+    def frame(self, g: int) -> np.ndarray:
         """uint8 RGB frame number `g` at 60 fps: the state at g / 60 s, with the template's transition (kind and length in frames, self.trans)
         blended around each scene or flash boundary, then the job's hook (default 'zoom_punch') in the template's accent colour."""
         t = g / FPS; st = self.state(t); kind, n = self.trans; half = n / FPS / 2
@@ -436,7 +443,7 @@ class Reel(StylesB, StyleT1):
         HK.apply_hook(self.job.get('hook', 'zoom_punch'), c, g, face=(int(self.face.cx), int(self.face.cy)))
         return np.clip(c, 0, 255).astype(np.uint8)
 
-    def transition(self, kind, a, b, p):
+    def transition(self, kind: str, a: np.ndarray, b: np.ndarray, p: float) -> np.ndarray:
         """Blend frame `a` into frame `b` at progress `p` (0..1, clamped) with the look `kind`: leak, glitch, bend, negswoosh, cut, blur, wash, whip,
         zoom, swoosh or scale. An unknown kind cuts from a to b at p = 0.5."""
         p = min(max(p, 0), 1)
@@ -492,16 +499,16 @@ class Reel(StylesB, StyleT1):
         return b if p >= 0.5 else a
 
     # ================================================================ per-template drawing
-    def talk(self, t):
+    def talk(self, t: float) -> np.ndarray:
         """Talking-head frame at `t` for this reel's template: calls tN_talk(t)."""
         return getattr(self, f't{self.n}_talk')(t)
 
-    def scene(self, t, sc, i):
+    def scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """Cutaway frame of scene `sc` (number `i`) at `t` for this reel's template: calls tN_scene(t, sc, i)."""
         return getattr(self, f't{self.n}_scene')(t, sc, i)
 
     # ---------------------------------------------------------------- temp-2 Minimal Cinematic
-    def abstract(self, t):
+    def abstract(self, t: float) -> np.ndarray:
         """/temp-2's opening page before job['hook_until']: the top of the A-roll blurred and washed out into a pale background with the current
         caption, held on the last line rather than left empty."""
         fr = self.shifted(t); top = cv2.resize(fr[0:420], (W, H)); c = cv2.GaussianBlur(top, (0, 0), 38)
@@ -512,7 +519,7 @@ class Reel(StylesB, StyleT1):
         if ch: self._t2_words(c, t, ch, cy=900, small=84, big=120, ink='#16211F', check_face=False)
         return c
 
-    def _t2_words(self, c, t, ch, cy, small, big, ink, check_face=True):
+    def _t2_words(self, c: np.ndarray, t: float, ch: dict[str, Any], cy: float, small: int, big: int, ink: str, check_face: bool = True) -> None:
         """/temp-2 caption at y = `cy`: the words of chunk `ch` spoken so far on one centred line, each fading in and unblurring over 0.12 s; headline
         words (self.bigset) are bigger and in Playfair italic."""
         lays = []
@@ -529,13 +536,13 @@ class Reel(StylesB, StyleT1):
             a = ease_out((t - s) / 0.12); box = comp(c, lay, x - pd, cy, anchor='l', alpha=a, blur=int((1 - a) * 6))
             self.check(box, 'caption', t, face=check_face); x += wdt + gap
 
-    def t2_talk(self, t):
+    def t2_talk(self, t: float) -> np.ndarray:
         """/temp-2 Minimal Cinematic, talking head: the graded A-roll with a white caption of up to 3 words under the face."""
         c = self.base(t); ch = self.chunk_at(t, 3, 18)
         if ch: self._t2_words(c, t, ch, cy=self.face.box[3] + 70, small=44, big=72, ink='#FFFFFF')
         return c
 
-    def t2_scene(self, t, sc, i):
+    def t2_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """/temp-2, scene: a plain page (palette 'bg') with sc['title'] at y 690, an optional sc['sub'] and either a tree of up to 3 sc['items'] that
         grows over about 1.2 s or an sc['image'] card."""
         c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); a = t - sc['t0']
@@ -563,7 +570,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     # ---------------------------------------------------------------- temp-3 Editorial Script
-    def _t3_headline(self, c, t, idx, h, top_y, check_face=True):
+    def _t3_headline(self, c: np.ndarray, t: float, idx: int, h: dict[str, Any], top_y: float, check_face: bool = True) -> None:
         """/temp-3 headline `h` (number `idx`) with its label at x 90 from label_t and then, from big_t, its big word: a tilted accent-colour
         Playfair italic word written on from the left when h['script'] is set (default: on odd-numbered headlines), otherwise a heavy word that
         lands from 1.18x scale, with an optional h['accent'] script word beside it. `top_y` is the label's y."""
@@ -584,7 +591,7 @@ class Reel(StylesB, StyleT1):
                 w = int(acc.shape[1] * ease_out((b - 0.25) / 0.35)); cut = acc.copy(); cut[:, w:, 3] = 0
                 box = comp(c, cut, 660, top_y + 150, rot=6); self.check(box, 'accent word', t, check_face)
 
-    def t3_talk(self, t):
+    def t3_talk(self, t: float) -> np.ndarray:
         """/temp-3 Editorial Script, talking head: the headline at the top (y 300) and the spoken word as a caption under the face, left out while
         it is a headline word."""
         c = self.base(t); hh = self.head_at(t)
@@ -594,7 +601,7 @@ class Reel(StylesB, StyleT1):
             box = comp(c, text(w[0].strip(',.'), 'inter:700', 40, shadow=(0, 3, 8, 0.6)), 512, self.face.box[3] + 70); self.check(box, 'caption', t)
         return c
 
-    def t3_scene(self, t, sc, i):
+    def t3_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """/temp-3, scene: the palette background with the sc['image'] card (660 x 760, slow push-in) and the headline on top."""
         c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); a = t - sc['t0']
         if sc.get('image'):
@@ -605,7 +612,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     # ---------------------------------------------------------------- temp-4 Listicle Chapters
-    def t4_talk(self, t):
+    def t4_talk(self, t: float) -> np.ndarray:
         """/temp-4 Listicle Chapters, talking head: the chapter banner while job['banner'] = [t0, t1, title, sub] is on (it leaves 0.25 s after t1)
         and, under the face, a white caption pill whose words turn from grey to black as they are spoken."""
         c = self.base(t); bn = self.job.get('banner')
@@ -623,7 +630,7 @@ class Reel(StylesB, StyleT1):
             for p, wd in zip(parts, gw): comp(c, p, x - int(36 * 0.45), y + 1, anchor='l'); x += wd + 12
         return c
 
-    def _t4_banner(self, c, t, bn):
+    def _t4_banner(self, c: np.ndarray, t: float, bn: Sequence[Any]) -> None:
         """/temp-4 chapter banner: a green gradient bar with a wavy bottom edge that slides in from the top (and out again after bn[1]); bn[2] types in
         as the title and bn[3] fades in under it as a small monospace line."""
         a = t - bn[0]; out = max(0, t - bn[1]) / 0.25; dy = int(-420 * (1 - ease_out(a / 0.2)) - 420 * ease_out(out))
@@ -641,7 +648,7 @@ class Reel(StylesB, StyleT1):
             if a > 0.6 and out == 0:
                 box = comp(c, text(bn[3], 'spacemono-b', 28, tracking=6, maxw=860), 512, dy + 370, alpha=ease_out((a - 0.6) / 0.2)); self.check(box, 'banner sub', t)
 
-    def t4_scene(self, t, sc, i):
+    def t4_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """/temp-4, scene: a vertical gradient in the scene's chapter colours (pal['chapters'], cycling) with a kicker ('TIP #n' unless sc['kicker']),
         the title in capitals typing on at 40 characters a second over up to 3 lines, and an optional floating sc['image'] card."""
         top, bot = self.pal['chapters'][i % len(self.pal['chapters'])]; c = vgrad(top, bot); a = t - sc['t0']
@@ -663,7 +670,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     # ---------------------------------------------------------------- temp-5 Bold Yellow Creator
-    def t5_talk(self, t):
+    def t5_talk(self, t: float) -> np.ndarray:
         """/temp-5 Bold Yellow Creator, talking head: the headline label in capitals at y 288, the big word in the accent colour typing in at 30
         letters a second at y 392, and the spoken word in capitals under the face."""
         c = self.base(t); hh = self.head_at(t)
@@ -681,7 +688,7 @@ class Reel(StylesB, StyleT1):
             box = comp(c, text(w[0].strip(',.').upper(), 'anton', 62, shadow=(0, 4, 10, 0.65)), 512, self.face.box[3] + 85); self.check(box, 'caption', t)
         return c
 
-    def t5_scene(self, t, sc, i):
+    def t5_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """/temp-5, scene: even-numbered scenes are a white grid page with a screenshot card (sc['image']); odd-numbered ones a purple
         perspective grid with a tilted phone-style sc['image'] and an iMessage-style bubble holding sc['title']."""
         a = t - sc['t0']
@@ -710,7 +717,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     # ---------------------------------------------------------------- temp-6 Orange Explainer
-    def t6_talk(self, t):
+    def t6_talk(self, t: float) -> np.ndarray:
         """/temp-6 Orange Explainer, talking head: on the bottom line the chunk's key word (a headline word, else the longest) in a gold gradient and
         above it the other words in a small white line, each shown only once spoken."""
         c = self.base(t); ch = self.chunk_at(t, 5, 30)
@@ -728,7 +735,7 @@ class Reel(StylesB, StyleT1):
                     box = comp(c, lay, 512, yb, anchor='b'); self.check(box, 'white line', t)
         return c
 
-    def t6_scene(self, t, sc, i):
+    def t6_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """/temp-6, scene: an orange grid page with two moving white sweeps, sc['title'] at y 380 and either a tweet-style card (sc['quote']: name,
         handle, text typing on at 45 characters a second) or an sc['image'] card."""
         a = t - sc['t0']; c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32)
@@ -752,12 +759,12 @@ class Reel(StylesB, StyleT1):
         return c
 
     # ---------------------------------------------------------------- temp-7 SaaS Split
-    def _t7_face(self):
+    def _t7_face(self) -> FaceZone:
         """Set up the /temp-7 split layout in self.t7 (A-roll at scale 0.92, panel from y 610) and return the face zone for it."""
         f = self.job['face']; s = 0.92; self.t7 = dict(s=s, oy=650 - f['cap_top'] * s, ox=540 - 540 * s, y0=610)
         return FaceZone.from_head(650, f['chin'] * s + self.t7['oy'], f['x0'] * s + self.t7['ox'], f['x1'] * s + self.t7['ox'])
 
-    def _lavender(self):
+    def _lavender(self) -> np.ndarray:
         """The /temp-7 background (cached): the palette 'bg' colour with three soft blobs. A copy is returned."""
         if not hasattr(self, '_lav'):
             c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -767,7 +774,7 @@ class Reel(StylesB, StyleT1):
             self._lav = c
         return self._lav.copy()
 
-    def _t7_word(self, c, t, cy, check_face=True):
+    def _t7_word(self, c: np.ndarray, t: float, cy: float, check_face: bool = True) -> None:
         """/temp-7 kinetic word centred at y = `cy`: the headline's big word for 0.9 s from big_t, otherwise the word being spoken, popping in at
         0.85x, 1.06x and 1.0x over three frames."""
         hh = self.head_at(t); w = self.word_at(t)
@@ -778,7 +785,7 @@ class Reel(StylesB, StyleT1):
         b = t - s; sc = [0.85, 1.06, 1.0][min(2, int(b * 30))]
         box = comp(c, text(word, 'intertight:800', 120, fill=self.pal['text'], maxw=800), 512, cy, scale=sc); self.check(box, 'kinetic word', t, check_face)
 
-    def t7_talk(self, t):
+    def t7_talk(self, t: float) -> np.ndarray:
         """/temp-7 SaaS Split, talking head: the lavender page with his A-roll at 0.92 scale in a rounded panel from y 610 down and the kinetic
         word above it (y 440)."""
         c = self._lavender(); p = self.t7; fr = grade(self.shifted(t), self.spec['grade'])
@@ -790,7 +797,7 @@ class Reel(StylesB, StyleT1):
         self._t7_word(c, t, 440)
         return c
 
-    def t7_scene(self, t, sc, i):
+    def t7_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """/temp-7, scene: the lavender page with the sc['image'] card (up to 900 x 700), sc['title'] at y 330 and the spoken word on an accent chip at y 1190."""
         a = t - sc['t0']; c = self._lavender()
         if sc.get('image'):
@@ -805,7 +812,7 @@ class Reel(StylesB, StyleT1):
             comp(c, np.asarray(pim), 512, 1190); box = comp(c, lay, 512, 1190); self.check(box, 'word chip', t, face=False)
         return c
 
-    def flash(self, t, t0):
+    def flash(self, t: float, t0: float) -> np.ndarray:
         """/temp-7 flash frame at `t`: an accent-colour page with the big word of the headline at `t0` (default 'NOW') popping in over three frames."""
         c = np.full((H, W, 3), rgb(self.pal['accent']), np.float32); hh = self.head_at(t0 + 0.01)
         word = hh[1]['big'] if hh else 'NOW'; b = t - t0
@@ -814,7 +821,7 @@ class Reel(StylesB, StyleT1):
 
 
 # ------------------------------------------------------------------ CLI
-def render_range(job, g0, g1, out):
+def render_range(job: Job, g0: int, g1: int, out: str) -> None:
     """Render the 60-fps frames g0 up to (not including) g1, capped at the job's duration, to the silent video `out` through ffmpeg (x264
     ultrafast, CRF 10). It is an intermediate part: full() re-encodes it in the final mux."""
     r = Reel(job); g1 = min(g1, int(job['duration'] * FPS))
@@ -826,7 +833,7 @@ def render_range(job, g0, g1, out):
     ff.stdin.close(); ff.wait()
 
 
-def full(job, out):
+def full(job: Job, out: str) -> None:
     """Render the whole reel to `out`: two halves rendered in parallel by this script into out + '.parts/', the audio from build_audio(), then
     ffmpeg joins them (x264 CRF 17 at 60 fps, AAC 320k). Raises SystemExit('render failed') when a half fails."""
     n = int(job['duration'] * FPS); mid = n // 2; tmp = out + '.parts'; os.makedirs(tmp, exist_ok=True); jp = os.path.join(tmp, 'job.json')
