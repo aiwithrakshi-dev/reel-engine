@@ -4,6 +4,7 @@
   REEL_WORK   scratch / per-reel  (default <repo>/work)
   REEL_D4     Day 4 example media (default <repo>/work/d4, falls back to /home/claude/d4)
   REEL_MODELS models dir          (default <repo>/work/models)"""
+from __future__ import annotations
 import os
 HOME = os.environ.get('REEL_HOME') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 WORK = os.environ.get('REEL_WORK') or os.path.join(HOME, 'work')
@@ -15,7 +16,7 @@ FONT_DIRS = [d for d in (FONTS, os.path.join(WORK, 'fonts'), os.path.expanduser(
                          '/home/claude/work/fonts', '/home/claude/d4/fonts') if d]
 
 
-def font_path(name):
+def font_path(name: str) -> str:
     """Full path of font file `name` in the first FONT_DIRS folder that has it. Raises FileNotFoundError, listing the
     folders searched, when none does (./setup.sh downloads the fonts)."""
     for d in FONT_DIRS:
@@ -24,7 +25,7 @@ def font_path(name):
     raise FileNotFoundError(f'{name} not found in {FONT_DIRS}: run ./setup.sh')
 
 
-def work(*p):
+def work(*p: str) -> str:
     """Path inside the scratch folder WORK (created if missing): work('d4', 'a.wav') -> <WORK>/d4/a.wav. Only WORK itself
     is created, not the subfolders in `p`."""
     os.makedirs(WORK, exist_ok=True); return os.path.join(WORK, *p)
