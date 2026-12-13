@@ -9,13 +9,16 @@ Checks: 1080x1920 · 60 fps (r_frame_rate 60/1, frames ≈ 60 × duration) · H.
 ≥ 0.25 s before its scene change (tlog) · hook not used in the last 5 reels (hook_log.md) · captions present, ≤ 30
 chars per line, never early (SRT) · cover inside the 3:4 grid crop · optional safe-zone contact sheets at 12 fps.
 """
+from __future__ import annotations
 import argparse, json, os, re, subprocess, sys
+from collections.abc import Iterable
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK_LOG = os.path.join(HERE, '..', 'skill', 'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md')
 
 
-def probe(path):
+def probe(path: str) -> dict[str, Any]:
     """ffprobe's JSON for the file (each stream's codec, size, frame rate and frame count; the format's duration and
     size). Exits with ffprobe's own message when the file cannot be read."""
     r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames'
@@ -24,7 +27,7 @@ def probe(path):
     return json.loads(r.stdout)
 
 
-def loudness(path):
+def loudness(path: str) -> tuple[float | None, float | None]:
     """(integrated loudness in LUFS, true peak in dBFS) from ffmpeg's ebur128 summary; a value is None when ffmpeg
     printed no figure for it, which the checks then report as a failure."""
     err = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', path, '-af', 'ebur128=peak=true', '-f', 'null', '-'],
@@ -34,7 +37,7 @@ def loudness(path):
     return (float(i.group(1)) if i else None, float(p.group(1)) if p else None)
 
 
-def tlog_holds(paths, fps=30):
+def tlog_holds(paths: Iterable[str], fps: float = 30) -> list[tuple[str, float]]:
     """How long each headline stays on screen fully typed, from the .tlog.json files the renderer writes: a list of
     (text, seconds) in screen order. The hold runs from the frame the headline is fully typed to the frame it dissolves
     ('gone') or, without one, one frame past the last frame it was drawn. A headline that spans several render parts
@@ -52,7 +55,7 @@ def tlog_holds(paths, fps=30):
     return rows
 
 
-def recent_hooks(n=5):
+def recent_hooks(n: int = 5) -> list[str]:
     """The hooks of the n newest reels, from the table in hook_log.md (newest row first): the first `backticked` name in
     each row. An empty list when the log file does not exist."""
     if not os.path.exists(HOOK_LOG): return []
@@ -61,7 +64,7 @@ def recent_hooks(n=5):
     return hs[:n]
 
 
-def srt_check(path):
+def srt_check(path: str) -> tuple[int, int]:
     """(cues, long lines) of an SRT file: the number of cues, and how many of their text lines are over 30 characters.
     A block counts as a cue only when it has an index, a time line and at least one text line."""
     with open(path, encoding='utf-8') as f: blocks = f.read().strip().split('\n\n')
@@ -73,7 +76,7 @@ def srt_check(path):
     return n, long_
 
 
-def main():
+def main() -> None:
     """Run every check on the video (and on the optional --tlog, --srt, --cover and --sheets inputs), write the PASS / FIX
     table to --out and print its top rows. Exits 0 when every check passes and 1 otherwise; a missing input file or an
     unreadable video stops with one line before any check runs."""
