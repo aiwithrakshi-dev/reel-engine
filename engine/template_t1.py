@@ -5,16 +5,20 @@ Talk: his real room (graded, no matte), white label pill + giant red 3D italic k
       title pill in the HEAD band, caption continues at the bottom.
 Every readable box goes through self.check() (safe zone + face oval). Sizes are checked at their PEAK pop scale.
 """
+from __future__ import annotations
 import math, random
+from typing import Any
 import numpy as np, cv2
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1080, 1920, 60
+Color = tuple[int, int, int]  # RGB, 0..255
+Box = tuple[int, int, int, int]  # x0, y0, x1, y1 in canvas px
 RED = (0xE3, 0x12, 0x1B); RED_DK = (0x7A, 0x03, 0x06); WHITE = (255, 255, 255)
 CXS = 512                                   # centre line of the safe box (65..960)
 
 
-def _red3d_text(txt, font, ext=6, face=(255, 255, 255), side=RED, shadow=110):
+def _red3d_text(txt: str, font: ImageFont.FreeTypeFont, ext: int = 6, face: Color = (255, 255, 255), side: Color = RED, shadow: int = 110) -> np.ndarray:
     """One line: white face, red stepped extrusion down-right, soft dark shadow. RGBA uint8."""
     asc, desc = font.getmetrics(); tw = int(font.getlength(txt)); pad = ext + 18
     im = Image.new('RGBA', (tw + 2 * pad, asc + desc + 2 * pad), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
@@ -24,7 +28,7 @@ def _red3d_text(txt, font, ext=6, face=(255, 255, 255), side=RED, shadow=110):
     return np.asarray(im)
 
 
-def _pill(txt, font, bg=RED, fg=(255, 255, 255), padx=26, pady=12):
+def _pill(txt: str, font: ImageFont.FreeTypeFont, bg: Color = RED, fg: Color = (255, 255, 255), padx: int = 26, pady: int = 12) -> np.ndarray:
     """RGBA uint8 pill: `txt` in `font` on a fully rounded box of colour `bg` (padding padx / pady) with a soft drop shadow. The
     image is 24 px wider and 28 px taller than the box, which the callers take off again when they position it."""
     asc, desc = font.getmetrics(); tw = int(font.getlength(txt)); w = tw + 2 * padx; h = asc + desc + 2 * pady
@@ -35,7 +39,7 @@ def _pill(txt, font, bg=RED, fg=(255, 255, 255), padx=26, pady=12):
     return np.asarray(im)
 
 
-def _pill_kn(txt, size, bg=RED, padx=26, pady=12):
+def _pill_kn(txt: str, size: int, bg: Color = RED, padx: int = 26, pady: int = 12) -> np.ndarray:
     """Kanglish pill: Kannada runs in Noto Sans Kannada, Latin runs in Inter Tight (RAQM shaping, 10° shear)."""
     from kannada_text import render_text
     lay = (render_text(txt, size=size, weight=600, shadow=False) * 255).astype(np.uint8)
@@ -49,7 +53,7 @@ def _pill_kn(txt, size, bg=RED, padx=26, pady=12):
     return np.asarray(im)
 
 
-def _fit_pill(txt, spec, size, padx=26, pady=12, maxw=780):
+def _fit_pill(txt: str, spec: str, size: int, padx: int = 26, pady: int = 12, maxw: int = 780) -> np.ndarray:
     """Pill whose font shrinks until its PEAK (1.12x pop) width fits the safe box (895 px wide)."""
     from template_render import font
     from kannada_text import has_kannada
@@ -59,7 +63,7 @@ def _fit_pill(txt, spec, size, padx=26, pady=12, maxw=780):
         size -= 2
 
 
-def _pop(a, n=4):                          # 0 -> overshoot -> 1 over n frames (60 fps)
+def _pop(a: int, n: int = 4) -> float:                          # 0 -> overshoot -> 1 over n frames (60 fps)
     """Pop-in scale of a layer that is `a` frames (60 fps) old: 0, 0.62, 1.12, 1.0 for n = 4 (the default) and the longer 0, 0.5,
     0.9, 1.12, 1.04, 1.0 for any other n (the icon tiles pass 6); 1.0 after that and 0.0 for a negative age (not drawn yet)."""
     seq = [0.0, 0.62, 1.12, 1.0] if n == 4 else [0.0, 0.5, 0.9, 1.12, 1.04, 1.0]
@@ -71,7 +75,7 @@ class StyleT1:
     t1_scene(t, sc, i) for a cutaway. It relies on Reel for job, face (a FaceZone), src, check(), head_at(), chunk_at(), base()
     and img(). The per-reel caches (_t1c, _t1_big, _t1_txt, _bimg, _sbg) are kept on the instance."""
     # ---------------------------------------------------------------- shared caches
-    def _t1(self):
+    def _t1(self) -> dict[str, Any]:
         """Layout and caches shared by every /temp-1 frame, built on the first call and kept in self._t1c: the fonts, `head_bottom`
         (lowest y of the HEAD band: 26 px, plus job['punch_px'], above the cap), `chin`, `cap_cy` (centre of the caption line,
         whose peak pop box starts 6 px under the face zone and ends by y 1248) and the red edge glow (`glow`, `glow_col`)."""
@@ -94,7 +98,7 @@ class StyleT1:
         self._t1c = c; self._t1_big = {}; self._t1_txt = {}
         return c
 
-    def _t1_bigword(self, txt, avail_h):
+    def _t1_bigword(self, txt: str, avail_h: float) -> Any:
         """The fx.BigWord for headline text `txt`, cached by (txt, avail_h): cap height `avail_h` kept between 84 and 150 px, at
         most 760 px wide."""
         k = (txt, avail_h)
@@ -104,7 +108,7 @@ class StyleT1:
             self._t1_big[k] = BigWord(txt, cap, maxw=760)
         return self._t1_big[k]
 
-    def _t1_caption(self, c, t, cy, check_face=True):
+    def _t1_caption(self, c: np.ndarray, t: float, cy: float, check_face: bool = True) -> None:
         """Draw the caption line for reel time t onto canvas `c` (in place), centred on x = 512 and y = `cy`: the current chunk (up to
         7 words / 30 characters) as white text with a red extrusion, popping in over its first frames and shrunk to 820 px wide
         when longer. Its peak (1.12x) box goes through self.check(), against the face zone only when `check_face` is true, so
@@ -126,7 +130,7 @@ class StyleT1:
         self.check(peak, 'caption', t, face=check_face)
         comp(c, lay, CXS, cy, scale=s)
 
-    def _t1_headline(self, c, t):
+    def _t1_headline(self, c: np.ndarray, t: float) -> None:
         """Draw the headline that is active at reel time t onto `c`: the label pill (popping in at h['label_t']) just above the giant
         keyword h['big'], which types in from h['big_t'] (one letter every h['step'] 30-fps frames, default 1) inside the HEAD
         band, y 282 down to `head_bottom`. The halftone band (first 14 frames), a glint once the word is typed and the pixel
@@ -169,7 +173,7 @@ class StyleT1:
             if 0 <= j < 10: self._t1_blocks(c, j, peak, seed=i)
 
     # ---------------------------------------------------------------- overlays (new in the job-driven /temp-1)
-    def _t1_halftone(self, c, j, y0, y1):
+    def _t1_halftone(self, c: np.ndarray, j: int, y0: float, y1: float) -> None:
         """Dot band that blooms out from behind the keyword — confined to the HEAD band (never reaches the cap)."""
         C = self._t1(); top, bot = 276, C['head_bottom'] - 2
         k = j / 14.0; op = 0.55 * math.sin(math.pi * k)
@@ -182,7 +186,7 @@ class StyleT1:
                     rad = 2 + 4 * (1 - abs(d - r_) / 70)
                     cv2.circle(c, (xx, yy), int(rad), tuple(float(RED[q] * op + c[yy, xx, q] * (1 - op)) for q in range(3)), -1)
 
-    def _t1_glint(self, c, p, box):
+    def _t1_glint(self, c: np.ndarray, p: float, box: Box) -> None:
         """Light sweep over a typed keyword: for p from 0 to 1 a slanted soft white band moves across `box` (x0, y0, x1, y1), limited
         to y 270 down to `head_bottom`, and brightens only the red letter pixels (red above 140, green below 110) by up to 55 %."""
         x0, y0, x1, y1 = box; y0 = max(270, y0); y1 = min(self._t1()['head_bottom'], y1)
@@ -193,7 +197,7 @@ class StyleT1:
         reg = c[y0:y1, x0:x1]; bright = ((reg[..., 0] > 140) & (reg[..., 1] < 110))[..., None]   # only over the red letters
         c[y0:y1, x0:x1] = reg + (255 - reg) * band * bright
 
-    def _t1_blocks(self, c, j, box, seed=0):
+    def _t1_blocks(self, c: np.ndarray, j: int, box: Box, seed: int = 0) -> None:
         """Pixel blocks around the keyword in its first frames j: 4 squares of 12-30 px (red, pink, white or dark red) while j < 6, then
         2, from a generator seeded by `seed` and the 2-frame step. Only blocks that fit inside x 66-958 and above `head_bottom`
         are drawn."""
@@ -205,7 +209,7 @@ class StyleT1:
             if y + s <= hb and 66 <= x and x + s <= 958: c[y:y + s, x:x + s] = np.array(rnd.choice(cols), np.float32)
 
     # ---------------------------------------------------------------- talk
-    def t1_talk(self, t):
+    def t1_talk(self, t: float) -> np.ndarray:
         """The talking-head frame at reel time t (float32, H x W x 3): the graded room with the red edge glow, which is cached per
         source frame and punch state, then the headline, the caption and film grain."""
         C = self._t1()
@@ -222,7 +226,7 @@ class StyleT1:
         return c
 
     # ---------------------------------------------------------------- scene (full cutaway)
-    def _media(self, path, t_in):
+    def _media(self, path: str, t_in: float) -> np.ndarray:
         """The picture of a scene's media `path` at `t_in` seconds as a float32 RGB array: a video frame (.mp4, .mov, .webm; the
         Source is cached in self._vids and the time is held 0.05 s before the end) or the still image."""
         if path.endswith(('.mp4', '.mov', '.webm')):
@@ -235,7 +239,7 @@ class StyleT1:
             return s.at(min(t_in, dur - 0.05))
         return self.img(path).astype(np.float32)
 
-    def _t1_shot(self, t, sc):
+    def _t1_shot(self, t: float, sc: dict[str, Any]) -> tuple[dict[str, Any], int, float]:
         """Multi-shot scenes: sc['clips'] = [{image, in, dur, crop, fill, fx}] cut in order; else the scene itself."""
         if not sc.get('clips'): return dict(sc), 0, sc['t0']
         acc = sc['t0']
@@ -246,7 +250,7 @@ class StyleT1:
                 return sh, k, acc
             acc += c['dur']
 
-    def _t1_tile(self, icon, label, w, h):
+    def _t1_tile(self, icon: str, label: str, w: int, h: int) -> np.ndarray:
         """RGBA layer (cached) of one icon tile: a white rounded card with a red outline and a shadow, the `icon` file at half the
         card size near the top and `label` under it (the font shrinks by 2 px at a time, down to 24 px, until the label fits)."""
         key = ('tile', icon, label, w, h)
@@ -263,7 +267,7 @@ class StyleT1:
             self._t1_txt[key] = np.asarray(im)
         return self._t1_txt[key]
 
-    def _t1_tiles(self, t, sc, i):
+    def _t1_tiles(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """Icon tiles on the dark red-glow stage: sc['tiles'] = [{icon, label, t}], sc['cols'] (2 = grid, n = row),
         sc['arrows'] = True draws red chevrons between tiles in a row (a flow). Each tile pops on its spoken word."""
         from template_render import comp
@@ -305,7 +309,7 @@ class StyleT1:
         grain(c, int(t * FPS), amt=3.0)
         return c
 
-    def t1_scene(self, t, sc, i):
+    def t1_scene(self, t: float, sc: dict[str, Any], i: int) -> np.ndarray:
         """The frame for scene `sc` (number i) at reel time t. With sc['tiles'] it is the icon-tile stage (_t1_tiles); when the current
         shot has 'fill' it is the full-bleed picture (_t1_fill); otherwise a red-framed card of the B-roll (at most 800 x 680 px,
         centred at y 755, pushing in over the scene) on a blurred, darkened backdrop, with the title pill in the HEAD band, an
@@ -372,7 +376,7 @@ class StyleT1:
         grain(c, int(t * FPS), amt=3.0)
         return c
 
-    def _t1_fill(self, t, sc, sh, i, k, s0):
+    def _t1_fill(self, t: float, sc: dict[str, Any], sh: dict[str, Any], i: int, k: int, s0: float) -> np.ndarray:
         """Full-bleed B-roll: the clip covers the whole 1080x1920 frame (cover-fit, focus fx/fy), slow push-in,
         dark top/bottom gradients so the title pill (HEAD band) and the caption stay readable."""
         from template_render import comp, text
