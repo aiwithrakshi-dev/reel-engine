@@ -9,7 +9,9 @@
   lay = render_text('Codex ಈಗ', size=52, color=(255,255,255))     # RGBA float32 layer (0..1)
   for n in range(len(clusters(s)) + 1): part = reveal(s, n)        # type-on, one cluster per frame
 """
+from __future__ import annotations
 import os, re
+from collections.abc import Sequence
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, features
 try:
@@ -24,7 +26,7 @@ KN = re.compile(r'[ಀ-೿‌‍]')
 RAQM = ImageFont.Layout.RAQM if features.check('raqm') else ImageFont.Layout.BASIC
 
 
-def _find(name):
+def _find(name: str) -> str:
     """Path of font file `name` in the first FONT_DIRS folder that has it; FileNotFoundError says which file to add."""
     for d in FONT_DIRS:
         if d and os.path.exists(os.path.join(d, name)): return os.path.join(d, name)
@@ -32,7 +34,7 @@ def _find(name):
 
 
 _fc = {}
-def _font(kind, size, weight):
+def _font(kind: str, size: int, weight: int) -> ImageFont.FreeTypeFont:
     """Cached PIL font for one script: kind 'kn' = Noto Sans Kannada, anything else = Inter Tight Italic.
     `weight` sets the variable font's weight axis (the Kannada font's width axis is pinned to 100); a font file without
     those axes is used as it is."""
@@ -46,7 +48,7 @@ def _font(kind, size, weight):
     return _fc[k]
 
 
-def clusters(text):
+def clusters(text: str) -> list[str]:
     """Grapheme clusters for type-on. Unicode's extended clusters split Kannada conjuncts at the virama (ಕ್ + ಷೇ),
     so a cluster ending in virama (U+0CCD) is joined with the next one (unless a ZWNJ follows)."""
     if regex is not None:
@@ -62,13 +64,13 @@ def clusters(text):
     return out
 
 
-def reveal(text, n):
+def reveal(text: str, n: int) -> str:
     """The first `n` grapheme clusters of `text`, for type-on: call it for n = 0 .. len(clusters(text)), one per frame.
     An `n` past the end gives the whole text."""
     return ''.join(clusters(text)[:n])
 
 
-def runs(text):
+def runs(text: str) -> list[tuple[str, str]]:
     """Split into (script, chunk) runs: 'kn' for Kannada, 'lat' for everything else (spaces join the previous run)."""
     out = []
     for ch in text:
@@ -79,7 +81,8 @@ def runs(text):
     return [(a, b) for a, b in out]
 
 
-def render_text(text, size=52, color=(255, 255, 255), weight=500, shear=10, shadow=True, stroke=0, stroke_color=(10, 8, 10)):
+def render_text(text: str, size: float = 52, color: Sequence[int] = (255, 255, 255), weight: int = 500, shear: float = 10, shadow: bool = True,
+                stroke: int = 0, stroke_color: tuple[int, int, int] = (10, 8, 10)) -> np.ndarray:
     """Render a Kannada / English / mixed string to an RGBA float layer (0..1), baseline-aligned, sheared."""
     parts = runs(text)
     fonts = [_font(k, int(size * (1.0 if k == 'lat' else 1.02)), weight + (100 if k == 'kn' else 0)) for k, _ in parts]
@@ -87,7 +90,7 @@ def render_text(text, size=52, color=(255, 255, 255), weight=500, shear=10, shad
     widths = [f.getlength(t) for f, (_, t) in zip(fonts, parts)]
     pad = int(size * 0.5) + stroke; w = int(sum(widths)) + 2 * pad; h = asc + desc + 2 * pad
     im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    def draw(img, dx, dy, fill, sw=0):
+    def draw(img: Image.Image, dx: float, dy: float, fill: tuple[int, ...], sw: int = 0) -> None:
         """Draw every script run of the string on `img`, left to right on one shared baseline, shifted by (dx, dy), with an RGBA `fill`
         and an outline of `sw` px in stroke_color (used for the shadow pass, the text itself and the optional stroke)."""
         d = ImageDraw.Draw(img); x = pad
@@ -102,6 +105,6 @@ def render_text(text, size=52, color=(255, 255, 255), weight=500, shear=10, shad
     return np.asarray(im).astype(np.float32) / 255
 
 
-def has_kannada(text):
+def has_kannada(text: str) -> bool:
     """True if `text` has any Kannada character (or a ZWJ / ZWNJ), i.e. it needs render_text()'s Kannada font run."""
     return bool(KN.search(text))
