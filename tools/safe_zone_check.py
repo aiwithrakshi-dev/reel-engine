@@ -7,7 +7,10 @@ Writes qc/safe_zone_sheet_XX.png (frames with the green safe box, red outer marg
 3:4 profile-grid crop in cyan) so every frame can be checked by eye. Nothing readable may sit
 outside the green box.
 """
+from __future__ import annotations
 import argparse, os, subprocess, json, sys
+from collections.abc import Callable, Iterator
+from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -16,7 +19,7 @@ SAFE = (65, 270, 960, 1250)      # x0, y0, x1, y1  (Meta Reels margins + right a
 GRID = (0, 240, 1080, 1680)      # 3:4 profile-grid centre crop
 
 
-def probe(path):
+def probe(path: str) -> dict[str, Any]:
     """ffprobe's JSON for the first video stream of `path` (width, height, r_frame_rate, nb_frames, format duration).
     Exits with a one-line message when ffprobe cannot read the file or the file has no video stream."""
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -30,7 +33,7 @@ def probe(path):
     return info
 
 
-def frames(path, fps):
+def frames(path: str, fps: float) -> Iterator[np.ndarray]:
     """Yield the frames of `path` at `fps`, scaled to 1080x1920, as (1920, 1080, 3) uint8 RGB arrays. The generator
     ends at the first short read, so a file ffmpeg cannot decode yields nothing."""
     cmd = ["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={fps},scale={W}:{H}",
@@ -45,7 +48,7 @@ def frames(path, fps):
     p.wait()
 
 
-def overlay(img):
+def overlay(img: np.ndarray) -> Image.Image:
     """Return a copy of an RGB frame with the area outside the safe box SAFE tinted red, the safe box outlined in green
     and the 3:4 profile-grid crop GRID outlined in cyan."""
     im = Image.fromarray(img).convert("RGBA")
@@ -59,11 +62,11 @@ def overlay(img):
     return Image.alpha_composite(im, shade).convert("RGB")
 
 
-def above_zero(kind):
+def above_zero(kind: Callable[[str], float]) -> Callable[[str], float]:
     """argparse type: `kind` (float or int) that must also be above 0. --fps 0 or below made ffmpeg fail and the run
     still ended "0 sheet(s) written" with exit 0; --cols / --rows 0 crashed (a broken pipe, or "cannot write empty
     image")."""
-    def check(s):
+    def check(s: str) -> float:
         """Convert `s` with `kind`, or raise argparse.ArgumentTypeError when the value is 0 or negative."""
         v = kind(s)
         if v <= 0: raise argparse.ArgumentTypeError(f"{s} must be above 0")
@@ -72,7 +75,7 @@ def above_zero(kind):
     return check
 
 
-def main():
+def main() -> None:
     """Write contact sheets of the video's frames (every 1/--fps seconds, --cols x --rows tiles per PNG) with the safe
     box and 3:4 crop drawn on each one. Exits 1 when no frame could be read."""
     ap = argparse.ArgumentParser()
