@@ -14,12 +14,17 @@ Kannada:  python3 tools/script_gen.py --phrases phrases.json --lang kn --brand k
   --glossary   : JSON {"Juni": "Junie", ...} verified spellings from facts.md
 Outputs: edl.json, edl.csv, plan.md, captions.srt, instagram_caption_draft.txt
 """
+from __future__ import annotations
 import argparse, csv, json, math, os, re, sys
+from collections.abc import Collection, Iterable
+from typing import Any
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'engine'))
 from captions import chunk_words, phrases_to_chunks, apply_glossary, write_srt
 from hooks import HOOKS, pick_hook
 
 FPS30 = 30
+Word = tuple[str, float, float]               # (spoken word, start, end), in seconds
+Island = tuple[float, float, float, float]    # (source start, source end, reel start, reel end), in seconds
 STOP = set('a an the and or but so to of in on at for with from by is are was were be been it its it\'s this that these those '
            'i you he she we they me my your our their his her them us just let can will would could should do does did '
            'has have had not no yes than then there here what which who whom when where why how all any some more most '
@@ -41,12 +46,12 @@ DEVICE_SFX = {'neon_streak': 'zap', 'halftone_ring': 'whoosh + boom', 'vertical_
 
 
 # ------------------------------------------------------------------ inputs
-def read_json(path):
+def read_json(path: str) -> Any:
     """The JSON in `path`, read as UTF-8 (phrases.json and the glossary hold Kannada) and closed again."""
     with open(path, encoding='utf-8') as f: return json.load(f)
 
 
-def load_islands(path):
+def load_islands(path: str | None) -> list[Island] | None:
     """Read the islands file (a JSON list, or a .py file with ISL = [(a, b), ...], which is executed: use only your own) and return
     [(a, b, r0, r1), ...]: each source-time span widened outwards to the 0.04 s grid, and the reel time it starts and ends at, the spans
     laid end to end from 0. None when no path is given (no jump cuts)."""
@@ -62,7 +67,7 @@ def load_islands(path):
     return out
 
 
-def to_reel(ts, isl):
+def to_reel(ts: float, isl: list[Island] | None) -> float | None:
     """Source time `ts` as reel time: r0 + (ts - a) inside an island (its edges count), None in a cut pause, and ts itself when isl is None."""
     if isl is None: return ts
     for a, b, r0, r1 in isl:
@@ -70,13 +75,13 @@ def to_reel(ts, isl):
     return None
 
 
-def clean(w):
+def clean(w: str) -> str:
     """A spoken word without its punctuation: only letters, digits, _ + % $ ₹ . and - are kept, and dots at either end are dropped."""
     return re.sub(r'[^\w+%$₹.-]', '', w).strip('.')
 
 
 # ------------------------------------------------------------------ analysis
-def sentences(words, isl_cuts, phrase_mode=False):
+def sentences(words: list[Word], isl_cuts: Iterable[float], phrase_mode: bool = False) -> list[list[Word]]:
     """Split reel-time words into sentences on punctuation, long pauses or jump cuts."""
     out, cur = [], []
     cuts = sorted(isl_cuts)
@@ -99,7 +104,7 @@ def sentences(words, isl_cuts, phrase_mode=False):
     return out
 
 
-def score_token(tok, idx):
+def score_token(tok: str, idx: int) -> float:
     """How good `tok`, the idx-th word of its sentence, is as the big keyword. -9 for nothing or a stop word; otherwise +3.5 for a digit, +3 for
     a capital letter (not on the first word), +2 for CamelCase or ALL-CAPS, its POWER score, +0.6 for 4-12 characters (-1 above 14) and +0.5 for a UI word."""
     t = clean(tok); lo = t.lower()
@@ -114,7 +119,7 @@ def score_token(tok, idx):
     return s
 
 
-def pick_keyword(sent, used=()):
+def pick_keyword(sent: list[Word], used: Collection[str] = ()) -> tuple[float, int, int, str] | None:
     """The big headline keyword of a sentence ([[word, start, end], ...]): the best-scoring word (score_token, minus 2.5 when its upper-case form is
     in `used`; a score of 0 or less never wins), grown into a phrase over following capitalised words, a number and its noun, or two power words
     ('Android Studio', '40 agents'), but not past . , ! ? and not beyond 16 characters, +0.8 per extra word. Returns (score, first index, last
@@ -137,7 +142,7 @@ def pick_keyword(sent, used=()):
     return best
 
 
-def label_for(sent, i, j):
+def label_for(sent: list[Word], i: int, j: int) -> str:
     """The small label above the keyword that is words i..j of the sentence: the up-to-four words before it, lower-case, or, when that is
     under 3 characters, up to three words after it; at most 28 characters."""
     toks = [re.sub(r"[^\w'+%$₹-]", '', w[0]).lower() for w in sent]
@@ -148,7 +153,7 @@ def label_for(sent, i, j):
     return lab[:28]
 
 
-def chest_items(sent):
+def chest_items(sent: list[Word]) -> list[tuple[str, str, float]]:
     """The chest-row cards a sentence asks for, as (kind, text, time) with time the spoken start of the word: ('tile', name) for each of the first
     four capitalised names when there are 3 or more and 2 or more commas, ('struck_pill', word) for the word after 'not', and ('cta_card', WORD) for
     the word after 'comment'."""
@@ -170,7 +175,7 @@ def chest_items(sent):
     return items
 
 
-def detect_energy(words):
+def detect_energy(words: list[Word]) -> str:
     """The topic energy from the first 40 words: 'high' with two launch words, else 'medium' with two how-to words, else 'calm' with two story
     words, else 'medium'."""
     lo = [clean(w[0]).lower() for w in words[:40]]
@@ -180,7 +185,7 @@ def detect_energy(words):
     return 'medium'
 
 
-def recent_hooks(log_path, n=5):
+def recent_hooks(log_path: str | None, n: int = 5) -> list[str]:
     """The hooks of the first n rows of the hook log (it lists the newest first): a table row counts when its first `backticked` word is a known
     hook. [] when there is no log."""
     if not log_path or not os.path.exists(log_path): return []
@@ -194,7 +199,7 @@ def recent_hooks(log_path, n=5):
 
 
 # ------------------------------------------------------------------ plan
-def build_plan(words, isl, a):
+def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespace) -> dict[str, Any]:
     """The draft edit plan as a dict: hook, headlines (label + big word on the spoken word, with typed-by and hold times), chest-row
     items, cutaway suggestions, the effect for each jump cut, the music bed and the PASS/FIX checks. `words` is [(word, start, end)]
     in reel seconds, `isl` the list from load_islands (or None), `a` the parsed arguments (energy, hook, hook_log, lang, business, brand)."""
@@ -268,11 +273,11 @@ def build_plan(words, isl, a):
             'loop_tip': 'End on a line that pays off the first line so the replay feels seamless (rewatches count).'}
 
 
-def ig_caption(plan, words):
+def ig_caption(plan: dict[str, Any], words: list[Word]) -> str:
     """The draft Instagram caption for a plan: four lines (opening, two body lines, the comment-CTA or save line) and a row of
     hashtags built from names and big words. It is a placeholder to rewrite by hand, and says so in its last line."""
     heads = plan['headlines']; sents = [h['sentence'] for h in heads]
-    def tidy(x):
+    def tidy(x: str) -> str:
         """Trim `x`, capitalise its first letter and end it with a full stop unless it already ends in . ! or ?"""
         x = x.strip().rstrip(' ,;')
         return (x[0].upper() + x[1:] + ('' if x[-1:] in '.!?' else '.')) if x else x
@@ -293,7 +298,7 @@ def ig_caption(plan, words):
     return '\n'.join([line1, line2, line3, line4, '', ' '.join(dict.fromkeys(tags))]) + '\n\n(DRAFT: tighten each line, verify facts, keep 4 lines + 5 lowercase tags.)\n'
 
 
-def write_outputs(plan, chunks, words, out):
+def write_outputs(plan: dict[str, Any], chunks: list[dict[str, Any]], words: list[Word], out: str) -> None:
     """Write the plan to folder `out` (made if needed): edl.json, edl.csv, captions.srt, instagram_caption_draft.txt and plan.md, all as UTF-8."""
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'edl.json'), 'w', encoding='utf-8') as f: json.dump(plan, f, indent=1, ensure_ascii=False)
@@ -323,7 +328,7 @@ def write_outputs(plan, chunks, words, out):
     with open(os.path.join(out, 'plan.md'), 'w', encoding='utf-8') as f: f.write('\n'.join(L) + '\n')
 
 
-def interactive(plan):
+def interactive(plan: dict[str, Any]) -> None:
     """Walk the headlines in the terminal (for --interactive): Enter keeps one, a new BIG WORD or "label | BIG" replaces it, "-" drops it. Edits `plan` in place."""
     print('\nReview headlines: Enter = keep · type NEW BIG WORD · "label | BIG" to change both · "-" to drop')
     keep = []
@@ -336,7 +341,7 @@ def interactive(plan):
     plan['headlines'] = keep
 
 
-def main():
+def main() -> None:
     """Read the transcript (--words, or --phrases with --lang kn), islands and glossary, draft the plan, optionally review it with
     --interactive, and write the files into --out."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
