@@ -19,18 +19,21 @@ post.json:
 seo_keywords: the main search keyword(s); the first caption line must contain one. Without it the check falls back to
 the line's own first word, which always passes, so set it on every post.
 """
+from __future__ import annotations
 import argparse, json, os, re, shutil, subprocess, sys
+from collections.abc import Callable, Iterable
+from typing import Any, NoReturn
 from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 from paths import font_path
 
 
-def sh(cmd):
+def sh(cmd: list[str]) -> None:
     """Run an external program (ffmpeg, node, soffice); a non-zero exit raises CalledProcessError."""
     subprocess.run(cmd, check=True)
 
 
-def thumbnail(video, out_jpg, out_grid, t=None, src=None):
+def thumbnail(video: str, out_jpg: str, out_grid: str, t: float | None = None, src: str | None = None) -> None:
     """Write the 1080x1920 cover JPEG to out_jpg: the image file src when one is given (--thumb), else the frame of video
     at t seconds. out_grid gets the 1080x1440 crop from y 240 that Instagram shows in the 3:4 profile grid."""
     if src: sh(['ffmpeg', '-v', 'error', '-y', '-i', src, '-q:v', '2', out_jpg])
@@ -38,13 +41,13 @@ def thumbnail(video, out_jpg, out_grid, t=None, src=None):
     sh(['ffmpeg', '-v', 'error', '-y', '-i', out_jpg, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', out_grid])
 
 
-def title_overlay(jpg, title, sub=None, grid=None, y=250, serif=True):
+def title_overlay(jpg: str, title: str, sub: str | None = None, grid: str | None = None, y: int = 250, serif: bool = True) -> None:
     """Cover title above the cap for templates that keep the talking head clean (e.g. /temp-2): white type with a soft
     shadow, centred on the safe-zone centre line x 512, kept inside y 250-460 so the face and the 3:4 grid crop stay clear."""
     from PIL import ImageFilter
     im = Image.open(jpg).convert('RGBA'); lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); sh = Image.new('RGBA', im.size, (0, 0, 0, 0))
     d, ds = ImageDraw.Draw(lay), ImageDraw.Draw(sh)
-    def F(name, size, w):
+    def F(name: str, size: float, w: int) -> ImageFont.FreeTypeFont:
         """The font file `name` at `size` px, set to variable-font weight `w` where the font has a weight axis (a static font is used as it is)."""
         f = ImageFont.truetype(font_path(name), size)
         try: f.set_variation_by_axes([w])
@@ -60,7 +63,7 @@ def title_overlay(jpg, title, sub=None, grid=None, y=250, serif=True):
     if grid: out.crop((0, 240, 1080, 1680)).save(grid, quality=92)
 
 
-def master_4k(video, out):
+def master_4k(video: str, out: str) -> str:
     """2160x3840 60 fps master. The engine renders at 1080x1920 and the A-roll is 1080p, so this is a Lanczos upscale with
     light sharpening (sharper type and graphics after Instagram's re-encode); it is not new detail."""
     sh(['ffmpeg', '-v', 'error', '-y', '-i', video, '-vf', 'scale=2160:3840:flags=lanczos,unsharp=5:5:0.6:5:5:0.0,fps=60',
@@ -72,7 +75,7 @@ def master_4k(video, out):
     return p
 
 
-def caption_checks(post):
+def caption_checks(post: dict[str, Any]) -> list[tuple[str, bool]]:
     """The Instagram caption rules as a list of (label, passed) pairs, in the order outputs_report.md prints them. Expects
     a post that post_problems() has already accepted: caption and hashtags non-empty lists of strings."""
     lines = post['caption']; tags = post['hashtags']; first = lines[0]; kw = post.get('keyword', '')
@@ -89,7 +92,7 @@ def caption_checks(post):
 POST_KEYS = ('caption', 'hashtags', 'alt_text', 'pinned_comment', 'dm_message')
 
 
-def post_problems(post, need=POST_KEYS):
+def post_problems(post: Any, need: Iterable[str] = POST_KEYS) -> list[str]:
     """What in post.json would stop or spoil the package, found before any file is built. A missing key used to stop
     reel_package.py with a KeyError after the 4K master; a caption written as one string was joined letter by letter,
     and seo_keywords written as one string passed the keyword check on any single letter of it."""
@@ -103,7 +106,7 @@ def post_problems(post, need=POST_KEYS):
     return probs
 
 
-def read_post(path, need, error):
+def read_post(path: str, need: Iterable[str], error: Callable[[str], NoReturn]) -> dict[str, Any]:
     """post.json, or error(message) (argparse's ap.error) when it cannot be read or post_problems() finds anything."""
     try:
         with open(path, encoding='utf-8') as f: post = json.load(f)
@@ -113,7 +116,7 @@ def read_post(path, need, error):
     return post
 
 
-def watermark_png(path, text='AI with Rakshith'):
+def watermark_png(path: str, text: str = 'AI with Rakshith') -> None:
     """Save the 1600x1600 transparent PNG that tools/dm_doc.js puts behind every page of the DM document: the text in
     Inter Tight at weight 800, red at about 12% opacity, turned 35 degrees."""
     S = 1600; im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
@@ -124,13 +127,13 @@ def watermark_png(path, text='AI with Rakshith'):
     im.rotate(35, resample=Image.BICUBIC).save(path)
 
 
-def dm_doc_name(title):
+def dm_doc_name(title: str) -> str:
     """File-name stem for the DM document, cut like reel_package.slugify but at 40 characters: a-z / 0-9 runs joined by '_', never ending
     in '_', and 'doc' for a title with no a-z/0-9 (all Kannada), not ''."""
     return re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')[:40].rstrip('_') or 'doc'
 
 
-def dm_doc(spec, out_base, workdir):
+def dm_doc(spec: dict[str, Any], out_base: str, workdir: str) -> tuple[str, str]:
     """Build the DM document from the post.json "dm_doc" spec: tools/dm_doc.js writes out_base.docx, the folder entries are
     removed from that archive (zip's exit status is ignored: it is 12 when there is nothing to remove), and LibreOffice
     converts it to out_base.pdf. The watermark PNG and the spec JSON go through workdir and are deleted again, also when
@@ -149,7 +152,7 @@ def dm_doc(spec, out_base, workdir):
     return out_base + '.docx', out_base + '.pdf'
 
 
-def main():
+def main() -> None:
     """Make the Instagram outputs for one reel from post.json into --out: the cover (+ grid crop, with the title overlay when the post has one), the
     1080p copy and the 4K master (unless --no-4k), caption.txt, dm_message.txt, the DM document, and outputs_report.md. Exits 1 when a caption
     check fails."""
