@@ -13,6 +13,7 @@
 Prints "QC PASS" only when 1, 2 and 4 pass, otherwise "QC FIX" (the exit status is 0 either way); the visual review
 (step 3) is done by eye on the sheets.
 """
+from __future__ import annotations
 import sys, os, json, re, subprocess
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 missing = [os.path.join(sys.argv[1], f) for f in ('job.json', 'reel.mp4') if not os.path.isfile(os.path.join(sys.argv[1], f))]
@@ -33,7 +34,7 @@ rd = sys.argv[1]; reel = os.path.join(rd, 'reel.mp4')
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
 words = fix_words([tuple(w) for w in job['words']], job.get('glossary'))
 chunks = chunk_words(words, max_words=7, max_chars=30)
-def ts(x):
+def ts(x: float) -> str:
     """`x` seconds as an SRT time HH:MM:SS,mmm. It rounds to whole milliseconds first: formatting the seconds as a float turned 59.9996 into
     "00:00:60,000"."""
     ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
@@ -59,7 +60,7 @@ from faster_whisper import WhisperModel
 m = WhisperModel('medium', device='cpu', compute_type='int8', cpu_threads=2)
 x, _ = sf.read(wav, dtype='float32'); segs, _ = m.transcribe(x, beam_size=3, language='en')
 NUM = {w: str(i) for i, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
-def norm(txt):
+def norm(txt: str) -> list[str]:
     """`txt` as a list of lower-case word tokens for the caption-vs-speech comparison. Captions write numbers as digits ("1x", "+",
     "5-second") and Whisper writes words, so signs are spelled out (+ as plus, % as percent, $5 as 5 dollars, 3x as 3 x) and the number
     words zero to twenty become digits."""
@@ -80,7 +81,7 @@ with open(os.path.join(qc, 'final_mix_transcript.txt'), 'w', encoding='utf-8') a
 # ---- sheets at 3 fps with safe box + face zone
 fz = job['face']; FX0, FY0, FX1, FY1 = int(fz['x0']) - 24, int(fz['cap_top']) - 24, int(fz['x1']) + 24, int(fz['chin']) + 24
 cap = cv2.VideoCapture(reel); n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); fps = cap.get(cv2.CAP_PROP_FPS)
-def tile(g):
+def tile(g: int) -> np.ndarray | None:
     """Frame `g` of the reel at 270x480 with the safe box (green), the face zone (red) and its time drawn on it; None when it cannot be read."""
     cap.set(cv2.CAP_PROP_POS_FRAMES, g); ok, im = cap.read()
     if not ok: return None
