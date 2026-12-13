@@ -6,18 +6,19 @@ made by chair_mask.py) and trims wood-coloured pixels that are not the chair.
 Importing this module reads chair_mask.png from $REEL_REEL_DIR, or from $REEL_WORK (default /home/claude/work) when that is not
 set, and fails with an AttributeError ('NoneType' has no attribute 'astype') when the file is not there. A strip at the left edge
 (x < 165, y 640-995) is always cut out of the matte."""
+from __future__ import annotations
 import cv2, numpy as np
 import os as _os; CHAIR=cv2.imread(_os.path.join(_os.environ.get('REEL_REEL_DIR') or _os.environ.get('REEL_WORK','/home/claude/work'),'chair_mask.png'),0).astype(np.float32)/255
 CHAIR_D=cv2.dilate((CHAIR>0.5).astype(np.uint8),np.ones((5,5),np.uint8)).astype(np.float32)
 EXCL=np.ones((1920,1080),np.float32); cv2.fillPoly(EXCL,[np.array([(0,640),(165,640),(165,860),(120,995),(0,995)],np.int32)],0); EXCL=cv2.GaussianBlur(EXCL,(0,0),3)
 K45=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(45,45)); K35=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(35,35))
-def wood_mask(bgr):
+def wood_mask(bgr: np.ndarray) -> np.ndarray:
     """Soft mask (float32, 0..1) of the wood-coloured pixels of a BGR frame: OpenCV hue 8-24, saturation above 70 and value above
     60, grown by 3x3 and blurred with sigma 1.5."""
     hsv=cv2.cvtColor(bgr,cv2.COLOR_BGR2HSV); h,s,v=hsv[...,0].astype(int),hsv[...,1].astype(int),hsv[...,2].astype(int)
     w=((h>=8)&(h<=24)&(s>70)&(v>60)).astype(np.uint8)
     return cv2.GaussianBlur(cv2.dilate(w,np.ones((3,3),np.uint8)).astype(np.float32),(0,0),1.5)
-def combined_alpha(bgr,pa):
+def combined_alpha(bgr: np.ndarray, pa: np.ndarray) -> np.ndarray:
     """Alpha (float32, 0..1, same size as the frame) of the person and the chair for one BGR frame. `pa` is the person's alpha as
     uint8 0..255 (RVM's output). The chair mask loses its wood-coloured pixels away from the person, the union with `pa` is kept
     only within 45 px of the person's core or within the chair, wood fringe on the person's edge outside the chair is faded, and
