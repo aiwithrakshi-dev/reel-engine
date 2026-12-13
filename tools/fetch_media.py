@@ -9,7 +9,7 @@
 --start N   number the files from mN instead of m00, to add to a folder that already has some (the contact sheet is then not rewritten)
 Needs curl, and ffmpeg for .webp images, on the PATH, and numpy + OpenCV (pip install -r requirements.txt).
 B-roll priority 2 (SKILL.md §7): the product's own blog / docs / press page. Files are saved as-is (no previews, no
-watermark removal); a sources.csv records file -> page URL so the reel can credit the source on screen.
+watermark removal); a sources.csv (UTF-8) records file -> page URL so the reel can credit the source on screen.
 Writes a contact sheet out_dir/sheet.jpg so you can pick the right shot by looking.
 """
 import sys, os, re, csv, argparse, html, urllib.parse, subprocess
@@ -77,7 +77,7 @@ for i, u in enumerate(urls):
     t = cv2.resize(im, (360, int(360 * im.shape[0] / im.shape[1])))[:300]
     t = cv2.copyMakeBorder(t, 0, 300 - t.shape[0], 0, 0, cv2.BORDER_CONSTANT); cv2.putText(t, os.path.basename(p), (8, 28), 0, 0.8, (0, 255, 255), 2)
     thumbs.append(t)
-with open(os.path.join(a.out, 'sources.csv'), 'a', newline='') as f: csv.writer(f).writerows(rows)
+with open(os.path.join(a.out, 'sources.csv'), 'a', newline='', encoding='utf-8') as f: csv.writer(f).writerows(rows)   # UTF-8: page and file URLs can hold non-ASCII text
 if thumbs and not a.start:
     while len(thumbs) % 3: thumbs.append(np.zeros_like(thumbs[0]))
     sheet = np.vstack([np.hstack(thumbs[i:i + 3]) for i in range(0, len(thumbs), 3)]); cv2.imwrite(os.path.join(a.out, 'sheet.jpg'), sheet)
