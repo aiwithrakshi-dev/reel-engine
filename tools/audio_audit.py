@@ -11,6 +11,7 @@ into the mix, then checks (SKILL.md §6 + 9f):
   MIX     -14 LUFS +-1, true peak <= -1 dBTP, opening hit not a jump-scare, no dropout > 0.45 s before the end
 Writes <reel_dir>/qc/audio_report.md and prints AUDIO PASS / AUDIO FIX.
 """
+from __future__ import annotations
 import sys, os, json, subprocess
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 if not os.path.isfile(os.path.join(sys.argv[1], 'job.json')): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} not found: <reel_dir> is the folder with the reel's job.json")
@@ -32,14 +33,14 @@ except (KeyError, ValueError, TypeError): sys.exit(f"{rd}/job.json needs a templ
 qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exist_ok=True)
 build_audio(job, spec, os.path.join(st, 'mix_check.wav'), stems_dir=st)
 
-def load(p):
+def load(p: str) -> tuple[np.ndarray, int]:
     """The WAV `p` as (mono samples, sample rate): the mean of its channels."""
     y, sr = sf.read(p, always_2d=True); return y.mean(1), sr
 vo, sr = load(os.path.join(st, 'vo.wav')); mu, _ = load(os.path.join(st, 'music.wav')); sx, _ = load(os.path.join(st, 'sfx.wav'))
 n = min(len(vo), len(mu), len(sx)); vo, mu, sx = vo[:n], mu[:n], sx[:n]
 meter = pyln.Meter(sr, block_size=0.4)
 
-def mom(y, hop=0.1, win=0.4):
+def mom(y: np.ndarray, hop: float = 0.1, win: float = 0.4) -> np.ndarray:
     """momentary loudness (LUFS, 400 ms) every 100 ms; -70 for silence"""
     W, H = int(win * sr), int(hop * sr); out = []
     for i in range(0, max(1, len(y) - W), H):
@@ -63,13 +64,13 @@ for s, e in iv: speech |= (tc >= s + 0.1) & (tc <= e - 0.1)
 gap = ~speech & (tc < iv[-1][1] if iv else True)
 
 rows = []; fails = 0; warns = 0
-def row(area, check, ok, detail, warn=False):
+def row(area: str, check: str, ok: bool, detail: str, warn: bool = False) -> None:
     """Add one line to the report table: PASS when `ok`, else WARN when `warn` is set, else FAIL; the globals fails and warns count the last two."""
     global fails, warns
     st_ = 'PASS' if ok else ('WARN' if warn else 'FAIL'); fails += (st_ == 'FAIL'); warns += (st_ == 'WARN')
     rows.append(f'| {area} | {check} | {st_} | {detail} |')
 
-def integ(y, mask_t):
+def integ(y: np.ndarray, mask_t: np.ndarray) -> float:
     """Integrated loudness (LUFS) of `y` over the 100 ms around each window centre tc[mask_t]; -70.0 when those windows add up to under 0.5 s
     or the meter returns no finite value."""
     idx = np.zeros(len(y), bool)
