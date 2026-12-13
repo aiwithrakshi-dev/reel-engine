@@ -12,6 +12,7 @@ B-roll priority 2 (SKILL.md §7): the product's own blog / docs / press page. Fi
 watermark removal); a sources.csv (UTF-8) records file -> page URL so the reel can credit the source on screen.
 Writes a contact sheet out_dir/sheet.jpg so you can pick the right shot by looking.
 """
+from __future__ import annotations
 import sys, os, re, csv, argparse, html, urllib.parse, subprocess
 
 ap = argparse.ArgumentParser(); ap.add_argument('url'); ap.add_argument('out'); ap.add_argument('--max', type=int, default=12)
@@ -24,7 +25,7 @@ except ImportError as e: sys.exit(f'fetch_media.py needs numpy and OpenCV ({e}):
 os.makedirs(a.out, exist_ok=True)
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
 
-def get(url, path):
+def get(url: str, path: str) -> bool:
     """Download url to path with curl; True only for an HTTP 200 that left more than 2000 bytes (smaller is an error page or a tracking pixel)."""
     try: r = subprocess.run(['curl', '-sS', '-L', '-m', '40', '-A', UA, '-o', path, '-w', '%{http_code}', url], capture_output=True, text=True)
     except FileNotFoundError: sys.exit('fetch_media.py needs curl on the PATH to download the page and the media')
