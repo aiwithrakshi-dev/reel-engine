@@ -13,19 +13,24 @@ Two house styles:
   track.draw(canvas, t)                       # canvas float32 HxWx3 (0..255), t in reel seconds
   write_srt(chunks, 'captions.srt')
 """
+from __future__ import annotations
 import os, re
+from collections.abc import Iterable, Sequence
+from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 W, H = 1080, 1920
 SAFE = (65, 270, 960, 1250)
+Box = tuple[int, int, int, int]      # x0, y0, x1, y1 in reel pixels
+Chunk = dict[str, Any]               # one caption chunk: {'words': [(text, start, end), ...], 'start', 'end', 'text', 'style'}
 RED = (0xE3, 0x12, 0x1B)
 _HERE = os.path.dirname(os.path.abspath(__file__))
 import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths import FONT_DIRS
 
 
-def _find(name):
+def _find(name: str) -> str:
     """Full path of font file `name` in the first FONT_DIRS folder that has it; FileNotFoundError, naming the folders searched,
     when none does."""
     for d in FONT_DIRS:
@@ -34,7 +39,7 @@ def _find(name):
 
 
 _fc = {}
-def font(weight, size, italic):
+def font(weight: int, size: float, italic: bool) -> ImageFont.FreeTypeFont:
     """Cached Inter Tight font at one weight of the variable font (e.g. 700); `italic` picks the Italic file. A file
     without a weight axis is used as it is."""
     k = (weight, size, italic)
@@ -50,11 +55,11 @@ def font(weight, size, italic):
 STOP_END = re.compile(r'[.,!?;:…]$')
 FUNC = {'and', 'the', 'a', 'an', 'to', 'of', 'in', 'on', 'is', 'are', 'for', 'with', 'your', 'my', 'from', 'than', 'can', 'it', 'that'}
 
-def chunk_words(words, max_words=5, max_chars=30, gap=0.25, min_dur=0.45):
+def chunk_words(words: Sequence[tuple[str, float, float]], max_words: int = 5, max_chars: int = 30, gap: float = 0.25, min_dur: float = 0.45) -> list[Chunk]:
     """words: [(text, start, end)] reel seconds -> chunks [{'words': [...], 'start', 'end', 'text'}].
     Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line)."""
     chunks, cur = [], []
-    def flush():
+    def flush() -> None:
         """Close the chunk being built: turn the words in `cur` into one chunk (start of the first word, end of the last) and empty `cur`."""
         if cur:
             chunks.append({'words': list(cur), 'start': cur[0][1], 'end': cur[-1][2], 'text': ' '.join(w[0] for w in cur)})
@@ -77,7 +82,7 @@ def chunk_words(words, max_words=5, max_chars=30, gap=0.25, min_dur=0.45):
     return chunks
 
 
-def phrases_to_chunks(phrases, max_words=5, max_chars=30):
+def phrases_to_chunks(phrases: Iterable[tuple[str, str, float, float]], max_words: int = 5, max_chars: int = 30) -> list[Chunk]:
     """Kannada reels: phrases [(kannada_text, english_text, start, end)] -> English chunks timed to the Kannada span.
     Long English lines are split; word times are spread by character length inside the span (never early)."""
     out = []
@@ -90,10 +95,10 @@ def phrases_to_chunks(phrases, max_words=5, max_chars=30):
     return out
 
 
-def write_srt(chunks, path):
+def write_srt(chunks: Iterable[Chunk], path: str) -> None:
     """Write the chunks (from chunk_words or phrases_to_chunks) to `path` as a UTF-8 SRT file, one cue per chunk, with
     spaces and commas stripped from both ends of each cue's text."""
-    def ts(x):
+    def ts(x: float) -> str:
         """`x` seconds as an SRT time HH:MM:SS,mmm, rounded to whole milliseconds before it is split (so 59.9996 is 00:01:00,000)."""
         ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
         return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
@@ -103,14 +108,14 @@ def write_srt(chunks, path):
 
 
 # ------------------------------------------------------------------ rendering
-def _clean(t, upper=False):
+def _clean(t: str, upper: bool = False) -> str:
     """`t` without spaces, commas, full stops, semicolons and colons at either end (question and exclamation marks stay), in
     capitals when `upper` (chip captions)."""
     t = t.strip(' ,.;:')
     return t.upper() if upper else t
 
 
-def _layer_karaoke(words, active, size=44):
+def _layer_karaoke(words: Sequence[str], active: int, size: int = 44) -> np.ndarray:
     """RGBA layer (float32, 0..1) with one line of karaoke text: the `words` in Inter Tight Bold Italic, white with a 3 px dark
     stroke and a soft shadow, and the word at index `active` in red. The layer has about 12 px of padding around the text."""
     f = font(700, size, True); sp = f.getlength(' '); stroke = 3
@@ -127,11 +132,11 @@ def _layer_karaoke(words, active, size=44):
     return np.asarray(im).astype(np.float32) / 255
 
 
-def _layer_chip(words, key, size=50, track=3):
+def _layer_chip(words: Sequence[str], key: int, size: int = 50, track: int = 3) -> np.ndarray:
     """RGBA layer (float32, 0..1) with one line of chip text: the `words` (already in capitals) in heavy upright Inter Tight,
     `track` px between letters, white with a soft shadow, and the word at index `key` on a red rounded box."""
     f = font(850, size, False); sp = f.getlength(' ') * 1.2
-    def tl(w):
+    def tl(w: str) -> float:
         """Width in px of the word `w` set letter by letter with `track` px between letters."""
         return sum(f.getlength(ch) for ch in w) + track * (len(w) - 1)
     widths = [tl(w) for w in words]; padx, pady = 16, 10
@@ -152,7 +157,7 @@ def _layer_chip(words, key, size=50, track=3):
     return np.asarray(im).astype(np.float32) / 255
 
 
-def _over(canvas, lay, cx, y_bottom, scale=1.0):
+def _over(canvas: np.ndarray, lay: np.ndarray, cx: float, y_bottom: float, scale: float = 1.0) -> Box:
     """Alpha-blend the RGBA layer `lay` onto `canvas` in place, centred on x = `cx` with its bottom edge at `y_bottom` and scaled
     by `scale`. The x position is clamped so the layer stays between the safe zone's left and right edges, each widened by 12 px
     for the layer's padding. Returns the layer's box (x0, y0, x1, y1) in canvas pixels."""
@@ -168,7 +173,7 @@ def _over(canvas, lay, cx, y_bottom, scale=1.0):
 
 KEY_HINT = re.compile(r'(\d|^[A-Z][a-z]+[A-Z]|free|new|now|stable|beta|days|weeks|every|all|same|fix|drop|build|prompt|agent|plan|save)', re.I)
 
-def pick_key(words):
+def pick_key(words: Sequence[str]) -> int:
     """Which word of a chip caption gets the red box: digits / product names / power words, else the longest."""
     best, bs = 0, -1
     for i, w in enumerate(words):
@@ -181,14 +186,15 @@ class CaptionTrack:
     """mode: 'karaoke' | 'chip'. y_bottom: bottom of the caption line (<= 1245). cx: centre x (512 = safe-zone centre).
     face_box: (x0, y0, x1, y1) in reel px the caption must never overlap; hidden: list of (t0, t1) with no captions
     (e.g. while the same headline word is typing)."""
-    def __init__(self, chunks, mode='karaoke', y_bottom=1245, cx=512, face_box=None, hidden=(), fps=60, avoid=()):
+    def __init__(self, chunks: list[Chunk], mode: str = 'karaoke', y_bottom: int = 1245, cx: int = 512, face_box: Box | None = None,
+                 hidden: Iterable[tuple[float, float]] = (), fps: float = 60, avoid: Iterable[Box] = ()) -> None:
         """The arguments are described in the class docstring, with `avoid` a list of (x0, y0, x1, y1) boxes (the chest row's band, say) that
         draw() raises ValueError for when a caption touches one. `fps` is kept as self.fps; nothing in this class reads it."""
         self.chunks, self.mode, self.yb, self.cx, self.face, self.hidden, self.fps = chunks, mode, y_bottom, cx, face_box, list(hidden), fps
         self.avoid = list(avoid)   # other boxes (chest row y-band etc.) the caption must not touch
         self._cache = {}; self.boxes = []
 
-    def at(self, t):
+    def at(self, t: float) -> Chunk | None:
         """The chunk on screen at reel time t (start <= t < end), or None before the first, after the last, between
         chunks, or inside a `hidden` span."""
         if any(a <= t < b for a, b in self.hidden): return None
@@ -196,7 +202,7 @@ class CaptionTrack:
             if c['start'] <= t < c['end']: return c
         return None
 
-    def draw(self, canvas, t):
+    def draw(self, canvas: np.ndarray, t: float) -> Box | None:
         """Draw the caption for reel time t onto `canvas` (float32 H x W x 3, 0..255) in place and return the box
         (x0, y0, x1, y1) it covers, or None when no caption shows at t. Every box drawn is also kept in self.boxes.
         Raises ValueError if the box touches `face_box` or any `avoid` box, so a layout mistake fails the render."""
@@ -222,7 +228,7 @@ class CaptionTrack:
         self.boxes.append(box); return box
 
 
-def apply_glossary(chunks, glossary):
+def apply_glossary(chunks: list[Chunk], glossary: dict[str, str]) -> list[Chunk]:
     """Fix ASR spellings in captions with the reel's verified terms (facts.md), e.g. {'Juni': 'Junie',
     'Anti -Gravity': 'Antigravity', 'Cling': 'Kling'}. Case-insensitive, whole words."""
     pats = [(re.compile(r'(?<!\w)' + re.escape(k) + r'(?!\w)', re.I), v) for k, v in sorted(glossary.items(), key=lambda kv: -len(kv[0]))]
