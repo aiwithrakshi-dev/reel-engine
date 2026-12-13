@@ -16,7 +16,10 @@ Rules baked in (do not remove):
 - Licence: the library stays private (his Drive). Never add the files to the GitHub repo or share the folder
   publicly — Freepik forbids redistributing resources as a downloadable collection.
 """
+from __future__ import annotations
 import os, sys, csv, json, time, glob, zipfile, argparse, subprocess, urllib.parse, urllib.request
+from collections.abc import Iterator
+from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 from paths import WORK
 LIB = os.environ.get('REEL_ASSETS') or os.path.join(WORK, 'assets')
@@ -30,7 +33,7 @@ class LimitReached(Exception):
     """The account's download cap was hit (HTTP 429, or an error body that mentions a limit): build() stops cleanly."""
 
 
-def api(path, params=None, key=None):
+def api(path: str, params: dict[str, Any] | None = None, key: str | None = None) -> dict[str, Any]:
     """GET `path` (with `params`) on the Magnific API and return the parsed JSON. A 429, or any error body that mentions
     a limit, raises LimitReached; a 403 returns {'_skip': body} so the caller skips that item; other HTTP errors are raised."""
     url = f'{API}{path}' + ('?' + urllib.parse.urlencode(params, doseq=True) if params else '')
@@ -44,30 +47,30 @@ def api(path, params=None, key=None):
         raise
 
 
-def _rows():
+def _rows() -> list[dict[str, str]]:
     """The rows of manifest.csv as dicts; [] before the first download."""
     if not os.path.exists(MANIFEST): return []
     with open(MANIFEST, newline='', encoding='utf-8') as f: return list(csv.DictReader(f))
 
 
-def _load_json(path):
+def _load_json(path: str) -> Any:
     """The JSON in `path` (the build plan, memory/drive_index.json), read as UTF-8."""
     with open(path, encoding='utf-8') as f: return json.load(f)
 
 
-def done_ids():
+def done_ids() -> set[tuple[str, str]]:
     """(type, id) of everything already downloaded, so a re-run resumes instead of downloading twice."""
     return {(r['type'], r['id']) for r in _rows()}
 
 
-def record(row):
+def record(row: dict[str, Any]) -> None:
     """Append one downloaded item to manifest.csv (the header is written with the first row)."""
     new = not os.path.exists(MANIFEST); os.makedirs(LIB, exist_ok=True)
     with open(MANIFEST, 'a', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, FIELDS); new and w.writeheader(); w.writerow(row)
 
 
-def fetch(url, dest):
+def fetch(url: str, dest: str) -> None:
     """Stream `url` to the file `dest` in 1 MB chunks, creating its folder."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     with urllib.request.urlopen(url, timeout=300) as r, open(dest, 'wb') as f:
@@ -77,7 +80,7 @@ def fetch(url, dest):
             f.write(b)
 
 
-def search(kind, term, page, key, extra):
+def search(kind: str, term: str, page: int, key: str | None, extra: dict[str, Any]) -> dict[str, Any]:
     """One page (50 items) of search results for `term`. Icons and videos have their own endpoints; every other kind
     ('photo', 'vector', ...) goes through /v1/resources filtered by content type. `extra` are the plan job's own params."""
     if kind == 'icon': return api('/v1/icons', dict(term=term, page=page, per_page=50, **extra), key)
@@ -85,12 +88,12 @@ def search(kind, term, page, key, extra):
     return api('/v1/resources', dict(term=term, page=page, limit=50, **{f'filters[content_type][{kind}]': 1}, **extra), key)
 
 
-def is_ai(item):
+def is_ai(item: dict[str, Any]) -> bool:
     """True if the search result is marked AI-generated, in any of the three places the API uses for that flag."""
     return bool(item.get('ai_generated') or item.get('is_ai_generated') or (item.get('meta') or {}).get('is_ai_generated'))
 
 
-def build(a):
+def build(a: argparse.Namespace) -> None:
     """The `build` command: work through the plan's jobs (type, theme, query, count), downloading licensed originals
     until each theme has `count` items, --max is reached or the download cap stops the run. Skips what the manifest already
     has and AI-generated stock (unless --allow-ai), logs each file to manifest.csv and rebuilds the index at the end."""
@@ -133,7 +136,7 @@ def build(a):
     index(); print(f'downloaded {n} this run; library has {len(_rows())} files')
 
 
-def png512(svg):
+def png512(svg: str) -> None:
     """Make the 512 px PNG of an SVG icon under icons_png512/ (cairosvg, else rsvg-convert; silent if neither exists)."""
     out = svg.replace('/icons/', '/icons_png512/')[:-4] + '.png'; os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
@@ -142,7 +145,7 @@ def png512(svg):
         subprocess.run(['rsvg-convert', '-w', '512', '-h', '512', '-o', out, svg], check=False)
 
 
-def index():
+def index() -> str:
     """Rewrite asset_index.csv, the copy of manifest.csv the renderer reads, and return its path."""
     rows = _rows()
     os.makedirs(LIB, exist_ok=True)   # no library yet: a first build stopped by the cap, or `index` before any pull/build
@@ -151,7 +154,7 @@ def index():
     return INDEX
 
 
-def zips(max_mb=25):
+def zips(max_mb: float = 25) -> list[str]:
     """ZIP per <type>/<theme>, split so each ZIP stays under max_mb (Drive API has no small limit; the Claude
     connector does: use --max-mb 3 when uploading through it)."""
     out = os.path.join(LIB, '_zips'); os.makedirs(out, exist_ok=True); made = []
@@ -170,7 +173,7 @@ def zips(max_mb=25):
     return made
 
 
-def upload(a):
+def upload(a: argparse.Namespace) -> None:
     """The `upload` command: zip each type/theme (parts of --max-mb) and upload the zips and the index to the Drive
     asset library folder, creating it under 'Editing Pack' if memory/drive_index.json does not name one."""
     sys.path.insert(0, os.path.dirname(__file__)); import drive_publish as dp
@@ -184,13 +187,13 @@ def upload(a):
     r = dp.upload(svc, index(), 'Asset Index', root, 'text/csv', as_doc=False); print('index', r.get('webViewLink'))
 
 
-def pull(a):
+def pull(a: argparse.Namespace) -> None:
     """Download the Drive library (ZIPs) into work/assets and unpack — run on any new machine before rendering."""
     sys.path.insert(0, os.path.dirname(__file__)); import drive_publish as dp
     from googleapiclient.http import MediaIoBaseDownload
     import io
     svc = dp.service(); di = _load_json(os.path.join(ROOT, 'memory', 'drive_index.json')); root = di['asset_library']['id']
-    def walk(fid):
+    def walk(fid: str) -> Iterator[dict[str, Any]]:
         """Yield every non-folder file below Drive folder `fid` ({id, name, mimeType}), going into sub-folders."""
         for f in svc.files().list(q=f"'{fid}' in parents and trashed=false", fields='files(id,name,mimeType)').execute().get('files', []):
             if f['mimeType'] == dp.FOLDER: yield from walk(f['id'])
