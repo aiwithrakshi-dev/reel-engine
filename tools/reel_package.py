@@ -12,7 +12,9 @@ Writes pkg/:
   qc_report.md              copied; its table is also embedded in the timeline Doc
   manifest.json             what drive_publish.py uploads and where
 """
+from __future__ import annotations
 import os, sys, json, re, shutil, argparse, subprocess, datetime, html
+from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 from templates import TEMPLATES
 
@@ -21,41 +23,41 @@ CSS = ('body{font-family:Arial,sans-serif;font-size:11pt;color:#111} h1{font-siz
        'th{background:#f1f1f1;text-align:left} .k{color:#E3121B;font-weight:bold}')
 
 
-def _read(path):
+def _read(path: str) -> str:
     """The text of `path`, read as UTF-8 whatever the platform's default encoding is (captions and QC reports can hold Kannada)."""
     with open(path, encoding='utf-8') as f: return f.read()
 
 
-def _write(path, text):
+def _write(path: str, text: str) -> None:
     """Write `text` to `path` as UTF-8, to match the <meta charset="utf-8"> in the HTML and the encoding _read expects."""
     with open(path, 'w', encoding='utf-8') as f: f.write(text)
 
 
-def _load_json(path):
+def _load_json(path: str) -> Any:
     """The JSON in `path` (job.json, a words file), read as UTF-8."""
     with open(path, encoding='utf-8') as f: return json.load(f)
 
 
-def slugify(s):
+def slugify(s: str) -> str:
     """File-name stem for a title: lowercase a-z / 0-9 runs joined by '_', at most 48 characters and never ending in '_'.
     A title with no a-z/0-9 at all (all Kannada) gives 'reel', not ''."""
     return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')[:48].rstrip('_') or 'reel'
 
 
-def fmt(t):
+def fmt(t: float) -> str:
     """Seconds as m:ss.cc for the timeline Doc. Seconds that round up to 60.00 carry into the minute (59.996 -> 1:00.00,
     not 0:60.00)."""
     s = f'{t % 60:05.2f}'
     return f'{int(t // 60) + 1}:00.00' if s == '60.00' else f'{int(t // 60)}:{s}'
 
 
-def thumbnail(video, t, out, grid_out):
+def thumbnail(video: str, t: float, out: str, grid_out: str) -> None:
     """Grab the frame at t seconds as the 1080x1920 cover JPEG (out), and crop the 1080x1440 3:4 profile-grid version from y 240 (grid_out)."""
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out], check=True)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', grid_out], check=True)
 
 
-def caption_html(title, caption, meta):
+def caption_html(title: str, caption: str, meta: dict[str, Any]) -> str:
     """The caption Doc (HTML that drive_publish.py uploads as a Google Doc): the caption text line by line to copy-paste, a
     PASS/CHECK table (2-4 text lines, first line <= 125 characters, 3-5 hashtags, all lowercase) and the meta table."""
     lines = [l for l in caption.strip().splitlines()]
@@ -71,7 +73,7 @@ def caption_html(title, caption, meta):
             '<p>Burned-in text is never part of the caption. AI label: only if the reel contains photorealistic AI video or audio.</p></body></html>')
 
 
-def timeline_html(title, job, spec, meta, qc=None):
+def timeline_html(title: str, job: dict[str, Any], spec: dict[str, Any], meta: dict[str, Any], qc: str | None = None) -> str:
     """The edit-timeline Doc (HTML): every hook, label, headline, scene in/out, banner and flash from the job in time order,
     the spoken words grouped by second (job['words'] is a list of [word, start, end] or the path of a JSON file holding one;
     words are glossary-fixed and cut at job['duration']), the rules applied, and the QC table when qc (the text of qc_report.md) is given."""
@@ -105,14 +107,14 @@ def timeline_html(title, job, spec, meta, qc=None):
             + (qc_html(qc) if qc else '') + '</body></html>')
 
 
-def iso_date(s):
+def iso_date(s: str) -> str:
     """argparse type for --date: `s` as YYYY-MM-DD. The date names the Drive day folder, and a bad one used to fail only
     at the very end, after the 4K master was made."""
     try: return datetime.datetime.strptime(s, '%Y-%m-%d').date().isoformat()
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
 
 
-def qc_html(md):
+def qc_html(md: str) -> str:
     """The table of qc_report.md as HTML for the timeline Doc: a heading made from the line containing 'Result', then one row
     per table row (the header row and the |---| rule are skipped)."""
     rows = [l.strip().strip('|').split('|') for l in md.splitlines() if l.startswith('|') and '---' not in l][1:]
@@ -121,7 +123,7 @@ def qc_html(md):
             + ''.join('<tr>' + ''.join(f'<td>{html.escape(c.strip().strip("`"))}</td>' for c in r) + '</tr>' for r in rows) + '</table>')
 
 
-def main():
+def main() -> None:
     """Check the arguments and every input file first, then build the package in --out: the reel and its thumbnails, the
     caption and timeline HTML, (with --post) the 4K master, caption.txt, DM reply and DM document, and manifest.json."""
     ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--job')
