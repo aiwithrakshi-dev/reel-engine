@@ -5,6 +5,7 @@ just the topic it needs. SKILL.md stays the single source of truth: edit it, the
   python3 tools/build_skill_refs.py          # (re)write references/*.md
   python3 tools/build_skill_refs.py --check  # exit 1 if references/ is out of date
 """
+from __future__ import annotations
 import os, re, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -14,7 +15,7 @@ KEEP = {'hook_log.md', 'instagram_reels_guidelines.md'}   # hand-maintained file
 NOTE = '<!-- Generated from SKILL.md by tools/build_skill_refs.py. Edit SKILL.md, not this file. -->\n\n'
 
 
-def slug(title):
+def slug(title: str) -> str:
     """File name for a section heading: its number (zero-padded, a letter kept: 9b -> 09b; 'x' for none) and up to five
     of its words, lower-cased, with small words and punctuation dropped: '10. Audit loop (...)' -> 10-audit-loop-....md"""
     num = re.match(r'(\d+[a-z]?)\.', title)
@@ -25,12 +26,12 @@ def slug(title):
     return f"{n.zfill(2)}-{'-'.join(words)}.md"
 
 
-def read(path):
+def read(path: str) -> str:
     """The whole text of the file at `path`, read as UTF-8 and closed again."""
     with open(path, encoding='utf-8') as f: return f.read()
 
 
-def build():
+def build() -> dict[str, str]:
     """{file name: text} for every reference file: one per '## ' section of SKILL.md, plus the README.md index.
     Nothing is written; the two hand-maintained files in KEEP are only listed in the index."""
     text = read(SRC)
@@ -49,7 +50,7 @@ def build():
     return files
 
 
-def main():
+def main() -> None:
     """Write the reference files (and delete generated ones SKILL.md no longer has), or with --check only report
     whether references/ is up to date, exiting 1 if not."""
     files = build(); os.makedirs(OUT, exist_ok=True)
