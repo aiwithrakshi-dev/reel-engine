@@ -10,6 +10,7 @@ Pauses longer than --gap are cut down to --gap; every resulting jump cut is list
 render can hide it (punch-in alternation / transition). Face: OpenCV Haar on 9 frames, head box = face box widened
 to the cap and chin (verify on the contact sheet before rendering).
 """
+from __future__ import annotations
 import sys, os, json, subprocess, argparse
 import numpy as np, cv2
 
@@ -38,7 +39,7 @@ num, den = map(int, next(s for s in probe['streams'] if s['codec_type'] == 'vide
 dur = float(probe['format']['duration'])
 
 
-def load_words(path):
+def load_words(path: str) -> list[tuple[str, float, float]]:
     """[(w, s, e)] from asr.json, or exit with what is wrong with the file."""
     try:
         with open(path, encoding='utf-8') as f: data = json.load(f)
@@ -79,7 +80,7 @@ reel = []; t = 0.0
 for x, y in isl: reel.append((x, y, t)); t += y - x
 D = t
 
-def src_to_reel(s):
+def src_to_reel(s: float) -> float | None:
     """Source time `s` (seconds in the raw file) as reel time on the tightened clock, or None when `s` falls in a cut pause.
     The islands are `reel`'s (start, end, reel start) triples; 1 microsecond of slack keeps the island edges."""
     for x, y, r in reel:
