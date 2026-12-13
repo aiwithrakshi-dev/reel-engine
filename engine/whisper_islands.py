@@ -6,8 +6,8 @@ and soundfile. The audio is mixed to mono and resampled to 16 kHz. Each island o
 (`if i<3: continue` skips the first two) is cut out by its reel times and transcribed on its own with faster-whisper
 large-v3 (CPU, int8, 2 threads, the model cached in ./models): Kannada, beam size 5, word timestamps, no VAD, no
 conditioning on the previous text. Prints one line per island, `<island> word@start ...`, and writes
-`whisper_words_3on.json`: a list of {island, word, start, end, p}, with start and end in seconds on the tightened
-reel's clock (the island's reel start plus the word's offset) and p the word's probability rounded to 2 decimals.
+`whisper_words_3on.json` (UTF-8, Kannada kept as it is): a list of {island, word, start, end, p}, with start and end in seconds on
+the tightened reel's clock (the island's reel start plus the word's offset) and p the word's probability rounded to 2 decimals.
 """
 import sys, json, soundfile as sf, numpy as np
 sys.path.insert(0,'scripts'); from islands import snapped
@@ -23,4 +23,4 @@ for i,(a,b,r0,r1) in enumerate(snapped(),1):
     for s in segs:
         for w in s.words: out.append(dict(island=i,word=w.word.strip(),start=round(r0+w.start,3),end=round(r0+w.end,3),p=round(w.probability,2)))
     print(i,' '.join(o['word']+'@'+str(o['start']) for o in out if o['island']==i),flush=True)
-json.dump(out,open('whisper_words_3on.json','w'),ensure_ascii=False,indent=0)
+with open('whisper_words_3on.json','w',encoding='utf-8') as f: json.dump(out,f,ensure_ascii=False,indent=0)   # UTF-8: Kannada words; the platform default (cp1252) failed here
