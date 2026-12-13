@@ -6,10 +6,11 @@ the optional extras (matte model, transcription, Drive API, asset library, DM do
   python3 tools/doctor.py     # "  OK" = fine, "  !!" = fix it, "  --" = optional; prints READY (exit 0) or NOT READY (exit 1)
 
 Only the "!!" lines decide the exit code; ./setup.sh installs what they ask for."""
+from __future__ import annotations
 import os, sys, shutil, subprocess, importlib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 ok = True
-def line(good, msg):
+def line(good: bool, msg: str) -> None:
     """Print one check as '  OK  msg' or '  !!  msg' and fold it into the global `ok`; any failed check makes doctor exit with 1."""
     global ok; ok &= good; print(('  OK  ' if good else '  !!  ') + msg)
 print('reel-engine doctor')
