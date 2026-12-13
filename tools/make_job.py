@@ -8,13 +8,15 @@ plan.json: {template, hook, music, title, word_fix: {"index": "text"}, glossary,
 Computes: face zone in reel px (incl. the punch-in growth), dy, punch cut list, headline 'until' + type-on speed
 (so every word is typed >= 0.25 s before the next beat), reel duration (VO end + 0.82 s hard ending), end hit.
 """
+from __future__ import annotations
 import sys, os, json, math
+from typing import Any
 if len(sys.argv) < 3 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # needs <reel_dir> and plan.json: show the usage above
 
 rd, planp = sys.argv[1], sys.argv[2]
 
 
-def load(path):
+def load(path: str) -> Any:
     """The JSON file at path, read as UTF-8 whatever the platform default is, or a one-line exit saying which file is not valid JSON
     (it used to be a JSONDecodeError traceback)."""
     try:
