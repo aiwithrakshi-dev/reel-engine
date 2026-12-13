@@ -19,13 +19,15 @@ Inside Claude (no local auth): the agent does the same steps with the Google Dri
 Folders are found-or-created by exact name, so re-running never duplicates the tree. Re-uploading a file of the same
 name in the same folder updates it in place.
 """
+from __future__ import annotations
 import os, sys, json, argparse
+from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 CFG = os.path.expanduser('~/.reel_engine'); SCOPES = ['https://www.googleapis.com/auth/drive.file']
 FOLDER = 'application/vnd.google-apps.folder'; DOC = 'application/vnd.google-apps.document'
 
 
-def save_token(path, text):
+def save_token(path: str, text: str) -> None:
     """Write the OAuth token (it holds a refresh token, i.e. access to the Drive account) to `path` as UTF-8, readable by its
     owner only. The folder is made if needed, an existing token.json that was saved world-readable is tightened too, and the
     file is closed again. On Windows the permission bits are not enforced, so the chmod is best effort."""
@@ -36,7 +38,7 @@ def save_token(path, text):
     except OSError: pass
 
 
-def service():
+def service() -> Any:
     """An authorised Drive v3 client: a service account when REEL_DRIVE_SA is set, otherwise the OAuth desktop client in
     ~/.reel_engine (the first run opens a browser and stores token.json; later runs reuse or refresh it)."""
     from googleapiclient.discovery import build
@@ -56,12 +58,12 @@ def service():
     return build('drive', 'v3', credentials=creds, cache_discovery=False)
 
 
-def q(s):
+def q(s: str) -> str:
     """`s` escaped for use between single quotes in a Drive search query: backslashes first, then quotes."""
     return s.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def find(svc, name, parent, mime=None):
+def find(svc: Any, name: str, parent: str, mime: str | None = None) -> dict[str, Any] | None:
     """The first file or folder called `name` in folder `parent` that is not in the trash (optionally of one mime type),
     as {id, name, webViewLink}, or None."""
     qq = f"name = '{q(name)}' and trashed = false and '{parent}' in parents" + (f" and mimeType = '{mime}'" if mime else '')
@@ -69,13 +71,13 @@ def find(svc, name, parent, mime=None):
     return r[0] if r else None
 
 
-def folder(svc, name, parent):
+def folder(svc: Any, name: str, parent: str) -> dict[str, Any]:
     """The folder `name` inside `parent`, created only if it does not exist, so a re-run reuses the same tree."""
     f = find(svc, name, parent, FOLDER)
     return f or svc.files().create(body=dict(name=name, mimeType=FOLDER, parents=[parent]), fields='id,name,webViewLink').execute()
 
 
-def upload(svc, path, name, parent, mime, as_doc=False):
+def upload(svc: Any, path: str, name: str, parent: str, mime: str, as_doc: bool = False) -> dict[str, Any]:
     """Upload `path` as `name` into folder `parent` and return Drive's {id, name, webViewLink}. A file of that name
     already in the folder is updated in place; a new one is converted to a Google Doc when `as_doc` is set. Files over
     5 MB are sent as a resumable upload."""
@@ -87,7 +89,7 @@ def upload(svc, path, name, parent, mime, as_doc=False):
     return svc.files().create(body=body, media_body=media, fields='id,name,webViewLink').execute()
 
 
-def publish(pkg, dry=False):
+def publish(pkg: str, dry: bool = False) -> dict[str, str | None] | None:
     """Upload the package folder `pkg` as its manifest.json says, and return the Drive links ({kind: url, 'folder': url}).
     It refuses, before signing in or creating any Drive folder, when manifest.json is missing or lists a file the
     package does not have. With dry=True it only prints the Drive path and the files, and returns None. Otherwise it
@@ -117,7 +119,7 @@ def publish(pkg, dry=False):
     print('folder:', links['folder']); return links
 
 
-def sync_memory():
+def sync_memory() -> None:
     """Upload memory/CONTEXT.md as the Google Doc 'Reel Engine — Memory' in the Social Media folder (updated in place
     on later runs) and print its link."""
     svc = service(); root = folder(svc, 'Social Media', 'root')
