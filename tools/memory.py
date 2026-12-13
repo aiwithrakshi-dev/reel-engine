@@ -10,13 +10,16 @@
   python3 tools/memory.py log pkg/manifest.json     # add a delivered reel (drive_publish.py does this for you)
   python3 tools/memory.py lesson "text"             # add a lesson
 """
+from __future__ import annotations
 import os, sys, json, argparse, datetime
+from collections.abc import Iterable
+from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); MEM = os.path.join(ROOT, 'memory')
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 LOG, LESSONS, CTX = (os.path.join(MEM, f) for f in ('content_log.json', 'lessons.md', 'CONTEXT.md'))
 
 
-def load():
+def load() -> dict[str, Any]:
     """The reel log, {'reels': [...]} newest first: empty when memory/content_log.json does not exist yet, and an exit
     with a message when it exists but is not valid JSON."""
     # only a missing log is an empty one: a broken one (a merge conflict, a half-written file) used to read as empty too,
@@ -27,13 +30,13 @@ def load():
     except ValueError as e: sys.exit(f'{LOG} cannot be read ({e}): fix it first (nothing was changed)')
 
 
-def save(d):
+def save(d: dict[str, Any]) -> None:
     """Write the reel log back to memory/content_log.json (UTF-8, Kannada kept as it is), creating memory/ if needed."""
     os.makedirs(MEM, exist_ok=True)
     with open(LOG, 'w', encoding='utf-8') as f: json.dump(d, f, indent=1, ensure_ascii=False)
 
 
-def log_reel(man):
+def log_reel(man: dict[str, Any] | str) -> None:
     """Add one delivered reel to the log. `man` is a manifest dict or the path of a manifest.json. Only the fields the
     log keeps are stored, a reel with the same (date, title) is replaced rather than duplicated, and the log is
     re-sorted newest first by date."""
@@ -45,12 +48,12 @@ def log_reel(man):
     d['reels'].sort(key=lambda r: r.get('date') or '', reverse=True); save(d)
 
 
-def recent_hooks(n=5):
+def recent_hooks(n: int = 5) -> list[str]:
     """Hook names of the n newest logged reels, newest first; a reel with no hook recorded is skipped, so there can be fewer than n."""
     return [r.get('hook') for r in load()['reels'][:n] if r.get('hook')]
 
 
-def suggest(energy='high', recent=None):
+def suggest(energy: str = 'high', recent: Iterable[str] | None = None) -> dict[str, list[str]]:
     """What to use for the next reel, as {'templates': [up to 3], 'hooks': [up to 4], 'blocked_hooks': [...]}.
     Hooks are those of the asked energy ('high', 'medium', 'calm' or 'any') that are not in `recent` (default: the last 5
     logged reels); if none is free, any unblocked hook. Templates are those of that energy or 'medium', least used in
@@ -64,7 +67,7 @@ def suggest(energy='high', recent=None):
     return dict(templates=temps[:3], hooks=hooks[:4], blocked_hooks=sorted(blocked))
 
 
-def write_context():
+def write_context() -> str:
     """Rebuild memory/CONTEXT.md, the digest agents read first (rules, templates, Drive layout, the 15 newest reels,
     blocked and free hooks, lessons.md), and return its path."""
     from templates import TEMPLATES
