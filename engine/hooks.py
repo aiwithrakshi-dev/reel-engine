@@ -7,7 +7,9 @@ references/hook_log.md). All hooks are written for 60 fps: g = frame index at 60
 
 Stepped hooks hold each state for 2 frames (the snappy 30-fps grammar); "smooth" hooks use every 60-fps frame.
 """
+from __future__ import annotations
 import math, random
+from collections.abc import Sequence
 import numpy as np, cv2
 
 W, H = 1080, 1920
@@ -15,7 +17,8 @@ RED = (0xE3, 0x12, 0x1B); PINK1 = (0xF0, 0x6A, 0x72); PINK2 = (0xF7, 0xB9, 0xBE)
 NEON = (0xFF, 0x1A, 0x2A); BLOCKS = [RED, PINK1, PINK2, (0xAA, 0, 0), (0xFF, 0x3B, 0x45)]
 
 
-def _blocks(c, rnd, n, x0, x1, y0, y1, sizes=(18, 24, 30, 36, 42), cols=BLOCKS):
+def _blocks(c: np.ndarray, rnd: random.Random, n: int, x0: float, x1: float, y0: float, y1: float,
+            sizes: Sequence[int] = (18, 24, 30, 36, 42), cols: Sequence[tuple[int, int, int]] = BLOCKS) -> None:
     """Draw `n` solid squares on canvas `c`, in place. Each side is picked from `sizes`, each colour from `cols`, and each
     top-left corner is snapped to a 6 px grid inside x0..x1, y0..y1. `rnd` is a random.Random, so a seed repeats the blocks."""
     for _ in range(n):
@@ -23,7 +26,7 @@ def _blocks(c, rnd, n, x0, x1, y0, y1, sizes=(18, 24, 30, 36, 42), cols=BLOCKS):
         c[y:y + s, x:x + s] = np.array(rnd.choice(cols), np.float32)
 
 
-def _scale(c, s, cx=540, cy=960, blur=0):
+def _scale(c: np.ndarray, s: float, cx: float = 540, cy: float = 960, blur: float = 0) -> np.ndarray:
     """Copy of `c` scaled by `s` about the point (cx, cy) (the frame centre by default), with the border pixels repeated where
     the scaled copy no longer reaches the edge, and Gaussian-blurred with sigma `blur` when that is not 0. `c` is not changed."""
     M = np.float32([[s, 0, cx * (1 - s)], [0, s, cy * (1 - s)]])
@@ -32,7 +35,7 @@ def _scale(c, s, cx=540, cy=960, blur=0):
 
 
 # ------------------------------------------------------------------ 1. negative flash + scale-in (original opener)
-def neg_flash(c, g, face=(540, 760)):
+def neg_flash(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 1, 12 frames. Frames 0-5 (three 2-frame steps): the frame is replaced by a blurred negative at about half
     brightness with two 48 px squares at seeded random places (cyan for the first two steps, red for the third). Frames 6-11:
     the frame scales in from 92 %, 96 % and 99 % with a blur of 12, 6 and 2 px. `face` is not used."""
@@ -47,7 +50,7 @@ def neg_flash(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 2. pixel assemble: giant red mosaic resolves
-def pixel_assemble(c, g, face=(540, 760)):
+def pixel_assemble(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 2, 12 frames: a red-tinted mosaic that resolves into the frame. Each 2-frame step pixelates the frame into cells of
     144, 96, 64, 40, 24 and 12 px, mixes in red at 55, 40, 25, 12, 5 and 0 %, and scatters 10, 8, 6, 4, 3 and 2 red / pink
     blocks over x 120-900, y 320-1200. `face` is not used."""
@@ -61,7 +64,7 @@ def pixel_assemble(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 3. strip slam: 5 horizontal strips slam in from alternate sides
-def strip_slam(c, g, face=(540, 760)):
+def strip_slam(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 3, 18 frames: the frame is cut into 5 horizontal strips that slide in one after another, 2 frames apart, on a black
     background. Strips 0, 2 and 4 (from the top) come in from the right and strips 1 and 3 from the left; each overshoots by
     4 % of the width before it settles and has a red leading edge for its first three steps. `face` is not used."""
@@ -83,7 +86,7 @@ def strip_slam(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 4. red wipe: diagonal red band reveals the frame
-def red_wipe(c, g, face=(540, 760)):
+def red_wipe(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 4, 16 frames (one step per frame): a red band with a white core, slanted by 0.35 px per row, sweeps from left to
     right with an ease-out. The frame shows behind the band and is black ahead of it. `face` is not used."""
     n = 16
@@ -99,7 +102,7 @@ def red_wipe(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 5. zoom punch: smooth 135 % -> 98 % -> 100 % with RGB split
-def zoom_punch(c, g, face=(540, 760)):
+def zoom_punch(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 5, 14 frames, smooth (every 60-fps frame): a 135 % zoom about `face` eases out (cubic) to 100 %, drawn as a
     3-sample zoom blur with the red and blue channels pushed apart horizontally by up to 26 px, closing to 0. The first two
     frames are mixed 50 % with white."""
@@ -117,7 +120,7 @@ def zoom_punch(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 6. RGB converge: channels fly in from offsets and lock
-def rgb_converge(c, g, face=(540, 760)):
+def rgb_converge(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 6, 12 frames: the colour channels start apart and lock together. Each 2-frame step shifts red right and blue left
     by 90, 60, 34, 16, 6 and 0 px (green down by half of that) and darkens two rows in every six by 35, 25, 15, 8, 3 and 0 %.
     `face` is not used."""
@@ -133,7 +136,7 @@ def rgb_converge(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 7. halftone iris: frame opens from his face through a red dot ring
-def halftone_iris(c, g, face=(540, 760)):
+def halftone_iris(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 7, 16 frames (one step per frame): a circle centred on `face` opens from a radius of 40 px to 1540 px (ease-out),
     showing the frame inside and black outside. A ring of red halftone dots on an 18 px grid rides just outside its edge."""
     n = 16
@@ -149,7 +152,7 @@ def halftone_iris(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 8. slice glitch: displaced horizontal slices settle
-def slice_glitch(c, g, face=(540, 760)):
+def slice_glitch(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 8, 14 frames: the frame is cut into horizontal slices 24-140 px tall (random, seeded by the step) and each is
     shifted sideways by a random amount of up to 260, 180, 120, 70, 30, 10 and 0 px over the 2-frame steps. About 45 % of the
     slices stay put and 18 % of the others are tinted cyan or red. The first three steps also draw three 4 px white lines.
@@ -170,7 +173,7 @@ def slice_glitch(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 9. letterbox open: black bars part from the centre line
-def letterbox_open(c, g, face=(540, 760)):
+def letterbox_open(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 9, 14 frames: black bars open from the horizontal line through the face, y = `face[1]`. Over the 2-frame steps the
     opening grows to 0, 8, 25, 50, 75, 92 and 100 % of 1100 px above and below that line, and each bar edge gets a 6 px red
     line. The first two steps also draw a 4 px white line along the centre."""
@@ -184,7 +187,7 @@ def letterbox_open(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 10. shutter blinds: 12 vertical blinds snap open, staggered
-def shutter_blinds(c, g, face=(540, 760)):
+def shutter_blinds(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 10, 18 frames: twelve 90 px wide vertical blinds on a dark background snap open from their centres. The middle
     blinds start first and the others start one step (2 frames) later for every two blinds further out, up to three steps. A
     blind opens to 30, 70 and 100 % of its width in its first three steps, with a 3 px red line at its left edge for those
@@ -201,7 +204,7 @@ def shutter_blinds(c, g, face=(540, 760)):
 
 
 # ------------------------------------------------------------------ 11. face punch: extreme close-up on his eyes pulls back (reference reel)
-def face_punch(c, g, face=(540, 760)):
+def face_punch(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 11, 14 frames: an extreme close-up on his eyes (60 px above `face`) that pulls back. The zoom is 2.6x for two
     steps, then 2.1, 1.6, 1.25, 1.07 and 1.0x, with a few pixels of jitter on steps 1-3. The third step draws a 14 px red
     frame around the picture."""
@@ -231,13 +234,13 @@ HOOKS = {
 }
 
 
-def apply_hook(name, canvas, g, face=(540, 760)):
+def apply_hook(name: str, canvas: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Apply hook `name` to the composited 60-fps frame g (in place). No-op after the hook's frames."""
     fn, n, _, _ = HOOKS[name]
     if 0 <= g < n: fn(canvas, g, face=face)
 
 
-def pick_hook(energy, recent, seed=0):
+def pick_hook(energy: str, recent: Sequence[str], seed: int = 0) -> str:
     """Choose a hook matching the topic energy that is NOT in `recent` (names of the last 5 reels' hooks)."""
     order = {'high': ['high', 'medium'], 'medium': ['medium', 'high', 'calm'], 'calm': ['calm', 'medium']}[energy]
     for e in order:
