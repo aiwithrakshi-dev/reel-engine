@@ -7,11 +7,12 @@ end of the old reel. A number after a repeated word (ಒಂದೇ2, ಒಂದೇ
 It imports `islands` from a scripts/ folder in the folder it is run from (a copy of engine/islands.py, as whisper_islands.py expects) or
 from engine/ when that is where it runs. Run as a script it prints `word value | ...`.
 """
+from __future__ import annotations
 import sys; sys.path.insert(0,'scripts')
 from islands import ISL, src_to_reel
 OLD=[]; t=0
 for a,b in ISL: OLD.append((a,b,t)); t+=b-a
-def old_reel_to_src(x):
+def old_reel_to_src(x: float) -> float | None:
     """Old tightened-reel time (s) -> source time (s), using the unsnapped islands laid end to end. None when `x` is past the end of that reel."""
     for a,b,r0 in OLD:
         if x < r0+(b-a)+1e-6: return a+(x-r0)
