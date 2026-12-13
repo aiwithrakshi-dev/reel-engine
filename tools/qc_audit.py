@@ -87,7 +87,7 @@ def main() -> None:
     # a mistyped path used to end in a traceback after the loudness pass, with no qc_report.md written
     missing = [f'--{k} {p}' for k, ps in (('tlog', a.tlog), ('srt', [a.srt]), ('cover', [a.cover])) for p in ps if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
-    def chk(name, ok, detail):
+    def chk(name: str, ok: bool, detail: str) -> None:
         """Record one check: its name, whether it passed, and the detail shown beside it in the report."""
         R.append((name, ok, detail))
     info = probe(a.video); v = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
