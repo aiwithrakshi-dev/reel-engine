@@ -13,25 +13,27 @@ negative flash, RGB/magenta ghost, smear, radial blur). They are not layers on t
   zone = FaceZone.from_head(cap_top=505, chin=1100, x0=330, x1=750)      # measured per reel (reel coords)
   pre = c.copy(); draw_fx(c); protect_face(c, pre, zone)
 """
+from __future__ import annotations
+from collections.abc import Iterable
 import numpy as np, cv2
 
 
 class FaceZone:
     """The no-go oval around the head, in reel pixels. Build it with from_head() (measured numbers) or from_alpha()
     (estimated from matte frames), then pass it to protect_face() and to check()."""
-    def __init__(self, cx, cy, rx, ry, margin=24):
+    def __init__(self, cx: float, cy: float, rx: float, ry: float, margin: float = 24) -> None:
         """Centre (cx, cy) and half-axes (rx, ry) of the head itself; the oval used everywhere is `margin` px wider
         and taller on every side."""
         self.cx, self.cy, self.rx, self.ry, self.m = cx, cy, rx + margin, ry + margin, margin
-        self._mask = None
+        self._mask: np.ndarray | None = None      # built by the first mask() call
 
     @classmethod
-    def from_head(cls, cap_top, chin, x0, x1, margin=24):
+    def from_head(cls, cap_top: float, chin: float, x0: float, x1: float, margin: float = 24) -> FaceZone:
         """Head measured over ALL frames (min cap-top, max chin, widest left/right, reel coordinates)."""
         return cls((x0 + x1) / 2, (cap_top + chin) / 2, (x1 - x0) / 2, (chin - cap_top) / 2, margin)
 
     @classmethod
-    def from_alpha(cls, alphas, dy=0, margin=24, head_ratio=1.32):
+    def from_alpha(cls, alphas: Iterable[np.ndarray], dy: float = 0, margin: float = 24, head_ratio: float = 1.32) -> FaceZone:
         """Estimate from matte frames (H x W float 0..1, source coords): cap top = first row where the centre
         columns are solid; head width = alpha width 15 % of a head-height below the top; chin = top + ratio*width."""
         tops, x0s, x1s = [], [], []
@@ -45,11 +47,11 @@ class FaceZone:
         return cls.from_head(t, t + head_ratio * (x1 - x0), x0, x1, margin)
 
     @property
-    def box(self):
+    def box(self) -> tuple[int, int, int, int]:
         """(x0, y0, x1, y1) of the oval's bounding box, margin included, as ints: the zone quoted in check()'s error."""
         return (int(self.cx - self.rx), int(self.cy - self.ry), int(self.cx + self.rx), int(self.cy + self.ry))
 
-    def mask(self, H=1920, W=1080, feather=18):
+    def mask(self, H: int = 1920, W: int = 1080, feather: float = 18) -> np.ndarray:
         """The oval as an (H, W, 1) float32 mask, 1 on the face and blurred by `feather` px at the edge. It is built on
         the first call and cached: later calls return that same mask whatever H, W or feather they pass."""
         if self._mask is None:
@@ -58,13 +60,13 @@ class FaceZone:
             self._mask = cv2.GaussianBlur(m, (0, 0), feather)[..., None]
         return self._mask
 
-    def hits(self, box):
+    def hits(self, box: tuple[float, float, float, float]) -> bool:
         """True if an axis-aligned box (x0, y0, x1, y1) touches the face oval."""
         x0, y0, x1, y1 = box
         px = min(max(self.cx, x0), x1); py = min(max(self.cy, y0), y1)    # closest point of the box to the centre
         return ((px - self.cx) / self.rx) ** 2 + ((py - self.cy) / self.ry) ** 2 <= 1.0
 
-    def check(self, box, what='layer', t=None):
+    def check(self, box: tuple[float, float, float, float], what: str = 'layer', t: float | None = None) -> None:
         """Raise ValueError if the box (x0, y0, x1, y1) touches the face oval; the message names `what`, the box, the
         zone and, when `t` is given, the time in seconds. Returns None when the box is clear."""
         if self.hits(box):
@@ -72,7 +74,7 @@ class FaceZone:
                              ' — move it above the cap, below the chin or beside the head')
 
 
-def protect_face(canvas, pre, zone, feather=18):
+def protect_face(canvas: np.ndarray, pre: np.ndarray, zone: FaceZone, feather: float = 18) -> None:
     """Put the face oval back exactly as it was before the overlay FX were drawn."""
     m = zone.mask(canvas.shape[0], canvas.shape[1], feather)
     canvas[:] = canvas * (1 - m) + pre * m
