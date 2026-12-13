@@ -6,8 +6,9 @@ Runs fix() on every frame of the A-roll `source.mp4` (1080x1920, 30 fps) with th
 video `alpha.mkv`, and writes the repaired frames to `out.mp4` (x264 veryfast, CRF 12, yuv420p, no audio). It stops at the shorter of
 the two videos, writes the logo pixel count of every frame to `out.mp4.log.json` and prints how many frames it read and how many
 had a count of 250 or more (that 250 is fixed here, not the `thr` of fix())."""
+from __future__ import annotations
 import cv2, numpy as np, subprocess, json, sys
-def fix(f, al, thr=250):
+def fix(f: np.ndarray, al: np.ndarray, thr: int = 250) -> tuple[np.ndarray, int]:
     """Paint over the white logo on the cap crown of one frame. `f` is a BGR uint8 1080x1920 frame and `al` the person's alpha (uint8,
     above 140 counts as the person). Only the box y 380-700, x 250-800 is looked at. In each column the crown runs from 3 px below the
     top of the matte to 9 px above the first red pixel under it (80 px below the top when the column has no red, up to the box edge);
