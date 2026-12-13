@@ -9,7 +9,9 @@ racks and mics, so LOOK at the flagged frames, then move `in`, add `crop` or swa
 `image` may be a file or an asset-library reference ('photo:studio-desk/2'); one that can't be found or read is flagged
 too, so a window that was never scanned can't pass as CLEAN. Exit 1 if anything is flagged.
 """
+from __future__ import annotations
 import sys, os, json, cv2, numpy as np
+from collections.abc import Sequence
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: nothing was scanned, so don't report CLEAN
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASCADE = 'haarcascade_frontalface_default.xml'   # models/ first, else the copy in OpenCV's own data folder
@@ -25,7 +27,7 @@ if not cascade:   # an empty classifier stops every scan with "(-215:Assertion f
 casc = cv2.CascadeClassifier(cascade)
 sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 
-def source(ref):
+def source(ref: str) -> str | None:
     """The file to scan for a scene's `image`: the path itself, or the library file a reference such as
     'photo:studio-desk/2' points to (engine/assets.py, resolved the way the renderer does). None if neither exists."""
     if os.path.exists(ref): return ref
@@ -36,7 +38,7 @@ def source(ref):
         return path if isinstance(path, str) and os.path.exists(path) else None
     return None
 
-def faces(img, crop):
+def faces(img: np.ndarray, crop: Sequence[float] | None) -> int:
     """How many frontal faces the cascade finds in img (a BGR frame), after cutting out `crop` = [x0, y0, x1, y1] as fractions of the
     width and height (None: the whole frame). The frame is scaled to 960 px wide first, so the 48 px minimum face means the same on every frame."""
     if crop:
