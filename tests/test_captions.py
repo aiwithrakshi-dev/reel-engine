@@ -174,14 +174,24 @@ class PickKey(unittest.TestCase):
 class FindFont(unittest.TestCase):
     """_find: the first font folder that has the file wins; a miss names the file and the folders searched."""
 
-    def test_first_folder_with_the_file_wins_and_empty_entries_are_skipped(self):
+    def test_first_folder_with_the_file_wins(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
             for d in (a, b):
                 open(os.path.join(d, 'F.ttf'), 'w').close()
             open(os.path.join(b, 'Only_b.ttf'), 'w').close()
-            with mock.patch.object(captions, 'FONT_DIRS', ['', a, b]):
+            with mock.patch.object(captions, 'FONT_DIRS', [a, b]):
                 self.assertEqual(_find('F.ttf'), os.path.join(a, 'F.ttf'))
                 self.assertEqual(_find('Only_b.ttf'), os.path.join(b, 'Only_b.ttf'))
+
+    def test_an_empty_folder_entry_is_not_the_current_folder(self):
+        # an unset folder (such as a missing environment variable) is '' in FONT_DIRS; joined with the file name it would
+        # find a font that happens to sit in the working folder
+        with tempfile.TemporaryDirectory() as here, tempfile.TemporaryDirectory() as a:
+            open(os.path.join(here, 'F.ttf'), 'w').close()
+            open(os.path.join(a, 'F.ttf'), 'w').close()
+            old = os.getcwd(); self.addCleanup(os.chdir, old); os.chdir(here)
+            with mock.patch.object(captions, 'FONT_DIRS', ['', a]):
+                self.assertEqual(_find('F.ttf'), os.path.join(a, 'F.ttf'))
 
     def test_missing_font_names_the_file_and_the_folders(self):
         with tempfile.TemporaryDirectory() as a:
