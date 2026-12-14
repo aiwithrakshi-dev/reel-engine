@@ -7,7 +7,7 @@ They need only NumPy and OpenCV (what hooks.py already imports): the frames are 
 ffmpeg. They check how the hooks are wired together, not how any hook looks, so adding or retuning a hook does not
 break them. The rule behind pick_hook is the one in the skill: a reel never repeats a recent hook.
 """
-import os, sys, unittest
+import os, random, sys, unittest
 
 import numpy as np
 
@@ -108,6 +108,78 @@ class PickHook(unittest.TestCase):
     def test_an_unknown_energy_raises_keyerror(self):
         with self.assertRaises(KeyError):
             hooks.pick_hook('wild', [])
+
+
+class Blocks(unittest.TestCase):
+    """hooks._blocks: the solid squares that the mosaic and glitch hooks scatter. Same seed, same squares."""
+
+    def blank(self):
+        return np.zeros((hooks.H, hooks.W, 3), np.float32)
+
+    def test_a_seed_repeats_the_blocks_and_another_seed_moves_them(self):
+        a, b, c = self.blank(), self.blank(), self.blank()
+        hooks._blocks(a, random.Random(5), 6, 120, 900, 320, 1200)
+        hooks._blocks(b, random.Random(5), 6, 120, 900, 320, 1200)
+        hooks._blocks(c, random.Random(6), 6, 120, 900, 320, 1200)
+        self.assertTrue(np.array_equal(a, b))
+        self.assertFalse(np.array_equal(a, c))
+
+    def test_zero_blocks_leave_the_frame_alone(self):
+        f = noise_frame(1); before = f.copy()
+        hooks._blocks(f, random.Random(0), 0, 120, 900, 320, 1200)
+        self.assertTrue(np.array_equal(f, before))
+
+    def test_one_block_is_one_square_of_the_listed_size_and_colour_on_the_6_px_grid(self):
+        for side in (18, 30):
+            for seed in range(10):
+                f = self.blank()
+                hooks._blocks(f, random.Random(seed), 1, 120, 900, 320, 1200, sizes=(side,), cols=[(10, 20, 30)])
+                ys, xs = np.nonzero(f.any(axis=2))
+                self.assertEqual((ys.max() - ys.min() + 1, xs.max() - xs.min() + 1), (side, side), (side, seed))
+                self.assertEqual((ys.min() % 6, xs.min() % 6), (0, 0), (side, seed))
+                self.assertEqual(np.unique(f[ys, xs], axis=0).tolist(), [[10, 20, 30]], (side, seed))
+
+    def test_squares_start_inside_the_box_and_use_only_the_listed_colours(self):
+        f = self.blank()
+        hooks._blocks(f, random.Random(2), 40, 120, 900, 320, 1200)
+        ys, xs = np.nonzero(f.any(axis=2))
+        self.assertGreaterEqual(xs.min(), 120); self.assertGreaterEqual(ys.min(), 318)
+        self.assertLessEqual(xs.max(), 900 + 42); self.assertLessEqual(ys.max(), 1200 + 42)
+        used = {tuple(int(v) for v in px) for px in np.unique(f[ys, xs], axis=0)}
+        self.assertTrue(used <= {tuple(c) for c in hooks.BLOCKS}, used)
+
+
+class Scale(unittest.TestCase):
+    """hooks._scale: a copy of the frame zoomed about a point."""
+
+    def test_scale_one_is_a_copy_with_the_same_pixels(self):
+        f = noise_frame(2); before = f.copy()
+        out = hooks._scale(f, 1.0)
+        self.assertTrue(np.array_equal(out, f))
+        self.assertIsNot(out, f)
+        self.assertTrue(np.array_equal(f, before))
+
+    def test_the_input_is_not_changed_and_the_shape_and_type_are_kept(self):
+        f = noise_frame(3); before = f.copy()
+        for s, blur in ((0.92, 0), (1.06, 4)):
+            out = hooks._scale(f, s, blur=blur)
+            self.assertEqual((out.shape, out.dtype), (f.shape, f.dtype))
+            self.assertTrue(np.array_equal(f, before))
+
+    def test_the_centre_point_stays_where_it_is(self):
+        f = noise_frame(4)
+        for cx, cy in ((540, 960), (300, 700)):
+            out = hooks._scale(f, 2.0, cx, cy)
+            self.assertTrue(np.allclose(out[cy, cx], f[cy, cx]), (cx, cy))
+        self.assertFalse(np.array_equal(hooks._scale(f, 2.0), f))
+
+    def test_a_flat_frame_stays_flat_even_where_the_border_is_repeated_and_blurred(self):
+        flat = np.full((hooks.H, hooks.W, 3), 77.0, np.float32)
+        self.assertTrue(np.allclose(hooks._scale(flat, 0.9, blur=5), 77.0))
+
+    def test_blur_smooths_a_noisy_frame(self):
+        f = noise_frame(5)
+        self.assertLess(hooks._scale(f, 1.0, blur=3).std(), f.std() / 2)
 
 
 if __name__ == '__main__':
