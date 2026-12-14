@@ -13,7 +13,7 @@ import argparse, json, os, re, subprocess, sys, tempfile, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from reel_package import slugify, iso_date, fmt, caption_html, qc_html, _read, _write, _load_json
+from reel_package import slugify, iso_date, fmt, caption_html, qc_html, timeline_html, _read, _write, _load_json
 
 
 class Slugify(unittest.TestCase):
@@ -114,6 +114,55 @@ class QcHtml(unittest.TestCase):
             ['Resolution 1080×1920', 'PASS', '1080×1920'],
             ['60 fps (constant)', 'PASS', '60/1, 900 frames for 15.00 s'],
             ['Loudness −14 LUFS ±1', 'FIX', '-16.2 LUFS']])
+
+
+class TimelineHtml(unittest.TestCase):
+    """timeline_html: the edit-timeline Doc built from a job. Needs no media; fix_words comes from template_render."""
+    JOB = {'hook': 'neg_flash', 'duration': 2.5, 'flash': [2.0], 'banner': [6.0, 7.0, 'T', 'S'],
+           'headlines': [{'label': 'NEW', 'label_t': 1.0, 'big': 'CLAUDE', 'big_t': 1.5}],
+           'scenes': [{'t0': 3.0, 't1': 5.0, 'title': 'Title', 'sub': 'Sub', 'kicker': 'K', 'items': ['a', 'b'], 'image': '/x/pic.png'}],
+           'words': [['hello', 0.1, 0.3], ['world', 0.4, 0.7], ['later', 2.2, 2.4], ['gone', 5.0, 5.2]]}
+    SPEC = {'palette': {'accent': '#E3121B'}}
+
+    def page(self, job=None, title='Reel', meta=None, qc=None):
+        return timeline_html(title, dict(self.JOB, **(job or {})), self.SPEC, meta or {}, qc)
+
+    def events(self, page):
+        return re.findall(r'<td>([^<]*)</td><td class="k">([^<]*)</td><td>([^<]*)</td>', page)
+
+    def words(self, page):
+        return re.findall(r'<tr><td>([^<]*)</td><td>([^<]*)</td></tr>', page)
+
+    def test_every_event_is_listed_in_time_order_with_the_scene_detail(self):
+        self.assertEqual(self.events(self.page()), [
+            ('0:00.00', 'HOOK', 'neg_flash (accent #E3121B) + impact SFX'), ('0:01.00', 'LABEL', 'NEW'),
+            ('0:01.50', 'HEADLINE', 'CLAUDE'), ('0:02.00', 'FLASH', 'full-colour word flash'),
+            ('0:03.00', 'SCENE 1 IN', 'K \u00b7 Title \u00b7 Sub \u00b7 pic.png \u00b7 tree: a / b'),
+            ('0:05.00', 'SCENE 1 OUT', 'back to talking head'), ('0:06.00', 'BANNER', 'T / S')])
+
+    def test_words_are_grouped_by_second_and_cut_at_the_duration(self):
+        page = self.page()
+        self.assertEqual(self.words(page), [('0:00.00', 'hello world'), ('0:02.00', 'later')])
+        self.assertNotIn('gone', page)
+
+    def test_words_can_be_the_path_of_a_utf_8_json_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'words.json')
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump([[KANNADA, 0.2, 0.6]], f, ensure_ascii=False)
+            self.assertEqual(self.words(self.page({'words': path})), [('0:00.00', KANNADA)])
+
+    def test_the_title_and_the_meta_table_are_escaped(self):
+        page = self.page(title='A <b> title', meta={'Re<el': 'x & y'})
+        self.assertIn('<h1>A &lt;b&gt; title', page)
+        self.assertIn('<th>Re&lt;el</th><td>x &amp; y</td>', page)
+        self.assertNotIn('<b>', page)
+
+    def test_the_qc_table_is_added_only_when_a_report_is_given(self):
+        report = QcHtml.REPORT
+        self.assertIn(qc_html(report), self.page(qc=report))
+        self.assertNotIn('<h2>QC', self.page())
+        self.assertIn('<h2>Rules applied</h2>', self.page())
 
 
 KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 \u2705'     # Kannada, an em dash and an emoji: the characters a caption can hold
