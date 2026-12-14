@@ -106,5 +106,92 @@ class BrokenLog(unittest.TestCase):
             memory.suggest('high')
 
 
+class WriteContext(unittest.TestCase):
+    """write_context: memory/CONTEXT.md, the digest every agent reads first, rebuilt from the log, drive_index.json and lessons.md.
+    The memory folder is a temporary one, so memory/ in the repo is never read or written."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.mem = os.path.join(tmp.name, 'memory'); os.makedirs(self.mem)
+        for name, value in (('MEM', self.mem), ('LOG', os.path.join(self.mem, 'content_log.json')),
+                            ('LESSONS', os.path.join(self.mem, 'lessons.md')), ('CTX', os.path.join(self.mem, 'CONTEXT.md'))):
+            patch = mock.patch.object(memory, name, value); patch.start(); self.addCleanup(patch.stop)
+
+    def put(self, name, text):
+        with open(os.path.join(self.mem, name), 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def log(self, reels):
+        self.put('content_log.json', json.dumps({'reels': reels}, ensure_ascii=False))
+
+    def context(self):
+        path = memory.write_context()
+        self.assertEqual(path, memory.CTX)
+        with open(path, 'rb') as f:
+            return f.read().decode('utf-8')
+
+    def reel(self, n, **kw):
+        return dict({'date': f'2026-11-{30 - n:02d}', 'title': f'Reel {n}', 'hook': 'neg_flash', 'template': 1}, **kw)
+
+    def test_every_template_has_a_row_and_the_file_ends_with_a_newline(self):
+        text = self.context()
+        self.assertTrue(text.startswith('# Reel engine memory'))
+        self.assertTrue(text.endswith('\n'))
+        for n, t in TEMPLATES.items():
+            self.assertIn(f"| /temp-{n} | {t['name']} |", text)
+
+    def test_only_the_fifteen_newest_reels_are_listed_newest_first(self):
+        self.log([self.reel(n) for n in range(20)])
+        text = self.context()
+        self.assertIn('| 2026-11-30 | Reel 0 |', text)
+        self.assertIn('| 2026-11-16 | Reel 14 |', text)
+        self.assertNotIn('Reel 15', text)
+        self.assertLess(text.index('Reel 0 '), text.index('Reel 14 '))
+
+    def test_a_kannada_title_and_a_drive_link_are_written_as_utf_8(self):
+        title = '\u0cb9\u0cc7\u0c97\u0cc6 \u2014 \u2705'
+        self.log([self.reel(0, title=title, drive={'folder': 'https://drive.example/folder1'})])
+        text = self.context()
+        self.assertIn(f'| {title} |', text)
+        self.assertIn('| https://drive.example/folder1 |', text)
+
+    def test_the_hooks_of_the_last_five_reels_are_listed_as_blocked(self):
+        self.log([self.reel(n, hook=h) for n, h in enumerate(['a_hook', 'b_hook', 'c_hook', 'd_hook', 'e_hook', 'f_hook'])])
+        line = next(l for l in self.context().splitlines() if l.startswith('- Blocked hooks'))
+        for h in ('a_hook', 'e_hook'):
+            self.assertIn(f'`{h}`', line)
+        self.assertNotIn('f_hook', line)
+
+    def test_an_empty_log_says_nothing_is_blocked(self):
+        self.assertIn('- Blocked hooks (last 5): none', self.context())
+
+    def test_the_drive_section_comes_from_drive_index_json(self):
+        self.put('drive_index.json', json.dumps({'social_media_root': {'url': 'https://drive.example/root', 'id': 'R1'},
+                                                 'months': {'2026-11 November': 'M1'}, 'days': {'Day 30': 'D1'}}))
+        text = self.context()
+        self.assertIn('## Google Drive', text)
+        self.assertIn('https://drive.example/root (id `R1`)', text)
+        self.assertIn('2026-11 November `M1`', text)
+        self.assertIn('Day 30 `D1`', text)
+        self.assertIn('not built yet', text)
+
+    def test_a_missing_or_unreadable_drive_index_leaves_the_section_out(self):
+        self.assertNotIn('## Google Drive', self.context())
+        self.put('drive_index.json', '{not json')
+        self.assertNotIn('## Google Drive', self.context())
+
+    def test_lessons_are_copied_in_or_none_yet_is_said(self):
+        self.assertTrue(self.context().rstrip().endswith('- (none yet)'))
+        self.put('lessons.md', '\n- 2026-11-20: keep the room background\n- second lesson\n\n')
+        text = self.context()
+        self.assertTrue(text.endswith('keep applying)\n- 2026-11-20: keep the room background\n- second lesson\n'))   # blank lines around the lessons are dropped
+        self.assertNotIn('(none yet)', text)
+
+    def test_the_memory_folder_is_created_when_it_does_not_exist(self):
+        fresh = os.path.join(os.path.dirname(self.mem), 'new_memory')
+        with mock.patch.object(memory, 'MEM', fresh), mock.patch.object(memory, 'CTX', os.path.join(fresh, 'CONTEXT.md')):
+            self.assertEqual(memory.write_context(), os.path.join(fresh, 'CONTEXT.md'))
+        self.assertTrue(os.path.isfile(os.path.join(fresh, 'CONTEXT.md')))
+
+
 if __name__ == '__main__':
     unittest.main()
