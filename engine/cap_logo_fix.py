@@ -55,4 +55,6 @@ if __name__=='__main__':
         ok,f=v.read(); ok2,al=a.read()
         if not ok or not ok2: break
         g,n=fix(f,al[...,0]); log.append(n); ff.stdin.write(g.tobytes()); i+=1
-    ff.stdin.close(); ff.wait(); json.dump(log,open(out+'.log.json','w')); print('frames',i,'fixed',sum(1 for n in log if n>=250))
+    ff.stdin.close(); ff.wait()
+    with open(out+'.log.json','w') as lf: json.dump(log,lf)
+    print('frames',i,'fixed',sum(1 for n in log if n>=250))
