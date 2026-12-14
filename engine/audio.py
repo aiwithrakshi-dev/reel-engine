@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from islands import snapped
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 SR = 48000; WD = _os.environ.get('REEL_REEL_DIR', '/home/claude/work') + '/'  # per-reel folder (words_final.json, sfx)
-WK = json.load(open(WD + 'words_final.json')); wt = lambda k: WK[k]
+with open(WD + 'words_final.json', encoding='utf-8') as wf: WK = json.load(wf)
+wt = lambda k: WK[k]
 J = [s[2] for s in snapped()][1:]; VO_END = snapped()[-1][3]; END_T = round(VO_END + 0.82, 2); HIT_T = VO_END + 0.28
 N = int(END_T * SR) + SR // 10
 F = lambda t: int(round(t * 30)); fr = lambda f: f / 30.0
@@ -191,7 +192,7 @@ fl = int(SR / 30); Le, Re = [], []
 for q in range(0, n, fl):
     Le.append(float(np.sqrt(np.mean((b[q:q + fl] * gl[q:q + fl]) ** 2)))); Re.append(float(np.sqrt(np.mean((b[q:q + fl] * gr[q:q + fl]) ** 2))))
 mx = max(Le + Re) + 1e-9
-json.dump({'L': [x / mx for x in Le], 'R': [x / mx for x in Re]}, open(WD + 'pan_env.json', 'w'))
+with open(WD + 'pan_env.json', 'w') as pf: json.dump({'L': [x / mx for x in Le], 'R': [x / mx for x in Re]}, pf)
 sf.write(WD + 'broll_pan.wav', br, SR, subtype='PCM_24')
 sf.write(WD + 'sfx.wav', sfx, SR, subtype='PCM_24')
 
