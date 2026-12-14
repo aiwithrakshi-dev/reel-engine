@@ -26,10 +26,14 @@ os.makedirs(a.out, exist_ok=True)
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
 
 def get(url: str, path: str) -> bool:
-    """Download url to path with curl; True only for an HTTP 200 that left more than 2000 bytes (smaller is an error page or a tracking pixel)."""
+    """Download url to path with curl; True only for an HTTP 200 that left more than 2000 bytes (smaller is an error page or a tracking pixel).
+    Otherwise False and nothing is left at `path`: curl saves a 404 page or a half-finished download there, and the main loop skips a path
+    that exists, so it would stay in the folder as a fake mNN.jpg and a rerun would never fetch it again."""
     try: r = subprocess.run(['curl', '-sS', '-L', '-m', '40', '-A', UA, '-o', path, '-w', '%{http_code}', url], capture_output=True, text=True)
     except FileNotFoundError: sys.exit('fetch_media.py needs curl on the PATH to download the page and the media')
-    return r.stdout.strip() == '200' and os.path.exists(path) and os.path.getsize(path) > 2000
+    ok = r.stdout.strip() == '200' and os.path.exists(path) and os.path.getsize(path) > 2000
+    if not ok and os.path.exists(path): os.remove(path)
+    return ok
 
 page = os.path.join(a.out, '_page.html')
 if not get(a.url, page): sys.exit(f'could not fetch {a.url}')
