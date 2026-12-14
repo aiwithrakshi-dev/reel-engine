@@ -10,11 +10,12 @@ _wrap gets a stand-in font that only has getlength(). Nothing is written to disk
 because _paste clips to the module's W and H.
 """
 import os, sys, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFont
 import ref_devices as rd
 
 W, H = rd.W, rd.H
@@ -160,6 +161,69 @@ class Wrap(unittest.TestCase):
             for line in rd._wrap(text, self.f, maxw):
                 self.assertLessEqual(self.f.getlength(line), maxw, (maxw, line))
             self.assertEqual(' '.join(rd._wrap(text, self.f, maxw)), text)   # nothing lost or reordered
+
+
+class Card(unittest.TestCase):
+    """_card: one news card as an RGBA image. Drawn with PIL's built-in font (the real card fonts are not needed), so the
+    tests look at where things are and what colour they are, not at the letter shapes."""
+    def setUp(self):
+        patch = mock.patch.object(rd, 'font', lambda *a, **k: ImageFont.load_default()); patch.start(); self.addCleanup(patch.stop)
+
+    def red(self, im):
+        a = np.asarray(im).astype(int)
+        return (abs(a[..., 0] - 0xE3) < 12) & (abs(a[..., 1] - 0x12) < 12) & (abs(a[..., 2] - 0x1B) < 12) & (a[..., 3] > 200)
+
+    def dark(self, im):
+        a = np.asarray(im)
+        return (a[..., 0] < 60) & (a[..., 3] > 200)
+
+    def test_the_image_is_the_card_plus_40_px_for_the_shadow_and_its_corner_is_clear(self):
+        im = rd._card(300, 200, 'Short title', 'Breaking')
+        self.assertEqual((im.size, im.mode), ((340, 240), 'RGBA'))
+        self.assertEqual(np.asarray(im)[0, 0].tolist(), [0, 0, 0, 0])
+
+    def test_the_card_is_opaque_off_white_away_from_the_text(self):
+        a = np.asarray(rd._card(300, 200, 'Short title', 'Breaking'))
+        self.assertEqual(a[210, 310].tolist(), [246, 246, 248, 255])      # bottom right, inside the card
+
+    def test_the_shadow_is_offset_down_and_right_and_fades_with_distance(self):
+        alpha = np.asarray(rd._card(300, 200, 'Short title', 'Breaking'))[..., 3].astype(int)
+        # the card covers x 20..320, y 20..220; the shadow is the same box moved 4 px right and 8 px down, blurred
+        self.assertGreater(alpha[221, 150], alpha[230, 150])
+        self.assertGreater(alpha[230, 150], alpha[239, 150])
+        self.assertGreater(alpha[239, 150], 0)
+        self.assertGreater(alpha[221, 150], alpha[19, 150])      # heavier under the card than above it
+        self.assertGreater(alpha[120, 321], alpha[120, 19])      # and heavier to the right than to the left
+
+    def test_the_sub_line_is_red_capitals_at_the_top_left_and_nothing_red_is_at_the_top_right_without_new(self):
+        red = self.red(rd._card(300, 200, 'Short title', 'Breaking'))
+        ys, xs = np.nonzero(red)
+        self.assertGreater(red.sum(), 0)
+        self.assertTrue((ys.min() >= 36) and (ys.max() < 66) and (xs.min() >= 44), (ys.min(), ys.max(), xs.min()))
+        self.assertEqual(red[:, 300 - 70:].sum(), 0)
+
+    def test_new_adds_a_red_sticker_at_the_top_right(self):
+        plain, sticker = self.red(rd._card(300, 200, 'Short title', 'Breaking')), self.red(rd._card(300, 200, 'Short title', 'Breaking', new=True))
+        self.assertGreater(sticker[:80, 300 - 70:].sum(), 1000)
+        self.assertGreater(sticker.sum(), plain.sum())
+
+    def test_the_sub_line_is_set_in_capitals(self):
+        self.assertTrue(np.array_equal(self.red(rd._card(300, 200, 'Short title', 'Breaking')), self.red(rd._card(300, 200, 'Short title', 'BREAKING'))))
+
+    def lines(self, mask):
+        """How many separate bands of text rows the mask has (the lines are 42 px apart, far more than a glyph is tall)."""
+        rows = mask.any(axis=1)
+        return int(rows[0]) + int((rows[1:] & ~rows[:-1]).sum())
+
+    def test_the_title_starts_under_the_sub_line_and_a_long_title_wraps_onto_more_lines_inside_the_card(self):
+        short = self.dark(rd._card(300, 200, 'Short title', 'Breaking'))
+        long = self.dark(rd._card(300, 200, 'A much longer title that has to wrap onto several lines of the card', 'Breaking'))
+        self.assertEqual((self.lines(short), self.lines(long)), (1, 2))
+        starts = np.flatnonzero(long.any(axis=1) & ~np.concatenate(([False], long.any(axis=1)[:-1])))
+        self.assertAlmostEqual(starts[1] - starts[0], 42, delta=6)     # one line step down (glyph tops differ a little)
+        for d in (short, long):
+            self.assertGreaterEqual(np.nonzero(d)[0].min(), 66)
+        self.assertLess(np.nonzero(long)[0].max(), 200 + 20)      # still inside the card
 
 
 class FaceGrid(unittest.TestCase):
