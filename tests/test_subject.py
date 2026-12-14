@@ -8,7 +8,7 @@ They need numpy and OpenCV. Importing subject.py reads chair_mask.png, so the mo
 empty (all-black) 1920x1080 mask, under the name subject_under_test; the real mask is never needed. Tests that want a chair swap in
 their own CHAIR / CHAIR_D arrays for the duration of the test. No fonts, no video and nothing left on disk.
 """
-import importlib.util, os, sys, tempfile, unittest
+import importlib.util, os, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
