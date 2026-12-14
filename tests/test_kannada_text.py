@@ -7,7 +7,8 @@ They need only NumPy and Pillow (what kannada_text.py already imports): no fonts
 clusters() has two code paths, the `regex` package's \\X when it is installed and a plain fallback when it is not, so
 the cluster tests run once for each; a machine without `regex` simply runs the fallback twice.
 """
-import os, sys, unittest
+import os, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -99,6 +100,71 @@ class HasKannada(unittest.TestCase):
     def test_plain_latin_and_empty_text_are_not_kannada(self):
         self.assertFalse(kt.has_kannada('abc 123'))
         self.assertFalse(kt.has_kannada(''))
+
+
+class FindFont(unittest.TestCase):
+    def test_first_folder_with_the_file_wins(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for d in (a, b):
+                open(os.path.join(d, 'F.ttf'), 'w').close()
+            open(os.path.join(b, 'Only_b.ttf'), 'w').close()
+            with mock.patch.object(kt, 'FONT_DIRS', [a, b]):
+                self.assertEqual(kt._find('F.ttf'), os.path.join(a, 'F.ttf'))
+                self.assertEqual(kt._find('Only_b.ttf'), os.path.join(b, 'Only_b.ttf'))
+
+    def test_an_empty_folder_entry_is_not_the_current_folder(self):
+        # an unset folder (such as a missing environment variable) is '' in FONT_DIRS; joined with the file name it would
+        # find a font that happens to sit in the working folder
+        with tempfile.TemporaryDirectory() as here, tempfile.TemporaryDirectory() as a:
+            open(os.path.join(here, 'F.ttf'), 'w').close()
+            open(os.path.join(a, 'F.ttf'), 'w').close()
+            old = os.getcwd(); self.addCleanup(os.chdir, old); os.chdir(here)
+            with mock.patch.object(kt, 'FONT_DIRS', ['', a]):
+                self.assertEqual(kt._find('F.ttf'), os.path.join(a, 'F.ttf'))
+
+    def test_a_missing_font_names_the_file_and_says_which_fonts_to_add(self):
+        with tempfile.TemporaryDirectory() as a, mock.patch.object(kt, 'FONT_DIRS', [a]):
+            with self.assertRaises(FileNotFoundError) as cm:
+                kt._find('Nope.ttf')
+        msg = str(cm.exception)
+        self.assertIn('Nope.ttf', msg)
+        self.assertIn('NotoSansKannada', msg)
+        self.assertIn('InterTight', msg)
+
+
+class FontCache(unittest.TestCase):
+    """_font: which file each script uses, which variable-font axes it sets, and that a font is opened once. PIL is
+    stubbed, so no font file is read."""
+    def setUp(self):
+        for p in (mock.patch.dict(kt._fc, clear=True),
+                  mock.patch.object(kt, '_find', side_effect=lambda name: '/fonts/' + name),
+                  mock.patch.object(kt.ImageFont, 'truetype', side_effect=lambda *a, **k: mock.MagicMock(name='font'))):
+            self.addCleanup(p.stop)
+            p.start()
+        self.truetype = kt.ImageFont.truetype
+
+    def test_kannada_uses_noto_with_the_weight_and_a_width_pinned_to_100(self):
+        f = kt._font('kn', 52, 600)
+        self.truetype.assert_called_once_with('/fonts/NotoSansKannada%5Bwdth,wght%5D.ttf', 52, layout_engine=kt.RAQM)
+        f.set_variation_by_axes.assert_called_once_with([600, 100])
+
+    def test_anything_else_uses_inter_tight_italic_with_only_the_weight(self):
+        f = kt._font('lat', 40, 500)
+        self.truetype.assert_called_once_with('/fonts/InterTight-Italic%5Bwght%5D.ttf', 40, layout_engine=kt.RAQM)
+        f.set_variation_by_axes.assert_called_once_with([500])
+
+    def test_the_same_font_is_opened_once_and_another_size_or_weight_is_a_new_one(self):
+        a = kt._font('kn', 52, 600)
+        self.assertIs(kt._font('kn', 52, 600), a)
+        self.assertEqual(self.truetype.call_count, 1)
+        self.assertIsNot(kt._font('kn', 52, 700), a)
+        self.assertIsNot(kt._font('kn', 53, 600), a)
+        self.assertEqual(self.truetype.call_count, 3)
+
+    def test_a_font_file_without_variation_axes_is_used_as_it_is(self):
+        font = mock.MagicMock(); font.set_variation_by_axes.side_effect = OSError('no axes')
+        self.truetype.side_effect = lambda *a, **k: font
+        self.assertIs(kt._font('lat', 40, 500), font)
 
 
 if __name__ == '__main__':
