@@ -1,0 +1,104 @@
+"""Tests for the two pure helpers in tools/batch_audit.py: ts() (SRT time stamps) and norm() (the word tokens the audit
+compares between the captions and what Whisper heard).
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+batch_audit.py is a script: importing it would start an audit (it reads a reel folder, loads Whisper and OpenCV). So the
+tests take only the definitions they need (ts, norm and the number-word table NUM) out of the file with `ast` and run those.
+Nothing but the standard library is needed.
+"""
+import ast, os, re, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+
+
+def _load():
+    path = os.path.join(ROOT, 'tools', 'batch_audit.py')
+    with open(path, encoding='utf-8') as f: tree = ast.parse(f.read(), path)
+    keep = [n for n in tree.body
+            if (isinstance(n, ast.FunctionDef) and n.name in ('ts', 'norm'))
+            or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'NUM' for t in n.targets))]
+    ns = {'re': re}
+    exec(compile(ast.Module(keep, []), path, 'exec'), ns)
+    return ns
+
+
+NS = _load()
+ts, norm = NS['ts'], NS['norm']
+
+
+class Timestamp(unittest.TestCase):
+    def test_zero_and_ordinary_times(self):
+        self.assertEqual(ts(0), '00:00:00,000')
+        self.assertEqual(ts(1.5), '00:00:01,500')
+        self.assertEqual(ts(61.25), '00:01:01,250')
+        self.assertEqual(ts(3661.5), '01:01:01,500')
+
+    def test_it_rounds_to_whole_milliseconds(self):
+        self.assertEqual(ts(2.0004), '00:00:02,000')
+        self.assertEqual(ts(2.0006), '00:00:02,001')
+
+    def test_rounding_up_carries_into_the_seconds_and_minutes_never_a_60(self):
+        # formatting the seconds as a float used to print 59.9996 as 00:00:60,000
+        self.assertEqual(ts(59.9996), '00:01:00,000')
+        self.assertEqual(ts(3599.9996), '01:00:00,000')
+        for x in (0.9996, 59.9996, 119.9996, 3599.9996):
+            hh, mm, rest = ts(x).split(':'); ss, ms = rest.split(',')
+            self.assertLess(int(mm), 60, x); self.assertLess(int(ss), 60, x); self.assertLess(int(ms), 1000, x)
+
+    def test_the_fields_are_zero_padded_and_the_separator_is_a_comma(self):
+        self.assertRegex(ts(7.007), r'^\d\d:\d\d:\d\d,\d\d\d$')
+        self.assertEqual(ts(7.007), '00:00:07,007')
+
+
+class Normalise(unittest.TestCase):
+    def test_lower_case_words_without_punctuation(self):
+        self.assertEqual(norm('Hello, WORLD!'), ['hello', 'world'])
+        self.assertEqual(norm(''), [])
+
+    def test_apostrophes_and_decimals_stay_inside_a_word(self):
+        self.assertEqual(norm("Don't stop."), ["don't", 'stop'])
+        self.assertEqual(norm('v2.5 is out'), ['v2.5', 'is', 'out'])
+
+    def test_a_lone_ellipsis_or_full_stop_is_not_a_word(self):
+        self.assertEqual(norm('wait ... what'), ['wait', 'what'])
+
+    def test_plus_and_percent_are_spelled_out(self):
+        self.assertEqual(norm('We got +5 and 50%'), ['we', 'got', 'plus', '5', 'and', '50', 'percent'])
+
+    def test_a_number_followed_by_x_is_split_into_the_number_and_x(self):
+        self.assertEqual(norm('3x faster'), ['3', 'x', 'faster'])
+        self.assertEqual(norm('12x'), ['12', 'x'])
+        self.assertEqual(norm('next'), ['next'])          # only a digit before the x counts
+        self.assertEqual(norm('a 2xl size'), ['a', '2xl', 'size'])      # and the x must end the word
+
+    def test_dollar_amounts_are_the_whole_number_then_dollars(self):
+        self.assertEqual(norm('Costs $5 now'), ['costs', '5', 'dollars', 'now'])
+        # the pattern used to take one digit only: $12 came out as "1 dollars 2"
+        self.assertEqual(norm('costs $12 a month'), ['costs', '12', 'dollars', 'a', 'month'])
+        self.assertEqual(norm('$50 off'), ['50', 'dollars', 'off'])
+        self.assertEqual(norm('$12.50 total'), ['12.50', 'dollars', 'total'])
+        self.assertEqual(norm('save $5.'), ['save', '5', 'dollars'])      # the full stop ends the sentence, not the number
+
+    def test_the_captions_and_whisper_wording_of_an_amount_meet_in_the_same_tokens(self):
+        self.assertEqual(norm('$12'), norm('12 dollars'))
+        self.assertEqual(norm('$12'), norm('twelve dollars'))
+        self.assertEqual(norm('$5'), norm('five dollars'))
+
+    def test_hyphens_dashes_and_arrows(self):
+        self.assertEqual(norm('a 5-second clip'), ['a', '5', 'second', 'clip'])
+        self.assertEqual(norm('a – b → c'), ['a', 'to', 'b', 'c'])
+
+    def test_number_words_zero_to_twenty_become_digits_and_larger_ones_stay_words(self):
+        self.assertEqual(norm('zero one ten eleven twenty'), ['0', '1', '10', '11', '20'])
+        self.assertEqual(norm('twenty-one'), ['20', '1'])
+        self.assertEqual(norm('thirty'), ['thirty'])
+
+    def test_spoken_and_written_numbers_meet(self):
+        self.assertEqual(norm('Top 10 tools'), norm('top ten tools'))
+        self.assertEqual(norm('5-second'), norm('five second'))
+
+
+if __name__ == '__main__':
+    unittest.main()
