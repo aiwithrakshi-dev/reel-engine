@@ -81,7 +81,7 @@ class StyleT1:
         whose peak pop box starts 6 px under the face zone and ends by y 1248) and the red edge glow (`glow`, `glow_col`)."""
         if hasattr(self, '_t1c'): return self._t1c
         from template_render import font
-        fz = self.face; job = self.job
+        job = self.job
         cap_top = int(job['face']['cap_top']); chin = int(job['face']['chin'])
         head_bottom = cap_top - 26 - int(job.get('punch_px', 0))           # nothing below this in the HEAD band
         c = dict(f_label=font('intertight-i:600', 40), f_cap=font('intertight-i:800', job.get('caption_px', 50)),
@@ -159,7 +159,6 @@ class StyleT1:
         if t >= h['big_t']:
             f30 = (t - h['big_t']) * 30.0
             step = h.get('step', 1.0)
-            n = len([L for L in bw.letters if L is not None])
             starts = [int(round(k * step)) for k in range(len(bw.letters))]
             # halftone band behind the word (head band only), 6 frames after the first letter
             j = int((t - h['big_t']) * FPS)
@@ -336,7 +335,6 @@ class StyleT1:
             self._sbg = c * (1 - C['glow']) + C['glow_col'] * C['glow']; self._skey = mkey
         c = self._sbg.copy()
         # card: fit inside x 82..942, y 400..1110, push-in over the scene
-        p = min(1.0, max(0.0, (t - sc['t0']) / max(0.1, sc['t1'] - sc['t0'])))   # transitions sample outside [t0, t1]
         cw_max, ch_max = 800, 680; ar = mw / mh
         cw, chh = (cw_max, int(cw_max / ar)) if cw_max / ar <= ch_max else (int(ch_max * ar), ch_max)
         ps_ = min(1.0, max(0.0, (t - s0) / max(0.1, (sh['dur'] if 'dur' in sh and sc.get('clips') else sc['t1'] - sc['t0']))))
@@ -346,7 +344,6 @@ class StyleT1:
         crop_w, crop_h = int(mw / z), int(mh / z)
         ox_ = int(np.clip((mw - crop_w) / 2 + dx * mw, 0, mw - crop_w))
         mc = m[(mh - crop_h) // 2:(mh - crop_h) // 2 + crop_h, ox_:ox_ + crop_w]
-        key = None
         card = rounded_card(mc, cw, chh, r=30, border=6, border_col='#E3121B', shadow=True)
         a = max(0, int(round((t - sc['t0']) * FPS))); ps = [0.0, 0.62, 1.06, 1.0][min(a, 3)] if a < 4 else 1.0
         if k > 0:   # quick cut inside the scene: 3-frame scale kick instead of a re-pop
