@@ -62,10 +62,10 @@ x, _ = sf.read(wav, dtype='float32'); segs, _ = m.transcribe(x, beam_size=3, lan
 NUM = {w: str(i) for i, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
 def norm(txt: str) -> list[str]:
     """`txt` as a list of lower-case word tokens for the caption-vs-speech comparison. Captions write numbers as digits ("1x", "+",
-    "5-second") and Whisper writes words, so signs are spelled out (+ as plus, % as percent, $5 as 5 dollars, 3x as 3 x) and the number
+    "5-second") and Whisper writes words, so signs are spelled out (+ as plus, % as percent, $5 as 5 dollars and $12.50 as 12.50 dollars, 3x as 3 x) and the number
     words zero to twenty become digits."""
     t = txt.lower().replace('+', ' plus ').replace('%', ' percent ').replace('–', ' to ').replace('-', ' ').replace('→', ' ')
-    t = re.sub(r'(\d)x\b', r'\1 x', t); t = re.sub(r'\$(\d)', r'\1 dollars ', t)
+    t = re.sub(r'(\d)x\b', r'\1 x', t); t = re.sub(r'\$(\d+(?:\.\d+)?)', r'\1 dollars ', t)
     toks = re.findall(r"[a-z0-9.']+", t)
     return [NUM.get(k, k).strip('.') for k in toks if k.strip('.')]
 hyp = norm(' '.join(s.text for s in segs))
