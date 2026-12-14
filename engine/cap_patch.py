@@ -52,4 +52,5 @@ for i,f in enumerate(frames()):
         f=(sh*mk+f*(1-mk)).astype(np.uint8); log.append(dict(reel_frame=i,reel_t=round(i/30,2),ref_frame=refs[i],dx=dx,dy=dy,match=round(float(mx),3)))
     ff.stdin.write(f.tobytes())
 ff.stdin.close(); ff.wait()
-json.dump(log,open('cap_patch_log.json','w'),indent=1); print('patched',[l['reel_frame'] for l in log]); print('min match',min(l['match'] for l in log))
+with open('cap_patch_log.json','w') as lf: json.dump(log,lf,indent=1)   # closed before the summary lines below
+print('patched',[l['reel_frame'] for l in log]); print('min match',min(l['match'] for l in log))
