@@ -9,13 +9,13 @@ Run from the repo root:
 They need what script_gen.py imports (NumPy, Pillow and OpenCV, through engine/captions.py and engine/hooks.py): no
 fonts, media, models or ffmpeg. Nothing is rendered, and files are only written to a temporary folder.
 """
-import json, os, sys, tempfile, unittest
+import argparse, json, os, re, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from script_gen import (read_json, load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
-                        chest_items, ig_caption, write_outputs)
+                        chest_items, ig_caption, write_outputs, build_plan, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
 
 DAY4_ISLANDS = os.path.join(ROOT, 'examples', 'day4_android_studio', 'islands_day4.py')
 
@@ -416,6 +416,91 @@ class WriteOutputs(TempDir):
         for name in ('edl.json', 'edl.csv', 'captions.srt', 'instagram_caption_draft.txt', 'plan.md'):
             with open(os.path.join(out, name), 'rb') as f: raw = f.read()
             self.assertIn(KANNADA.encode('utf-8'), raw, name)
+
+
+class BuildPlan(TempDir):
+    """build_plan on a short made-up transcript. The headlines the keyword picker chooses are not pinned (that is
+    pick_keyword's job); these tests check the plan's own arithmetic and wiring."""
+    SENTENCES = ['Claude Code just shipped three new features.', 'First it can run agents in parallel.',
+                 'Second you get a free plan.', 'Comment BUILD and I will send the full prompt.']
+
+    def transcript(self):
+        out, t = [], 0.0
+        for text in self.SENTENCES:
+            w = sent(text)
+            out += [[x, a + t, b + t] for x, a, b in w]
+            t = out[-1][2] + 0.3
+        return out
+
+    def args(self, **kw):
+        base = dict(energy='high', hook='neg_flash', hook_log=None, lang='en', business=False, brand='global')
+        return argparse.Namespace(**dict(base, **kw))
+
+    def test_the_plan_has_its_parts_and_keeps_the_asked_hook_brand_and_language(self):
+        plan = build_plan(self.transcript(), None, self.args(brand='kannada'))
+        self.assertEqual(set(plan), {'brand', 'lang', 'energy', 'hook', 'hook_sfx', 'music', 'end_t', 'headlines', 'chest_row',
+                                     'cutaways', 'jump_cut_devices', 'checks', 'loop_tip'})
+        self.assertEqual((plan['hook'], plan['hook_sfx']), ('neg_flash', HOOKS['neg_flash'][3]))
+        self.assertEqual((plan['brand'], plan['lang'], plan['energy']), ('kannada', 'en', 'high'))
+        self.assertEqual(plan['music'], MUSIC['high'])
+        self.assertEqual(build_plan(self.transcript(), None, self.args(business=True))['music'], MUSIC['business'])
+
+    def test_the_reel_ends_0_82_s_after_the_last_word(self):
+        words = self.transcript()
+        self.assertEqual(build_plan(words, None, self.args())['end_t'], round(words[-1][2] + 0.82, 2))
+
+    def test_energy_auto_is_detected_from_the_words_and_picks_the_music(self):
+        calm = sent('Remember the story about my first startup. It was a long road.')
+        self.assertEqual(detect_energy(calm), 'calm')
+        plan = build_plan(calm, None, self.args(energy='auto'))
+        self.assertEqual((plan['energy'], plan['music']), ('calm', MUSIC['calm']))
+        self.assertEqual(build_plan(calm, None, self.args(energy='high'))['energy'], 'high')
+
+    def test_headline_timing_is_typed_by_scene_change_and_hold(self):
+        plan = build_plan(self.transcript(), None, self.args())
+        self.assertGreaterEqual(len(plan['headlines']), 3)
+        for n, h in enumerate(plan['headlines']):
+            self.assertEqual(h['id'], f'h{n + 1}')
+            self.assertLessEqual(h['label_t'], h['big_t'])
+            letters = len(re.sub(r'\W', '', h['big']))
+            self.assertAlmostEqual(h['typed_t'], h['big_t'] + (letters - 1) / 30 + 2 / 30, delta=0.006)   # one frame per letter, then 2 frames
+            self.assertAlmostEqual(h['hold'], h['scene_change_t'] - h['typed_t'], delta=0.011)
+            self.assertEqual(h['ok'], h['hold'] >= 0.25)
+            self.assertEqual('fix' in h, not h['ok'])
+        self.assertEqual(plan['headlines'][-1]['scene_change_t'], plan['end_t'])
+
+    def test_a_comment_call_to_action_becomes_a_cta_card_with_the_word_after_it(self):
+        words = self.transcript()
+        plan = build_plan(words, None, self.args())
+        cards = [c for c in plan['chest_row'] if c['type'] == 'cta_card']
+        self.assertEqual([(c['text'], c['t']) for c in cards], [('BUILD', round(next(w[1] for w in words if w[0] == 'Comment'), 2))])
+
+    def test_the_six_checks_and_the_hook_check_fails_for_a_recent_hook(self):
+        log = self.path('hook_log.md', '| date | reel | hook |\n|---|---|---|\n| 2026-12-01 | a | `neg_flash` |\n')
+        free = build_plan(self.transcript(), None, self.args())['checks']
+        used = build_plan(self.transcript(), None, self.args(hook_log=log))['checks']
+        self.assertEqual(len(free), 6)
+        self.assertEqual([c[0] for c in free][-1], 'Hook `neg_flash` not used in the last 5 reels')
+        self.assertTrue(free[-1][1])
+        self.assertFalse(used[-1][1])
+        self.assertIn('neg_flash', used[-1][2])
+
+    def test_an_unasked_hook_is_a_real_one_that_is_not_in_the_last_five_reels(self):
+        recent = ['strip_slam', 'neg_flash', 'zoom_punch', 'rgb_converge', 'halftone_iris']
+        log = self.path('hook_log.md', '| date | reel | hook |\n|---|---|---|\n' + ''.join(f'| 2026-12-0{n + 1} | r | `{h}` |\n' for n, h in enumerate(recent)))
+        plan = build_plan(self.transcript(), None, self.args(hook=None, hook_log=log))
+        self.assertIn(plan['hook'], HOOKS)
+        self.assertNotIn(plan['hook'], recent)
+        self.assertEqual(plan['hook_sfx'], HOOKS[plan['hook']][3])
+
+    def test_each_island_edge_gets_one_jump_cut_device_with_its_sound(self):
+        isl = [(0, 1, 0.0, 3.0), (0, 1, 3.2, 6.0), (0, 1, 6.2, 12.0)]
+        devices = build_plan(self.transcript(), isl, self.args())['jump_cut_devices']
+        self.assertEqual([d['t'] for d in devices], [3.2, 6.2])
+        for d in devices:
+            self.assertIn(d['device'], DEVICES + ['cutaway'])
+            self.assertEqual(d['sfx'], DEVICE_SFX[d['device']])
+        self.assertEqual(build_plan(self.transcript(), None, self.args())['jump_cut_devices'], [])
 
 
 if __name__ == '__main__':
