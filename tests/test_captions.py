@@ -8,11 +8,13 @@ rendered. The rules they pin down are the caption rules in AGENTS.md / SKILL.md:
 30 characters, never on screen before the word is spoken, ASR spellings fixed from the reel's glossary.
 """
 import json, os, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from captions import chunk_words, phrases_to_chunks, write_srt, apply_glossary
+import captions
+from captions import chunk_words, phrases_to_chunks, write_srt, apply_glossary, pick_key, _clean, _find
 
 DAY4 = os.path.join(ROOT, 'examples', 'day4_android_studio')
 
@@ -127,6 +129,67 @@ class Srt(unittest.TestCase):
         chunks = chunk_words(day4_words())
         cues, long_lines = srt_check(self.write(chunks))
         self.assertEqual((cues, long_lines), (len(chunks), 0))
+
+
+class Clean(unittest.TestCase):
+    """_clean: the text of a caption word, with the pause punctuation the ASR leaves on it taken off."""
+
+    def test_strips_spaces_commas_full_stops_semicolons_and_colons_at_both_ends(self):
+        self.assertEqual(_clean(' , Hello world.; '), 'Hello world')
+        self.assertEqual(_clean(':;. ,'), '')
+
+    def test_question_and_exclamation_marks_and_ellipses_stay(self):
+        self.assertEqual(_clean('what?!'), 'what?!')
+        self.assertEqual(_clean(' wait\u2026 '), 'wait\u2026')
+
+    def test_only_the_ends_are_cleaned(self):
+        self.assertEqual(_clean('a, b'), 'a, b')
+
+    def test_upper_is_for_chip_captions(self):
+        self.assertEqual(_clean('...why...', upper=True), 'WHY')
+        self.assertEqual(_clean('free?', upper=True), 'FREE?')
+        self.assertEqual(_clean(''), '')
+
+
+class PickKey(unittest.TestCase):
+    """pick_key: which word of a chip caption gets the red box. These cases hold whatever the exact word-hint pattern is."""
+
+    def test_nothing_to_choose_from_gives_the_first_index(self):
+        self.assertEqual(pick_key([]), 0)
+        self.assertEqual(pick_key(['SAVE']), 0)
+
+    def test_the_longest_plain_word_wins(self):
+        self.assertEqual(pick_key(['make', 'cinematic', 'reels']), 1)
+
+    def test_a_digit_beats_short_words(self):
+        self.assertEqual(pick_key(['a', '4', 'to']), 1)
+
+    def test_a_capital_letter_breaks_a_tie_in_length(self):
+        self.assertEqual(pick_key(['made', 'Code']), 1)
+
+    def test_equal_scores_keep_the_first_word(self):
+        self.assertEqual(pick_key(['aaa', 'bbb']), 0)
+
+
+class FindFont(unittest.TestCase):
+    """_find: the first font folder that has the file wins; a miss names the file and the folders searched."""
+
+    def test_first_folder_with_the_file_wins_and_empty_entries_are_skipped(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for d in (a, b):
+                open(os.path.join(d, 'F.ttf'), 'w').close()
+            open(os.path.join(b, 'Only_b.ttf'), 'w').close()
+            with mock.patch.object(captions, 'FONT_DIRS', ['', a, b]):
+                self.assertEqual(_find('F.ttf'), os.path.join(a, 'F.ttf'))
+                self.assertEqual(_find('Only_b.ttf'), os.path.join(b, 'Only_b.ttf'))
+
+    def test_missing_font_names_the_file_and_the_folders(self):
+        with tempfile.TemporaryDirectory() as a:
+            with mock.patch.object(captions, 'FONT_DIRS', [a]):
+                with self.assertRaises(FileNotFoundError) as cm:
+                    _find('Nope.ttf')
+            self.assertIn('Nope.ttf', str(cm.exception))
+            self.assertIn(a, str(cm.exception))
 
 
 if __name__ == '__main__':
