@@ -1,14 +1,16 @@
 """Tests for tools/build_skill_refs.py, which splits skill/.../SKILL.md into one reference file per section: the file
-naming rule (slug), what build() produces, and that the committed references/ folder is in step with SKILL.md.
+naming rule (slug), what build() produces, how main handles its options (always against a temporary folder), and that
+the committed references/ folder is in step with SKILL.md.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They only read SKILL.md and references/. The script is run only with --check, which writes nothing, so the rulebook
-and its mirror are never touched. If test_references_are_up_to_date fails, SKILL.md was edited without regenerating:
+They only read SKILL.md and references/. The real script is run only with --check, which writes nothing, and main is
+called only with its output folder (OUT) pointed at a temporary one, so the rulebook and its mirror are never touched. If test_references_are_up_to_date fails, SKILL.md was edited without regenerating:
 run `python3 tools/build_skill_refs.py`.
 """
-import os, subprocess, sys, unittest
+import contextlib, io, os, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -74,6 +76,57 @@ class Build(unittest.TestCase):
 
     def test_building_twice_gives_the_same_files(self):
         self.assertEqual(self.files, bsr.build())
+
+
+class MainOptions(unittest.TestCase):
+    """main with OUT pointed at a temporary folder: the real references/ is never written."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.out = os.path.join(tmp.name, 'references')
+
+    def run_main(self, *args):
+        """(exit code or None, stdout, stderr) of main with the command-line `args`."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(bsr, 'OUT', self.out), mock.patch.object(sys, 'argv', ['build_skill_refs.py', *args]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try: bsr.main(); code = None
+            except SystemExit as e: code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_unknown_option_is_refused_and_writes_nothing(self):
+        for args in (('--chek',), ('bogus',), ('--check', '--force')):
+            with self.subTest(args=args):
+                code, _, err = self.run_main(*args)
+                self.assertEqual(code, 2); self.assertIn('unrecognized arguments', err)
+                self.assertFalse(os.path.exists(self.out))
+
+    def test_help_prints_the_usage_and_writes_nothing(self):
+        code, out, _ = self.run_main('--help')
+        self.assertEqual(code, 0); self.assertIn('--check', out)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_plain_run_writes_every_file_and_check_then_passes(self):
+        code, out, _ = self.run_main()
+        self.assertIsNone(code); self.assertIn(f'wrote {len(bsr.build())} files', out)
+        self.assertEqual(sorted(os.listdir(self.out)), sorted(bsr.build()))
+        code, out, _ = self.run_main('--check')
+        self.assertEqual(code, 0); self.assertIn('references up to date', out)
+
+    def test_check_reports_a_missing_file_and_changes_nothing(self):
+        self.run_main()
+        victim = os.path.join(self.out, sorted(bsr.build())[0]); os.remove(victim)
+        code, out, _ = self.run_main('--check')
+        self.assertEqual(code, 1); self.assertIn('out of date', out)
+        self.assertFalse(os.path.exists(victim))   # --check does not repair
+
+    def test_a_plain_run_deletes_a_stale_generated_file_but_keeps_the_hand_maintained_ones(self):
+        os.makedirs(self.out)
+        for name in ('zz-gone-section.md', *bsr.KEEP):
+            with open(os.path.join(self.out, name), 'w', encoding='utf-8') as f: f.write('x')
+        self.run_main()
+        self.assertFalse(os.path.exists(os.path.join(self.out, 'zz-gone-section.md')))
+        for name in bsr.KEEP: self.assertTrue(os.path.exists(os.path.join(self.out, name)), name)
 
 
 class InStepWithSkill(unittest.TestCase):
