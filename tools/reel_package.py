@@ -149,6 +149,12 @@ def main() -> None:
     pr = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.video], capture_output=True, text=True)
     try: dur = float(pr.stdout)
     except ValueError: ap.error(f"--video {a.video} cannot be read as a video ({(pr.stderr.strip().splitlines() or ['ffprobe found no duration'])[-1]})")
+    if a.thumb:   # an unreadable or too small cover used to be copied into --out first and then end in a CalledProcessError from the grid crop
+        from PIL import Image
+        try:
+            with Image.open(a.thumb) as im: cw, ch = im.size
+        except OSError as e: ap.error(f'--thumb {a.thumb} is not an image Pillow can read ({e})')
+        if cw < 1080 or ch < 1440: ap.error(f'--thumb {a.thumb} is {cw}x{ch}: the 1080x1440 profile-grid crop needs at least that much (the cover is 1080x1920)')
     if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
         import reel_outputs as RO; post = RO.read_post(a.post, RO.POST_KEYS + ('keyword',), ap.error)
     else: post = None
