@@ -29,6 +29,16 @@ if missing: sys.exit(f"{' and '.join(missing)} not found: run tools/prep_reel.py
 if not os.path.isfile(planp): sys.exit(f'{planp} not found')
 prep = load(os.path.join(rd, 'prep.json')); plan = load(planp)
 words = load(os.path.join(rd, 'words.json'))
+# prep.json and words.json are read by key and index below: a file that is not tools/prep_reel.py's output (an older run, another JSON file)
+# used to end in a KeyError, TypeError or IndexError with no hint of which file or key
+if not isinstance(prep, dict): prep_bad = ['it is not a JSON object']
+else:
+    prep_bad = [f'missing {k}' for k in ('fps', 'cuts', 'dy', 'face_src', 'face_src_c') if k not in prep]
+    if isinstance(prep.get('face_src'), dict): prep_bad += [f'missing face_src.{k}' for k in ('cap_top', 'chin', 'x0', 'x1') if k not in prep['face_src']]
+    elif 'face_src' in prep: prep_bad.append('face_src is not an object with cap_top, chin, x0 and x1')
+if prep_bad: sys.exit(f"{os.path.join(rd, 'prep.json')}:\n  " + '\n  '.join(prep_bad) + f'\n(tools/prep_reel.py writes it: run it again on the raw video to rebuild {rd})')
+if not (isinstance(words, list) and all(isinstance(w, list) and len(w) >= 3 for w in words)):
+    sys.exit(f"{os.path.join(rd, 'words.json')} must be a list of [word, start, end] entries, as tools/prep_reel.py writes it: run it again on the raw video")
 # name every missing or wrong plan.json entry at once (each one used to be a KeyError / IndexError in the maths below)
 bad = [k for k in ('hook', 'music', 'headlines') if k not in plan]
 bad += [f'headlines[{i}].{k}' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big', 'label_t', 'big_t') if k not in h]
