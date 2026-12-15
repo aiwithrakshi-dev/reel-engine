@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Write templates/temp-N/TEMPLATE.md + templates/README.md from engine/templates.py (the single source of truth)."""
-import os, sys
+import argparse, os, sys
+# no options: "--help" and a stray argument used to be ignored and rewrote templates/ all the same
+argparse.ArgumentParser(description=__doc__).parse_args()
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 from templates import TEMPLATES, SAFE
 GRID = f"""## Alignment grid (all templates)
