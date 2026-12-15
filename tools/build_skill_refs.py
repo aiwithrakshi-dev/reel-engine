@@ -6,7 +6,7 @@ just the topic it needs. SKILL.md stays the single source of truth: edit it, the
   python3 tools/build_skill_refs.py --check  # exit 1 if references/ is out of date
 """
 from __future__ import annotations
-import os, re, sys
+import argparse, os, re, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SKILL = os.path.join(ROOT, 'skill', 'aiwithrakshith-kinetic-reel-editor')
@@ -53,9 +53,14 @@ def build() -> dict[str, str]:
 def main() -> None:
     """Write the reference files (and delete generated ones SKILL.md no longer has), or with --check only report
     whether references/ is up to date, exiting 1 if not."""
+    # --help and a mistyped flag (--chek) used to be ignored and rewrote, or deleted, files in references/ as a plain run does
+    ap = argparse.ArgumentParser(description='Split SKILL.md into one reference .md file per section (skill/.../references/). '
+                                             'Without options it (re)writes them and deletes generated ones SKILL.md no longer has.')
+    ap.add_argument('--check', action='store_true', help='write nothing: report whether references/ is up to date and exit 1 if it is not')
+    a = ap.parse_args()
     files = build(); os.makedirs(OUT, exist_ok=True)
     stale = [f for f in os.listdir(OUT) if f.endswith('.md') and f not in files and f not in KEEP]
-    if '--check' in sys.argv:
+    if a.check:
         bad = stale + [k for k, v in files.items() if not os.path.exists(os.path.join(OUT, k)) or read(os.path.join(OUT, k)) != v]
         print('references up to date' if not bad else f'out of date: {bad}'); sys.exit(1 if bad else 0)
     for f in stale: os.remove(os.path.join(OUT, f))
