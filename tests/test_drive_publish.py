@@ -1,18 +1,21 @@
 """Tests for the parts of tools/drive_publish.py that need no Google account: the Drive query escaping, the find /
-folder lookups (against a fake Drive service) and publish()'s checks and --dry-run listing.
+folder lookups (against a fake Drive service), publish()'s checks and --dry-run listing, and what upload(), the real
+publish() and sync_memory() ask Drive to do (against the same kind of fake, with the media upload class stubbed).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 drive_publish.py imports the Google client libraries only inside the functions that talk to Drive, so these tests run
-without them and without network, credentials or media. The point of the checks in publish() is that a bad package is
-refused before sign-in and before any Drive folder is created.
+without them and without network, credentials or media (upload() gets a stand-in for googleapiclient.http.MediaFileUpload).
+The point of the checks in publish() is that a bad package is refused before sign-in and before any Drive folder is created.
 """
-import contextlib, io, json, os, sys, tempfile, unittest
+import contextlib, io, json, os, sys, tempfile, types, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import drive_publish as dp
+import memory
 
 
 class FakeFiles:
@@ -166,6 +169,126 @@ class PublishChecks(unittest.TestCase):
         self.assertIn('My reel — Caption', lines[2])
         self.assertIn('(Google Doc)', lines[2])
         self.assertEqual(len(lines), 3)
+
+
+class UploadFakes(unittest.TestCase):
+    """A Drive that keeps what it is asked to do. Existing files are {(parent, name): id}; created files get ids 'id1', 'id2', ..."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.tmp = tmp.name
+        self.existing, self.calls, self.media = {}, [], []
+        test = self
+        class Media:
+            def __init__(self, path, mimetype=None, resumable=False):
+                self.path, self.mimetype, self.resumable = path, mimetype, resumable; test.media.append(self)
+        http = types.ModuleType('googleapiclient.http'); http.MediaFileUpload = Media
+        pkg = types.ModuleType('googleapiclient'); pkg.http = http
+        patcher = mock.patch.dict(sys.modules, {'googleapiclient': pkg, 'googleapiclient.http': http}); patcher.start(); self.addCleanup(patcher.stop)
+        self.svc = self.fake_service()
+
+    def fake_service(self):
+        test = self
+        class Files:
+            def list(self, q, fields, spaces):
+                hits = [{'id': i, 'name': n, 'webViewLink': f'https://drive/{i}'} for (parent, n), i in test.existing.items()
+                        if f"name = '{n}'" in q and f"'{parent}' in parents" in q]
+                return _Result({'files': hits})
+            def create(self, body, fields, media_body=None):
+                test.calls.append(('create', body, media_body)); i = f'id{len(test.calls)}'
+                return _Result({'id': i, 'name': body['name'], 'webViewLink': f'https://drive/{i}'})
+            def update(self, fileId, media_body, fields):
+                test.calls.append(('update', fileId, media_body)); return _Result({'id': fileId, 'name': 'old', 'webViewLink': f'https://drive/{fileId}'})
+        class Svc:
+            def files(self): return Files()
+        return Svc()
+
+    def file(self, name='a.txt', size=3):
+        path = os.path.join(self.tmp, name)
+        with open(path, 'wb') as f: f.truncate(size)
+        return path
+
+
+class Upload(UploadFakes):
+    def test_a_new_file_is_created_in_the_parent_with_its_name(self):
+        path = self.file()
+        r = dp.upload(self.svc, path, 'cap.txt', 'P1', 'text/plain')
+        (kind, body, media), = self.calls
+        self.assertEqual((kind, body), ('create', {'name': 'cap.txt', 'parents': ['P1']}))
+        self.assertEqual((media.path, media.mimetype), (path, 'text/plain')); self.assertEqual(r['name'], 'cap.txt')
+
+    def test_as_doc_makes_a_new_file_a_google_doc(self):
+        dp.upload(self.svc, self.file(), 'Caption', 'P1', 'text/plain', as_doc=True)
+        self.assertEqual(self.calls[0][1], {'name': 'Caption', 'parents': ['P1'], 'mimeType': dp.DOC})
+
+    def test_a_file_of_that_name_already_in_the_folder_is_updated_in_place(self):
+        self.existing[('P1', 'cap.txt')] = 'OLD'
+        dp.upload(self.svc, self.file(), 'cap.txt', 'P1', 'text/plain', as_doc=True)
+        (kind, file_id, media), = self.calls
+        self.assertEqual((kind, file_id), ('update', 'OLD'))                 # no second copy, and no conversion of the existing file
+
+    def test_the_same_name_in_another_folder_is_a_new_file(self):
+        self.existing[('P2', 'cap.txt')] = 'OTHER'
+        dp.upload(self.svc, self.file(), 'cap.txt', 'P1', 'text/plain')
+        self.assertEqual(self.calls[0][0], 'create')
+
+    def test_only_files_over_5_mb_are_sent_as_a_resumable_upload(self):
+        dp.upload(self.svc, self.file('small', 5_000_000), 'a', 'P1', 'video/mp4')
+        dp.upload(self.svc, self.file('big', 5_000_001), 'b', 'P1', 'video/mp4')
+        self.assertEqual([m.resumable for m in self.media], [False, True])
+
+
+class PublishUpload(UploadFakes):
+    """publish() past its checks: the folder chain, one upload per manifest file, the links saved and the reel logged."""
+    FILES = [{'path': 'a.mp4', 'kind': 'video', 'mime': 'video/mp4'},
+             {'path': 'cap.md', 'kind': 'caption', 'mime': 'text/markdown', 'doc_title': 'My reel — Caption'},
+             {'path': 'tl.html', 'kind': 'timeline', 'mime': 'text/html', 'doc_title': 'My reel — Timeline'}]
+
+    def setUp(self):
+        super().setUp()
+        self.pkg = os.path.join(self.tmp, 'pkg'); os.makedirs(self.pkg)
+        for f in self.FILES:
+            with open(os.path.join(self.pkg, f['path']), 'w') as fh: fh.write('x')
+        with open(os.path.join(self.pkg, 'manifest.json'), 'w', encoding='utf-8') as f:
+            json.dump({'drive_path': ['Social Media', '2026-12 December'], 'files': self.FILES, 'title': 'My reel', 'date': '2026-12-01'}, f)
+        for target, fake in (('service', lambda: self.svc),):
+            patcher = mock.patch.object(dp, target, fake); patcher.start(); self.addCleanup(patcher.stop)
+        self.log = mock.patch.object(memory, 'log_reel').start(); self.addCleanup(mock.patch.stopall)
+        mock.patch.object(memory, 'write_context').start()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): self.links = dp.publish(self.pkg)
+        self.out = out.getvalue()
+
+    def test_the_folders_of_the_drive_path_are_nested_starting_from_root(self):
+        creates = [c for c in self.calls if c[0] == 'create' and c[1].get('mimeType') == dp.FOLDER]
+        self.assertEqual([(c[1]['name'], c[1]['parents']) for c in creates], [('Social Media', ['root']), ('2026-12 December', ['id1'])])
+
+    def test_each_file_is_uploaded_into_the_last_folder_as_its_doc_title_or_its_path(self):
+        files = [c for c in self.calls if c[1].get('mimeType') != dp.FOLDER]
+        self.assertEqual([(c[1]['name'], c[1]['parents']) for c in files], [('a.mp4', ['id2']), ('My reel — Caption', ['id2']), ('My reel — Timeline', ['id2'])])
+        self.assertEqual([c[1].get('mimeType') for c in files], [None, dp.DOC, dp.DOC])
+
+    def test_html_is_uploaded_as_html_a_doc_made_from_anything_else_as_plain_text_and_a_file_with_its_own_type(self):
+        self.assertEqual([m.mimetype for m in self.media], ['video/mp4', 'text/plain', 'text/html'])
+
+    def test_the_links_are_returned_by_kind_with_the_folder_link_and_saved_in_the_manifest(self):
+        self.assertEqual(set(self.links), {'video', 'caption', 'timeline', 'folder'})
+        self.assertEqual(self.links['folder'], 'https://drive/id2')
+        with open(os.path.join(self.pkg, 'manifest.json'), encoding='utf-8') as f: self.assertEqual(json.load(f)['drive'], self.links)
+
+    def test_the_reel_is_logged_to_memory_with_those_links_and_the_run_says_what_it_did(self):
+        self.log.assert_called_once(); self.assertEqual(self.log.call_args.args[0]['drive'], self.links)
+        self.assertIn('  up My reel — Caption', self.out); self.assertIn('folder: https://drive/id2', self.out)
+
+
+class SyncMemory(UploadFakes):
+    def test_context_md_goes_into_the_social_media_folder_as_a_google_doc(self):
+        os.makedirs(os.path.join(self.tmp, 'memory')); open(os.path.join(self.tmp, 'memory', 'CONTEXT.md'), 'w').close()
+        with mock.patch.object(dp, 'service', lambda: self.svc), mock.patch.object(dp, 'ROOT', self.tmp), contextlib.redirect_stdout(io.StringIO()) as out:
+            dp.sync_memory()
+        folder, doc = self.calls
+        self.assertEqual(folder[1], {'name': 'Social Media', 'mimeType': dp.FOLDER, 'parents': ['root']})
+        self.assertEqual(doc[1], {'name': 'Reel Engine — Memory', 'parents': ['id1'], 'mimeType': dp.DOC})
+        self.assertEqual(self.media[0].path, os.path.join(self.tmp, 'memory', 'CONTEXT.md')); self.assertEqual(self.media[0].mimetype, 'text/plain')
+        self.assertIn('memory doc: https://drive/id2', out.getvalue())
 
 
 if __name__ == '__main__':
