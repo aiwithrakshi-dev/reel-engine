@@ -1,4 +1,5 @@
-"""Tests for the pure caption helpers in engine/captions.py: chunking, Kannada phrase timing, glossary fixes, SRT export.
+"""Tests for the pure caption helpers in engine/captions.py: chunking, Kannada phrase timing, glossary fixes, SRT export,
+which chunk is on screen at a time, and where a caption layer lands on the canvas.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -10,11 +11,13 @@ rendered. The rules they pin down are the caption rules in AGENTS.md / SKILL.md:
 import json, os, sys, tempfile, unittest
 from unittest import mock
 
+import numpy as np
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import captions
-from captions import chunk_words, phrases_to_chunks, write_srt, apply_glossary, pick_key, _clean, _find
+from captions import chunk_words, phrases_to_chunks, write_srt, apply_glossary, pick_key, CaptionTrack, SAFE, _clean, _find, _over
 
 DAY4 = os.path.join(ROOT, 'examples', 'day4_android_studio')
 
@@ -200,6 +203,70 @@ class FindFont(unittest.TestCase):
                     _find('Nope.ttf')
             self.assertIn('Nope.ttf', str(cm.exception))
             self.assertIn(a, str(cm.exception))
+
+
+class CaptionTrackAt(unittest.TestCase):
+    """CaptionTrack.at(t) is the lookup draw() starts from; it needs no font, so the tracks here hold bare chunks."""
+    CHUNKS = [{'start': 1.0, 'end': 2.0, 'text': 'one'}, {'start': 2.0, 'end': 3.0, 'text': 'two'},
+              {'start': 4.0, 'end': 5.0, 'text': 'three'}]
+
+    def test_a_chunk_is_on_screen_from_its_start_up_to_but_not_including_its_end(self):
+        track = CaptionTrack(self.CHUNKS)
+        self.assertEqual(track.at(1.0)['text'], 'one')
+        self.assertEqual(track.at(1.999)['text'], 'one')
+        self.assertEqual(track.at(2.0)['text'], 'two')       # back-to-back chunks: the second takes over at the shared time
+
+    def test_nothing_before_the_first_between_chunks_or_after_the_last(self):
+        track = CaptionTrack(self.CHUNKS)
+        for t in (0.0, 0.999, 3.0, 3.5, 5.0, 60.0):
+            with self.subTest(t=t):
+                self.assertIsNone(track.at(t))
+
+    def test_a_hidden_span_blanks_the_captions_inside_it_only(self):
+        track = CaptionTrack(self.CHUNKS, hidden=[(1.5, 2.5)])
+        self.assertEqual(track.at(1.4)['text'], 'one')
+        self.assertIsNone(track.at(1.5))
+        self.assertIsNone(track.at(2.4))
+        self.assertEqual(track.at(2.5)['text'], 'two')       # the span is also half-open: it ends before 2.5
+
+    def test_no_chunks_means_no_captions(self):
+        self.assertIsNone(CaptionTrack([]).at(1.0))
+
+
+class Over(unittest.TestCase):
+    """_over() blends an RGBA layer (floats 0..1) onto a canvas (0..255) in place and returns the box it covered."""
+    @staticmethod
+    def layer(w, h, rgb=(1.0, 0.0, 0.0), alpha=1.0):
+        lay = np.zeros((h, w, 4), np.float32); lay[..., :3] = rgb; lay[..., 3] = alpha
+        return lay
+
+    @staticmethod
+    def canvas():
+        return np.zeros((1920, 1080, 3), np.float32)
+
+    def test_the_layer_is_centred_on_cx_with_its_bottom_edge_on_y_bottom(self):
+        c = self.canvas()
+        box = _over(c, self.layer(100, 40), cx=500, y_bottom=600)
+        self.assertEqual(box, (450, 560, 550, 600))
+        self.assertTrue((c[560:600, 450:550, 0] == 255).all())
+        self.assertEqual(float(c.sum()), 255.0 * 100 * 40)    # nothing outside the box was touched
+
+    def test_a_layer_pushed_past_either_edge_stops_at_the_safe_zone_plus_12_px_of_padding(self):
+        left = _over(self.canvas(), self.layer(100, 40), cx=0, y_bottom=600)
+        self.assertEqual((left[0], left[2]), (SAFE[0] - 12, SAFE[0] - 12 + 100))
+        right = _over(self.canvas(), self.layer(100, 40), cx=1080, y_bottom=600)
+        self.assertEqual((right[0], right[2]), (SAFE[2] + 12 - 100, SAFE[2] + 12))
+
+    def test_scale_resizes_the_layer_before_it_is_placed(self):
+        box = _over(self.canvas(), self.layer(100, 40), cx=500, y_bottom=600, scale=0.5)
+        self.assertEqual((box[2] - box[0], box[3] - box[1]), (50, 20))
+        self.assertEqual(box[3], 600)
+
+    def test_half_transparent_pixels_are_mixed_with_what_is_underneath(self):
+        c = self.canvas(); c[...] = 100.0
+        _over(c, self.layer(10, 10, rgb=(1.0, 1.0, 1.0), alpha=0.5), cx=500, y_bottom=600)
+        self.assertAlmostEqual(float(c[595, 500, 0]), 100 * 0.5 + 255 * 0.5, places=3)
+        self.assertEqual(float(c[0, 0, 0]), 100.0)
 
 
 if __name__ == '__main__':
