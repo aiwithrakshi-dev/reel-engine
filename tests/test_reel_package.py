@@ -1,6 +1,7 @@
 """Tests for the pure helpers in tools/reel_package.py: the slug that names every file in the package, the --date that
 names the Drive day folder, the m:ss.cc times in the timeline Doc, the caption checks in the caption Doc, and the QC
-table copied from qc_report.md into the timeline Doc, and the UTF-8 file helpers (_read, _write, _load_json).
+table copied from qc_report.md into the timeline Doc, the UTF-8 file helpers (_read, _write, _load_json), and the check main
+makes that --video is a readable video before it copies anything.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -8,11 +9,13 @@ Run from the repo root:
 They need only the standard library (reel_package.py imports engine/templates.py, which is plain Python): no fonts,
 media, ffmpeg or Drive, and nothing is written to disk except a few files in a temporary folder.
 """
-import argparse, json, os, re, subprocess, sys, tempfile, unittest
+import argparse, contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import reel_package
 from reel_package import slugify, iso_date, fmt, caption_html, qc_html, timeline_html, _read, _write, _load_json
 
 
@@ -166,6 +169,60 @@ class TimelineHtml(unittest.TestCase):
 
 
 KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 \u2705'     # Kannada, an em dash and an emoji: the characters a caption can hold
+
+
+class VideoCheck(unittest.TestCase):
+    """main probes --video with ffprobe before it copies or creates anything; ffprobe and the copy are fakes here."""
+
+    class Reached(Exception):
+        """Raised by the fake copy: the video check passed and the package build began."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+        self.video = os.path.join(self.dir, 'reel.mp4'); self.out = os.path.join(self.dir, 'pkg')
+        _write(self.video, 'not really a video'); _write(os.path.join(self.dir, 'cap.txt'), 'a caption')
+
+    def run_main(self, probe_result):
+        """main with the fake ffprobe answer `probe_result` (a CompletedProcess); (exit code, stderr text, ffprobe calls)."""
+        calls, err = [], io.StringIO()
+        def run(cmd, **kw):
+            calls.append(cmd); return probe_result
+        argv = ['reel_package.py', '--video', self.video, '--title', 'T', '--caption', os.path.join(self.dir, 'cap.txt'), '--out', self.out]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(reel_package.subprocess, 'run', run), \
+                mock.patch.object(reel_package.shutil, 'copy', side_effect=self.Reached), contextlib.redirect_stderr(err):
+            try: reel_package.main()
+            except SystemExit as e: return e.code, err.getvalue(), calls
+        self.fail('main returned without stopping')
+
+    def probe(self, stdout='', stderr='', code=1):
+        return subprocess.CompletedProcess(['ffprobe'], code, stdout, stderr)
+
+    def test_an_unreadable_video_stops_with_ffprobes_last_error_line(self):
+        code, err, calls = self.run_main(self.probe(stderr='reel.mp4: Invalid data found when processing input\n'))
+        self.assertEqual(code, 2)
+        self.assertIn(f'--video {self.video} cannot be read as a video (reel.mp4: Invalid data found when processing input)', err)
+
+    def test_only_the_last_line_of_a_longer_ffprobe_message_is_shown(self):
+        _, err, _ = self.run_main(self.probe(stderr='first line\nlast line\n'))
+        self.assertIn('(last line)', err); self.assertNotIn('first line', err)
+
+    def test_nothing_is_created_when_the_video_is_unreadable(self):
+        self.run_main(self.probe(stderr='broken'))
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_probe_with_no_duration_and_no_message_still_says_what_is_wrong(self):
+        for stdout in ('', 'N/A\n'):
+            with self.subTest(stdout=stdout):
+                _, err, _ = self.run_main(self.probe(stdout=stdout, code=0))
+                self.assertIn('(ffprobe found no duration)', err)
+
+    def test_the_original_file_is_probed_not_a_copy(self):
+        _, _, calls = self.run_main(self.probe(stderr='broken'))
+        self.assertEqual(calls[0][0], 'ffprobe'); self.assertEqual(calls[0][-1], self.video)
+
+    def test_a_readable_video_goes_on_to_build_the_package(self):
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0))
 
 
 class FileHelpers(unittest.TestCase):
