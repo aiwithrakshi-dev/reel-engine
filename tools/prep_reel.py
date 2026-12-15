@@ -6,7 +6,8 @@
 Writes out_dir/: aroll_tight.mp4 (source fps, pauses tightened), vo.wav (48 kHz, cleaned VO), words.json
 (reel-time [[w, s, e]]), prep.json (islands, cuts, face measurement in source px, suggested dy, duration).
 asr.json = faster-whisper output {segments: [{words: [{w, s, e}]}]} on the RAW file.
-Pauses longer than --gap are cut down to --gap; every resulting jump cut is listed in prep.json['cuts'] so the
+A pause is kept whole while the silence left after padding each word by --pad is at most --gap (a pause up to 0.54 s with the
+defaults); a longer one is cut down to 2 x --pad + 0.02 s (0.22 s). Every resulting jump cut is listed in prep.json['cuts'] so the
 render can hide it (punch-in alternation / transition). Face: OpenCV Haar on 9 frames, head box = face box widened
 to the cap and chin (verify on the contact sheet before rendering).
 """
@@ -14,8 +15,10 @@ from __future__ import annotations
 import sys, os, json, subprocess, argparse
 import numpy as np, cv2
 
-ap = argparse.ArgumentParser(); ap.add_argument('raw'); ap.add_argument('asr'); ap.add_argument('out')
-ap.add_argument('--gap', type=float, default=0.32); ap.add_argument('--pad', type=float, default=0.10)
+ap = argparse.ArgumentParser(); ap.add_argument('raw', help='the raw talking-head video'); ap.add_argument('asr', help='faster-whisper output on the raw file: {"segments": [{"words": [{"w", "s", "e"}]}]}')
+ap.add_argument('out', help='folder for aroll_tight.mp4, vo.wav, words.json and prep.json (made if missing)')
+ap.add_argument('--gap', type=float, default=0.32, help='words stay in one speech island while the silence between their padded edges is at most this many seconds; a longer pause is cut (default 0.32)')
+ap.add_argument('--pad', type=float, default=0.10, help='seconds of silence kept before and after each word (default 0.10)')
 a = ap.parse_args()
 # face model for the measurement at the end: find it now, before the ffmpeg pass, so a missing one costs nothing
 CASCADE = 'haarcascade_frontalface_default.xml'   # models/ first, else the copy in OpenCV's own data folder
