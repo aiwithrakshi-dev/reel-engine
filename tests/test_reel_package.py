@@ -171,23 +171,23 @@ class TimelineHtml(unittest.TestCase):
 KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 \u2705'     # Kannada, an em dash and an emoji: the characters a caption can hold
 
 
-class VideoCheck(unittest.TestCase):
-    """main probes --video with ffprobe before it copies or creates anything; ffprobe and the copy are fakes here."""
+class MainChecks(unittest.TestCase):
+    """main checks --video and --thumb before it copies or creates anything; ffprobe and the copy are fakes here."""
 
     class Reached(Exception):
-        """Raised by the fake copy: the video check passed and the package build began."""
+        """Raised by the fake copy: the input checks passed and the package build began."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
         self.video = os.path.join(self.dir, 'reel.mp4'); self.out = os.path.join(self.dir, 'pkg')
         _write(self.video, 'not really a video'); _write(os.path.join(self.dir, 'cap.txt'), 'a caption')
 
-    def run_main(self, probe_result):
-        """main with the fake ffprobe answer `probe_result` (a CompletedProcess); (exit code, stderr text, ffprobe calls)."""
+    def run_main(self, probe_result, *extra):
+        """main with the fake ffprobe answer `probe_result` (a CompletedProcess) and `extra` command-line arguments; (exit code, stderr text, ffprobe calls)."""
         calls, err = [], io.StringIO()
         def run(cmd, **kw):
             calls.append(cmd); return probe_result
-        argv = ['reel_package.py', '--video', self.video, '--title', 'T', '--caption', os.path.join(self.dir, 'cap.txt'), '--out', self.out]
+        argv = ['reel_package.py', '--video', self.video, '--title', 'T', '--caption', os.path.join(self.dir, 'cap.txt'), '--out', self.out, *extra]
         with mock.patch.object(sys, 'argv', argv), mock.patch.object(reel_package.subprocess, 'run', run), \
                 mock.patch.object(reel_package.shutil, 'copy', side_effect=self.Reached), contextlib.redirect_stderr(err):
             try: reel_package.main()
@@ -196,6 +196,10 @@ class VideoCheck(unittest.TestCase):
 
     def probe(self, stdout='', stderr='', code=1):
         return subprocess.CompletedProcess(['ffprobe'], code, stdout, stderr)
+
+
+class VideoCheck(MainChecks):
+    """--video is probed with ffprobe from the original file, before anything is written."""
 
     def test_an_unreadable_video_stops_with_ffprobes_last_error_line(self):
         code, err, calls = self.run_main(self.probe(stderr='reel.mp4: Invalid data found when processing input\n'))
@@ -221,6 +225,40 @@ class VideoCheck(unittest.TestCase):
         self.assertEqual(calls[0][0], 'ffprobe'); self.assertEqual(calls[0][-1], self.video)
 
     def test_a_readable_video_goes_on_to_build_the_package(self):
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0))
+
+
+class ThumbCheck(MainChecks):
+    """--thumb must be an image Pillow can read and big enough for the 1080x1440 profile-grid crop (y 240 to 1680 of the cover)."""
+
+    def run_thumb(self, path):
+        return self.run_main(self.probe(stdout='12.5\n', code=0), '--thumb', path)
+
+    def image(self, size, name='cover.jpg'):
+        from PIL import Image
+        path = os.path.join(self.dir, name); Image.new('RGB', size).save(path); return path
+
+    def test_a_file_that_is_not_an_image_stops_before_anything_is_copied(self):
+        bad = os.path.join(self.dir, 'cover.jpg'); _write(bad, 'not an image')
+        code, err, _ = self.run_thumb(bad)
+        self.assertEqual(code, 2)
+        self.assertIn(f'--thumb {bad} is not an image Pillow can read', err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_cover_too_small_for_the_grid_crop_names_its_size(self):
+        for size in ((1079, 1920), (1080, 1439), (100, 100)):
+            with self.subTest(size=size):
+                code, err, _ = self.run_thumb(self.image(size))
+                self.assertEqual(code, 2)
+                self.assertIn(f'is {size[0]}x{size[1]}: the 1080x1440 profile-grid crop needs at least that much', err)
+
+    def test_covers_ffmpeg_can_crop_go_on_to_build_the_package(self):
+        for size in ((1080, 1920), (1080, 1440), (1200, 2000), (1080, 1600)):   # 1080x1600 is short of y 1680: ffmpeg clamps the crop, it does not fail
+            with self.subTest(size=size), self.assertRaises(self.Reached):
+                self.run_thumb(self.image(size))
+
+    def test_no_thumb_means_no_image_check(self):
         with self.assertRaises(self.Reached):
             self.run_main(self.probe(stdout='12.5\n', code=0))
 
