@@ -126,13 +126,19 @@ def qc_html(md: str) -> str:
 def main() -> None:
     """Check the arguments and every input file first, then build the package in --out: the reel and its thumbnails, the
     caption and timeline HTML, (with --post) the 4K master, caption.txt, DM reply and DM document, and manifest.json."""
-    ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--job')
+    ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True, help='the rendered 1080x1920 60 fps reel (MP4)')
+    ap.add_argument('--job', help="the render's job.json: hook, headlines, scenes and words for the timeline Doc")
     ap.add_argument('--template', type=int, choices=sorted(TEMPLATES), metavar='N', help='template number (1-16) when there is no --job')
-    ap.add_argument('--title', required=True); ap.add_argument('--caption'); ap.add_argument('--qc')
+    ap.add_argument('--title', required=True, help='reel title: names the package files and the Drive folder')
+    ap.add_argument('--caption', help='text file with the Instagram caption (needed unless --post is given)')
+    ap.add_argument('--qc', help='qc_report.md: copied into the package, its table is also embedded in the timeline Doc')
     ap.add_argument('--post', help='post.json: SEO caption, alt text, pinned comment, DM message + DM document spec (tools/reel_outputs.py)')
-    ap.add_argument('--no-4k', action='store_true')
-    ap.add_argument('--thumb-t', type=float); ap.add_argument('--thumb'); ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat())
-    ap.add_argument('--brand', default='global'); ap.add_argument('--out', required=True); a = ap.parse_args()
+    ap.add_argument('--no-4k', action='store_true', help='with --post, skip the 4K 60 fps master (it is the slow step)')
+    ap.add_argument('--thumb-t', type=float, help="second of the reel to take the thumbnail frame from (default: 0.6 s after the last headline's big word, else 40 percent of the way into the reel)")
+    ap.add_argument('--thumb', help='cover image (1080x1920) to use as the thumbnail instead of a frame of the reel')
+    ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat(), help='delivery date as YYYY-MM-DD (default: today); it picks the Drive day folder')
+    ap.add_argument('--brand', default='global', help='brand written into the post details and the manifest (default global)')
+    ap.add_argument('--out', required=True, help='package folder to write'); a = ap.parse_args()
     # checked before anything is copied: without a caption the package used to stop half-built with a TypeError
     if not (a.caption or a.post): ap.error('needs the Instagram caption: --caption caption.txt or --post post.json')
     missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
