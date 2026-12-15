@@ -1,5 +1,6 @@
 """Tests for the parts of tools/reel_outputs.py that test_qc_helpers.py does not cover: read_post (how a bad post.json
-is reported) and dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind).
+is reported), dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind) and the file
+check main makes before it writes anything.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -8,7 +9,7 @@ caption_checks, post_problems and dm_doc_name are tested in test_qc_helpers.py. 
 watermark font are replaced by stand-ins, so no Node, LibreOffice, font or media is needed and nothing is written outside
 a temporary folder.
 """
-import json, os, subprocess, sys, tempfile, textwrap, unittest
+import contextlib, io, json, os, subprocess, sys, tempfile, textwrap, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -65,6 +66,56 @@ class ReadPost(unittest.TestCase):
         self.write('["caption"]')
         with self.assertRaises(Stop) as cm: ro.read_post(self.path, ro.POST_KEYS, fail)
         self.assertEqual(str(cm.exception), f'{self.path}: it is not a JSON object')
+
+
+class MainFiles(unittest.TestCase):
+    """main refuses a --video or --thumb that is not a file before it makes --out or runs ffmpeg: the thumbnail step is a stand-in
+    that raises Stop, so reaching it means the file checks passed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+        self.video = os.path.join(self.dir, 'reel.mp4'); self.post = os.path.join(self.dir, 'post.json'); self.out = os.path.join(self.dir, 'out')
+        with open(self.video, 'w') as f: f.write('x')
+        with open(self.post, 'w', encoding='utf-8') as f: json.dump(POST, f)
+
+    def run_main(self, video=None, *extra):
+        err = io.StringIO()
+        argv = ['reel_outputs.py', '--video', video or self.video, '--post', self.post, '--out', self.out, *extra]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(ro, 'thumbnail', side_effect=Stop), contextlib.redirect_stderr(err):
+            try: ro.main()
+            except SystemExit as e: return e.code, err.getvalue()
+        self.fail('main returned without stopping')
+
+    def test_a_missing_video_stops_with_its_name_and_makes_nothing(self):
+        gone = os.path.join(self.dir, 'gone.mp4')
+        code, err = self.run_main(gone)
+        self.assertEqual(code, 2)
+        self.assertIn(f'file not found: --video {gone}', err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_folder_given_as_the_video_is_refused_too(self):
+        code, err = self.run_main(self.dir)
+        self.assertEqual(code, 2)
+        self.assertIn(f'file not found: --video {self.dir}', err)
+
+    def test_a_missing_thumb_is_named_too(self):
+        gone = os.path.join(self.dir, 'gone.jpg')
+        code, err = self.run_main(None, '--thumb', gone)
+        self.assertEqual(code, 2)
+        self.assertIn(f'file not found: --thumb {gone}', err)
+
+    def test_every_missing_file_is_listed_in_one_message(self):
+        v, t = os.path.join(self.dir, 'v.mp4'), os.path.join(self.dir, 't.jpg')
+        _, err = self.run_main(v, '--thumb', t)
+        self.assertIn(f'file not found: --video {v}, --thumb {t}', err)
+
+    def test_existing_files_go_on_to_the_thumbnail_step(self):
+        thumb = os.path.join(self.dir, 'cover.jpg')
+        with open(thumb, 'w') as f: f.write('x')
+        for extra in ((), ('--thumb', thumb)):
+            with self.subTest(extra=extra), self.assertRaises(Stop):
+                self.run_main(None, *extra)
+        self.assertTrue(os.path.isdir(self.out))   # the folder is made only after the checks pass
 
 
 class DmDoc(unittest.TestCase):
