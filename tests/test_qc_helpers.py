@@ -1,18 +1,20 @@
 """Tests for the pure QC helpers that decide PASS / FIX on a delivery: tools/qc_audit.py (headline holds from the
-typing logs, SRT line lengths) and tools/reel_outputs.py (the Instagram caption checks on post.json, what post.json
+typing logs, SRT line lengths, the recent hooks from hook_log.md, and how ffprobe / ffmpeg output is read) and tools/reel_outputs.py (the Instagram caption checks on post.json, what post.json
 must hold before a package is built, and the file name of the DM document).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need only the standard library and Pillow (imported by reel_outputs.py): no fonts, media, ffmpeg or Node, and
-nothing is rendered or written outside a temporary folder.
+They need only the standard library and Pillow (imported by reel_outputs.py): no fonts, media, ffmpeg or Node (the ffmpeg and
+ffprobe answers are fakes), and nothing is rendered or written outside a temporary folder.
 """
-import copy, json, os, sys, tempfile, unittest
+import copy, json, os, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import qc_audit
 from qc_audit import tlog_holds, srt_check
 from reel_outputs import caption_checks, dm_doc_name, post_problems, POST_KEYS
 
@@ -69,6 +71,84 @@ class SrtCheck(TempFiles):
     def test_exactly_30_characters_is_allowed(self):
         path = self.write('1\n00:00:00,000 --> 00:00:01,000\n' + 'x' * 30 + '\n', '.srt')
         self.assertEqual(srt_check(path), (1, 0))
+
+
+class RecentHooks(TempFiles):
+    """recent_hooks(n): the hook of each table row of hook_log.md, newest row first, so qc_audit can tell a repeated hook."""
+    LOG = ("# Hook log\n\nSome words with a `backtick` that are not in the table.\n\n"
+           "| Date | Title | Brand | Energy | Hook | Notes |\n|---|---|---|---|---|---|\n"
+           "| 2026-12-05 | Newest (/temp-1) | brand | high | `neg_flash` | music `low` |\n"
+           "| 2026-12-04 | Middle | brand | calm | `red_wipe` | |\n"
+           "| 2026-12-03 | Oldest | brand | high | `zoom_punch` | |\n")
+
+    def hooks(self, text, n=5):
+        with mock.patch.object(qc_audit, 'HOOK_LOG', self.write(text, '.md')):
+            return qc_audit.recent_hooks(n)
+
+    def test_the_hooks_come_back_newest_row_first_and_only_from_table_rows(self):
+        self.assertEqual(self.hooks(self.LOG), ['neg_flash', 'red_wipe', 'zoom_punch'])
+
+    def test_only_the_first_backticked_name_of_a_row_counts(self):
+        self.assertEqual(self.hooks(self.LOG, 1), ['neg_flash'])           # the row also has `low` in its notes
+
+    def test_n_limits_how_many_rows_are_looked_at(self):
+        self.assertEqual(self.hooks(self.LOG, 2), ['neg_flash', 'red_wipe']); self.assertEqual(self.hooks(self.LOG, 0), [])
+
+    def test_a_row_with_backticks_but_no_plain_name_is_skipped_not_an_error(self):
+        text = self.LOG.replace('| `neg_flash` | music `low` |', '| n/a, see `/temp-1` | |')
+        self.assertEqual(self.hooks(text), ['red_wipe', 'zoom_punch'])
+
+    def test_no_log_file_means_no_hooks(self):
+        with mock.patch.object(qc_audit, 'HOOK_LOG', os.path.join(tempfile.gettempdir(), 'no-such-hook-log.md')):
+            self.assertEqual(qc_audit.recent_hooks(), [])
+
+
+class Loudness(unittest.TestCase):
+    """loudness(path): (LUFS, dBFS true peak) from the Summary block at the end of ffmpeg's ebur128 output."""
+    SUMMARY = ("  Integrated loudness:\n    I:         %s LUFS\n    Threshold: -24.9 LUFS\n\n"
+               "  Loudness range:\n    LRA:         5.1 LU\n\n  True peak:\n    Peak:       %s dBFS\n")
+
+    def loud(self, stderr):
+        done = subprocess.CompletedProcess([], 0, '', stderr)
+        with mock.patch.object(qc_audit.subprocess, 'run', return_value=done) as run:
+            return qc_audit.loudness('reel.mp4'), run
+
+    def test_the_integrated_loudness_and_the_true_peak_are_read_from_the_summary(self):
+        got, run = self.loud('[Parsed_ebur128_0 @ 0x1] Summary:\n\n' + self.SUMMARY % ('-14.2', '-1.3'))
+        self.assertEqual(got, (-14.2, -1.3))
+        cmd = run.call_args.args[0]; self.assertEqual(cmd[cmd.index('-af') + 1], 'ebur128=peak=true')
+
+    def test_the_running_figures_printed_before_the_summary_are_ignored(self):
+        running = '[Parsed_ebur128_0 @ 0x1] t: 3 M: -30.0 S: -25.0 I: -20.0 LUFS LRA: 0.0 LU FTPK: -9.0 -9.0 dBFS TPK: -9.0 -9.0 dBFS\n'
+        got, _ = self.loud(running + '[Parsed_ebur128_0 @ 0x1] Summary:\n\n' + self.SUMMARY % ('-14.0', '-2.0'))
+        self.assertEqual(got, (-14.0, -2.0))
+
+    def test_a_positive_peak_and_a_value_with_no_decimals_are_read(self):
+        got, _ = self.loud('Summary:\n  I:         -14 LUFS\n  Peak:       0.4 dBFS\n')
+        self.assertEqual(got, (-14.0, 0.4))
+
+    def test_a_missing_figure_is_none_so_the_check_fails_instead_of_passing(self):
+        self.assertEqual(self.loud('Summary:\n  I:         -14.2 LUFS\n')[0], (-14.2, None))
+        self.assertEqual(self.loud('ffmpeg: no such file\n')[0], (None, None))
+
+
+class Probe(unittest.TestCase):
+    def run_probe(self, returncode=0, stdout='', stderr=''):
+        done = subprocess.CompletedProcess([], returncode, stdout, stderr)
+        return mock.patch.object(qc_audit.subprocess, 'run', return_value=done)
+
+    def test_the_json_comes_back(self):
+        info = {'streams': [{'codec_type': 'video', 'width': 1080}], 'format': {'duration': '20.1'}}
+        with self.run_probe(stdout=json.dumps(info)):
+            self.assertEqual(qc_audit.probe('reel.mp4'), info)
+
+    def test_an_unreadable_file_ends_with_ffprobes_own_message_or_its_exit_code(self):
+        with self.run_probe(returncode=1, stderr='x.mp4: Invalid data found\n'), self.assertRaises(SystemExit) as cm:
+            qc_audit.probe('x.mp4')
+        self.assertEqual(str(cm.exception), 'cannot read x.mp4: x.mp4: Invalid data found')
+        with self.run_probe(returncode=9), self.assertRaises(SystemExit) as cm:
+            qc_audit.probe('x.mp4')
+        self.assertEqual(str(cm.exception), 'cannot read x.mp4: ffprobe exit 9')
 
 
 class CaptionChecks(unittest.TestCase):
