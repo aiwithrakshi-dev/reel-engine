@@ -215,8 +215,12 @@ def pull(a: argparse.Namespace) -> None:
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['build', 'upload', 'pull', 'index'])
-    ap.add_argument('--plan', default=os.path.join(ROOT, 'assets', 'plan.json')); ap.add_argument('--max', type=int, default=95)
-    ap.add_argument('--sleep', type=float, default=0.5); ap.add_argument('--allow-ai', action='store_true'); ap.add_argument('--max-mb', type=float, default=25)
+    ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['build', 'upload', 'pull', 'index'],
+                                                    help='build: licensed downloads from the plan (resumable); upload: one ZIP per theme to Drive; pull: Drive library to work/assets; index: rebuild asset_index.csv')
+    ap.add_argument('--plan', default=os.path.join(ROOT, 'assets', 'plan.json'), help='build: the download plan (default assets/plan.json)')
+    ap.add_argument('--max', type=int, default=95, help="build: stop after this many new downloads, under the account's download cap (default 95)")
+    ap.add_argument('--sleep', type=float, default=0.5, help='build: seconds to wait after each download (default 0.5)')
+    ap.add_argument('--allow-ai', action='store_true', help='build: also download AI-generated stock (skipped by default)')
+    ap.add_argument('--max-mb', type=float, default=25, help='upload: split a theme into several ZIPs so none is larger than this many MB (default 25)')
     a = ap.parse_args()
     {'build': build, 'upload': upload, 'pull': pull, 'index': lambda a: print(index())}[a.cmd](a)
