@@ -475,6 +475,31 @@ class BuildPlan(TempDir):
         cards = [c for c in plan['chest_row'] if c['type'] == 'cta_card']
         self.assertEqual([(c['text'], c['t']) for c in cards], [('BUILD', round(next(w[1] for w in words if w[0] == 'Comment'), 2))])
 
+    def spoken(self, *sentences):
+        """The words of `sentences`, one every half second, 0.3 s of pause between sentences."""
+        out, t = [], 0.0
+        for text in sentences:
+            out += [[x, a + t, b + t] for x, a, b in sent(text)]
+            t = out[-1][2] + 0.3
+        return out
+
+    def test_a_list_of_names_after_a_numbered_headline_becomes_any_of_that_category(self):
+        words = self.spoken('We tested 5 models yesterday.', 'Claude, Gemini, Kimi, Grok all passed.', 'Nothing else was close.')
+        plan = build_plan(words, None, self.args(energy='medium'))
+        first, listed = plan['headlines'][:2]
+        self.assertEqual(first['big'], '5 MODELS')
+        self.assertEqual((listed['label'], listed['big']), ('your pick', 'ANY MODEL'))   # the number and the plural S are dropped
+        self.assertEqual(listed['label_t'], listed['big_t'])                              # typed from the first word of the list
+        self.assertEqual(listed['score'], 5.0)
+        self.assertEqual([(c['text'], c['head']) for c in plan['chest_row'] if c['type'] == 'tile'],
+                         [('Claude', 'h2'), ('Gemini', 'h2'), ('Kimi', 'h2'), ('Grok', 'h2')])
+
+    def test_a_list_of_names_in_the_first_sentence_has_no_headline_before_it_to_borrow_a_category_from(self):
+        words = self.spoken('Claude, Gemini, Kimi, Grok all passed.', 'Nothing else was close.')
+        plan = build_plan(words, None, self.args(energy='medium'))
+        self.assertFalse(any(h['big'].startswith('ANY ') for h in plan['headlines']))
+        self.assertEqual([c['head'] for c in plan['chest_row'] if c['type'] == 'tile'], ['h1'] * 4)   # the tiles are still placed
+
     def test_the_six_checks_and_the_hook_check_fails_for_a_recent_hook(self):
         log = self.path('hook_log.md', '| date | reel | hook |\n|---|---|---|\n| 2026-12-01 | a | `neg_flash` |\n')
         free = build_plan(self.transcript(), None, self.args())['checks']
