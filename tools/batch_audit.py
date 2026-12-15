@@ -62,7 +62,9 @@ else:   # qc_audit stopped before writing its report (unreadable reel, crash): t
 
 # ---- dialogue intelligibility on the final mix
 wav = os.path.join(qc, 'final16k.wav')
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', reel, '-ac', '1', '-ar', '16000', wav], check=True)
+dec = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', reel, '-ac', '1', '-ar', '16000', wav], capture_output=True, text=True)
+if dec.returncode:   # an unreadable reel.mp4 used to end in a CalledProcessError traceback after the qc_audit step
+    sys.exit(f"{reel}: ffmpeg cannot read its audio ({(dec.stderr.strip().splitlines() or [f'exit {dec.returncode}'])[-1]}): the dialogue check was not run. Render the reel again and re-run")
 import soundfile as sf
 from faster_whisper import WhisperModel
 m = WhisperModel('medium', device='cpu', compute_type='int8', cpu_threads=2)
