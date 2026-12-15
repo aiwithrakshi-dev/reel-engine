@@ -1,12 +1,13 @@
 """Tests for the pure compositing helpers and whole-frame effects in engine/fx.py: how a layer is laid over or added to the
 canvas (and clipped at the edges), scaling and rotating, the pixel blocks, the colour split, the smear, the negative, the
-grain, and which frames of a device draw at all.
+grain, which frames of a device draw at all, and the photo card, the icon badges and the text pill (those with text use Pillow's
+built-in font).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need numpy, OpenCV and Pillow. fx.py looks up its two font files when it is imported; on a machine without the fonts
-(./setup.sh not run) the import is retried with the lookup stubbed, because nothing here draws text. Nothing is written to
+(./setup.sh not run) the import is retried with the lookup stubbed, because nothing here needs the real fonts. Nothing is written to
 disk, and the layers are tiny so only the effects touch a full 1080x1920 canvas.
 """
 import importlib, os, sys, unittest
@@ -15,10 +16,11 @@ from unittest import mock
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 import numpy as np
+from PIL import ImageFont
 import paths
 try:
     import fx
-except FileNotFoundError:   # no fonts here: fx only needs their paths at import, and no test below renders text
+except FileNotFoundError:   # no fonts here: fx only needs their paths at import, and the one test that draws text patches fx.font
     with mock.patch.object(paths, 'font_path', lambda name: os.path.join('no-fonts-here', name)):
         fx = importlib.import_module('fx')
 
@@ -231,6 +233,94 @@ class Grain(unittest.TestCase):
     def test_it_is_added_to_what_is_already_there(self):
         a = blank(0); fx.grain(a, 3); b = blank(100); fx.grain(b, 3)
         np.testing.assert_allclose(b - 100, a, atol=1e-4)
+
+
+class PhotoCard(unittest.TestCase):
+    """card(): a rounded photo with a stroke, as an RGBA layer with 24 px of room all round for the shadow. The test photo is
+    200 x 100, red on the left half and blue on the right, so the cover-fit crop and the centring can be seen."""
+    P = 24
+    photo = np.zeros((100, 200, 3), np.uint8); photo[:, :100] = (255, 0, 0); photo[:, 100:] = (0, 0, 255)
+
+    def test_the_layer_is_the_card_plus_24_px_on_every_side(self):
+        c = fx.card(self.photo, 100, 60)
+        self.assertEqual((c.shape, c.dtype), ((60 + 48, 100 + 48, 4), np.float32))
+        self.assertTrue(0 <= c.min() and c.max() <= 1)
+
+    def test_the_photo_is_cover_fitted_and_centred(self):
+        c = fx.card(self.photo, 100, 100, shadow=False)                      # a 2:1 photo in a square keeps its middle 100 columns
+        np.testing.assert_array_equal(c[self.P + 50, self.P + 20], (1, 0, 0, 1))
+        np.testing.assert_array_equal(c[self.P + 50, self.P + 80], (0, 0, 1, 1))
+
+    def test_the_stroke_is_stroke_px_wide_in_the_given_colour(self):
+        c = fx.card(self.photo, 100, 100, shadow=False)                      # default: 6 px of red
+        red = np.array(fx.RED, np.float32) / 255
+        np.testing.assert_allclose(c[self.P + 50, self.P + 0, :3], red); np.testing.assert_allclose(c[self.P + 50, self.P + 5, :3], red)
+        np.testing.assert_array_equal(c[self.P + 50, self.P + 6], (1, 0, 0, 1))        # the photo starts on the 7th pixel
+        g = fx.card(self.photo, 100, 100, stroke=10, col=(0, 255, 0), shadow=False)
+        np.testing.assert_array_equal(g[self.P + 50, self.P + 9], (0, 1, 0, 1)); np.testing.assert_array_equal(g[self.P + 50, self.P + 10], (1, 0, 0, 1))
+
+    def test_the_corners_are_rounded_and_nothing_is_outside_the_card_without_a_shadow(self):
+        c = fx.card(self.photo, 100, 100, shadow=False)
+        self.assertEqual(c[self.P, self.P, 3], 0)                            # the very corner of the card is cut away by the radius
+        self.assertEqual(float(c[:self.P, :, 3].max() + c[-self.P:, :, 3].max() + c[:, :self.P, 3].max() + c[:, -self.P:, 3].max()), 0)
+
+    def test_the_shadow_falls_below_and_to_the_right_and_fades_with_distance(self):
+        c = fx.card(self.photo, 100, 100)
+        below = c[self.P + 100 + 4, self.P + 50, 3], c[self.P + 100 + 12, self.P + 50, 3]
+        right = c[self.P + 50, self.P + 100 + 4, 3], c[self.P + 50, self.P + 100 + 10, 3]
+        self.assertGreater(below[0], below[1]); self.assertGreater(below[1], 0); self.assertGreater(right[0], right[1]); self.assertGreater(right[1], 0)
+        self.assertGreater(below[0], right[0])                               # it is moved 8 px down but only 4 px right
+        self.assertEqual(c[0, 0, 3], 0)                                      # nothing up in the top left corner
+        self.assertLess(c[self.P + 100 + 4, self.P + 50, 3], 0.3)            # and it is never darker than 28 percent
+
+
+class Icon(unittest.TestCase):
+    """icon(kind, size): a glossy red badge with a white glyph, size + 30 px square. The kinds without a letter need no font."""
+    KINDS = ['play', 'clapper', 'bookmark', 'check', 'doc']
+
+    def test_it_is_a_square_of_size_plus_30_px_with_clear_corners_and_an_opaque_middle(self):
+        for size in (60, 100):
+            with self.subTest(size=size):
+                i = fx.icon('play', size); n = size + 30
+                self.assertEqual((i.shape, i.dtype), ((n, n, 4), np.float32))
+                self.assertEqual(i[0, 0, 3], 0); self.assertEqual(i[n // 2, n // 2, 3], 1)
+
+    def test_the_face_is_red_away_from_the_glyph(self):
+        for kind in self.KINDS:
+            with self.subTest(kind=kind):
+                r, g, b, a = fx.icon(kind, 100)[65, 21]                       # close to the left edge of the face, at half height
+                self.assertGreater(r, 0.7); self.assertLess(max(g, b), 0.1); self.assertEqual(a, 1)
+
+    def test_every_kind_has_its_own_glyph_and_a_second_call_returns_the_cached_array(self):
+        for a in self.KINDS:
+            self.assertIs(fx.icon(a, 100), fx.icon(a, 100))
+            for b in self.KINDS:
+                if a < b: self.assertFalse(np.array_equal(fx.icon(a, 100), fx.icon(b, 100)), (a, b))
+        self.assertIsNot(fx.icon('play', 100), fx.icon('play', 101))        # the cache is keyed on the size too
+
+    def test_the_glyph_is_white_in_the_middle_of_a_play_badge(self):
+        np.testing.assert_allclose(fx.icon('play', 100)[65, 65], (1, 1, 1, 1))
+
+
+class Pill(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(fx, 'font', lambda *a, **k: ImageFont.load_default()); patch.start(); self.addCleanup(patch.stop)
+        fx._pc.clear(); self.addCleanup(fx._pc.clear)
+
+    def test_it_is_1_55_times_the_size_tall_plus_16_px_and_wider_for_longer_text(self):
+        short, long = fx.pill('FREE', 40), fx.pill('FREE FREE FREE', 40)
+        self.assertEqual(short.shape[0], int(40 * 1.55) + 16)
+        self.assertGreater(long.shape[1], short.shape[1])
+        self.assertEqual(fx.pill('FREE', 80).shape[0], int(80 * 1.55) + 16)
+
+    def test_the_end_cap_is_the_background_colour_and_opaque(self):
+        np.testing.assert_allclose(fx.pill('FREE', 40)[8 + 31, 18], np.array(fx.RED + (255,), np.float32) / 255)
+        np.testing.assert_allclose(fx.pill('FREE', 40, bg=(0, 0, 255))[8 + 31, 18], (0, 0, 1, 1))
+
+    def test_the_same_text_size_and_background_give_back_the_first_pill_whatever_the_text_colour(self):
+        first = fx.pill('FREE', 40)
+        self.assertIs(fx.pill('FREE', 40, fg=(0, 0, 0)), first)
+        self.assertIsNot(fx.pill('FREE', 40, bg=(0, 0, 255)), first)
 
 
 class DeviceFrames(unittest.TestCase):
