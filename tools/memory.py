@@ -108,8 +108,10 @@ def write_context() -> str:
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['context', 'suggest', 'log', 'lesson']); ap.add_argument('arg', nargs='?')
-    ap.add_argument('--energy', default='high', choices=['high', 'medium', 'calm', 'any']); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['context', 'suggest', 'log', 'lesson'],
+                                                    help='context: rebuild memory/CONTEXT.md; suggest: the hooks and templates to use next; log: add a delivered reel; lesson: add a lesson')
+    ap.add_argument('arg', nargs='?', help='log: path of the package manifest.json; lesson: the lesson text')
+    ap.add_argument('--energy', default='high', choices=['high', 'medium', 'calm', 'any'], help="suggest: the topic energy to pick hooks and templates for (default high; 'any' keeps them all)"); a = ap.parse_args()
     if a.cmd == 'log' and not a.arg: ap.error('log needs the package manifest, e.g. tools/memory.py log pkg/manifest.json')
     if a.cmd == 'lesson' and not (a.arg or '').strip(): ap.error('lesson needs the lesson text, e.g. tools/memory.py lesson "text"')
     if a.cmd == 'context': print(write_context())
