@@ -1,14 +1,15 @@
-"""Tests for the pure helpers in tools/safe_zone_check.py: the positive-number argument check and the overlay drawn on
-each frame of the contact sheet.
+"""Tests for the helpers in tools/safe_zone_check.py: the positive-number argument check, the overlay drawn on each frame
+of the contact sheet, and probe() and frames(), the two places that run ffprobe / ffmpeg.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need only NumPy and Pillow (what safe_zone_check.py already imports): no video, ffmpeg or ffprobe, and nothing is
-written. The overlay is what Rakshith checks every frame against, so its boxes must be where the rulebook puts them
+They need only NumPy and Pillow (what safe_zone_check.py already imports): no video, ffmpeg or ffprobe (probe and frames get
+fake subprocess calls), and nothing is written. The overlay is what Rakshith checks every frame against, so its boxes must be where the rulebook puts them
 (safe zone x 65-960, y 270-1250) and must agree with the safe zone the caption engine uses.
 """
-import argparse, os, sys, unittest
+import argparse, io, json, os, subprocess, sys, unittest
+from unittest import mock
 
 import numpy as np
 
@@ -90,6 +91,74 @@ class Overlay(unittest.TestCase):
         img = np.full((sz.H, sz.W, 3), 90, np.uint8)
         sz.overlay(img)
         self.assertTrue((img == 90).all())
+
+
+class Probe(unittest.TestCase):
+    """probe(): ffprobe's JSON for the first video stream. A file it cannot read, or one with no video, ends the run with one
+    line instead of a traceback."""
+    def run_probe(self, returncode=0, stdout='', stderr=''):
+        done = subprocess.CompletedProcess([], returncode, stdout, stderr)
+        return mock.patch.object(sz.subprocess, 'run', return_value=done)
+
+    def test_the_parsed_json_comes_back_and_ffprobe_is_asked_for_the_first_video_stream(self):
+        info = {'streams': [{'width': 1080, 'height': 1920, 'r_frame_rate': '60/1'}], 'format': {'duration': '12.5'}}
+        with self.run_probe(stdout=json.dumps(info)) as run:
+            self.assertEqual(sz.probe('reel.mp4'), info)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[0], 'ffprobe'); self.assertEqual(cmd[cmd.index('-select_streams') + 1], 'v:0'); self.assertEqual(cmd[-1], 'reel.mp4')
+        self.assertTrue(run.call_args.kwargs['text'])
+
+    def test_a_file_ffprobe_cannot_read_is_reported_with_its_message(self):
+        with self.run_probe(returncode=1, stderr='nope.mp4: No such file or directory\n'), self.assertRaises(SystemExit) as cm:
+            sz.probe('nope.mp4')
+        self.assertEqual(str(cm.exception), 'cannot read nope.mp4: nope.mp4: No such file or directory')
+
+    def test_without_a_message_the_exit_code_is_given(self):
+        with self.run_probe(returncode=7), self.assertRaises(SystemExit) as cm:
+            sz.probe('reel.mp4')
+        self.assertEqual(str(cm.exception), 'cannot read reel.mp4: ffprobe exit 7')
+
+    def test_a_file_without_a_video_stream_is_reported(self):
+        with self.run_probe(stdout='{"streams": [], "format": {}}'), self.assertRaises(SystemExit) as cm:
+            sz.probe('song.mp3')
+        self.assertEqual(str(cm.exception), 'song.mp3 has no video stream')
+
+
+class Frames(unittest.TestCase):
+    """frames(): raw RGB read from ffmpeg's pipe, one 1080 x 1920 array per frame, ending at the first short read."""
+    FRAME = sz.W * sz.H * 3
+
+    def popen(self, data):
+        proc = mock.Mock(); proc.stdout = io.BytesIO(data)
+        return mock.patch.object(sz.subprocess, 'Popen', return_value=proc), proc
+
+    def test_each_whole_frame_is_yielded_as_a_1920_by_1080_rgb_array(self):
+        data = bytes([10]) * self.FRAME + bytes([20]) * self.FRAME
+        patch, proc = self.popen(data)
+        with patch:
+            got = list(sz.frames('reel.mp4', 12))
+        self.assertEqual([(f.shape, f.dtype) for f in got], [((1920, 1080, 3), np.uint8)] * 2)
+        self.assertEqual([int(f[0, 0, 0]) for f in got], [10, 20])
+        proc.wait.assert_called_once()                                       # ffmpeg is waited for once the pipe is drained
+
+    def test_a_short_read_at_the_end_is_dropped_not_padded(self):
+        patch, _ = self.popen(bytes(self.FRAME) + bytes(1000))
+        with patch:
+            self.assertEqual(len(list(sz.frames('reel.mp4', 12))), 1)
+
+    def test_a_file_ffmpeg_cannot_decode_gives_no_frames(self):
+        patch, _ = self.popen(b'')
+        with patch:
+            self.assertEqual(list(sz.frames('broken.mp4', 12)), [])
+
+    def test_ffmpeg_is_asked_for_the_given_fps_scaled_to_1080_by_1920_rgb24(self):
+        patch, _ = self.popen(b'')
+        with patch as popen:
+            list(sz.frames('reel.mp4', 12.5))
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[cmd.index('-i') + 1], 'reel.mp4')
+        self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=12.5,scale=1080:1920')
+        self.assertEqual(cmd[cmd.index('-pix_fmt') + 1], 'rgb24')
 
 
 if __name__ == '__main__':
