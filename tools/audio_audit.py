@@ -26,10 +26,16 @@ except ValueError as e: sys.exit(f'{rd}/job.json is not valid JSON ({e}): nothin
 lack = [k for k in ('duration', 'template', 'words', 'vo', 'music') if not isinstance(job, dict) or k not in job]
 if lack: sys.exit(f"{rd}/job.json has no {', '.join(lack)}: nothing was audited")
 dur = job['duration']
-from template_render import build_audio
+from template_render import build_audio, read_json
 from templates import TEMPLATES
 try: spec = TEMPLATES[int(job['template'])]
 except (KeyError, ValueError, TypeError): sys.exit(f"{rd}/job.json needs a template that is one of {', '.join(map(str, sorted(TEMPLATES)))} (got {job['template']!r}): nothing was audited")
+# job['words'] is the [word, start, end] list or the path of a JSON file holding it (the renderer and reel_package take both, and
+# TEMPLATE.md shows a path): read before the mix is rebuilt, so a bad path stops here and not after it
+if isinstance(job['words'], str):
+    try: words = read_json(job['words'])
+    except (OSError, ValueError) as e: sys.exit(f"{rd}/job.json: the words file {job['words']} cannot be read ({e}): nothing was audited")
+else: words = job['words']
 qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exist_ok=True)
 build_audio(job, spec, os.path.join(st, 'mix_check.wav'), stems_dir=st)
 
@@ -52,7 +58,7 @@ def mom(y: np.ndarray, hop: float = 0.1, win: float = 0.4) -> np.ndarray:
 
 # speech mask from the job's words (reel time), merged across short gaps
 iv = []
-for w in job['words']:
+for w in words:
     s, e = float(w[1]), float(w[2])
     if iv and s - iv[-1][1] < 0.25: iv[-1][1] = max(iv[-1][1], e)
     else: iv.append([s, e])
