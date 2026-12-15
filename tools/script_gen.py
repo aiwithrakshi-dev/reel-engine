@@ -363,9 +363,22 @@ def main() -> None:
     a = ap.parse_args()
     if a.lang == 'kn' and not a.phrases: ap.error('--lang kn needs --phrases phrases.json')
     if a.lang == 'en' and not a.words: ap.error('needs --words words.json (Kannada video: --lang kn --phrases phrases.json)')
-    isl = load_islands(a.islands); gl = read_json(a.glossary) if a.glossary else {}
+    # a missing file, invalid JSON or rows with the wrong number of values used to end in a FileNotFoundError, JSONDecodeError or
+    # "ValueError: not enough values to unpack", and an empty list in "IndexError" deep in build_plan
+    def read_input(flag: str, path: str) -> Any:
+        """The JSON in `path`, or an argparse error naming the option when the file cannot be read or is not valid JSON."""
+        try: return read_json(path)
+        except OSError as e: ap.error(f'{flag} {path}: cannot read it ({e.strerror})')
+        except ValueError as e: ap.error(f'{flag} {path} is not valid JSON ({e})')
+    def read_rows(flag: str, path: str, shape: str, width: int) -> list[list[Any]]:
+        """The JSON list in `path` whose every row is a list of exactly `width` values, or an argparse error that says what `shape` it must have."""
+        rows = read_input(flag, path)
+        if not (isinstance(rows, list) and all(isinstance(r, list) and len(r) == width for r in rows)): ap.error(f'{flag} {path} must be {shape}')
+        return rows
+    isl = load_islands(a.islands); gl = read_input('--glossary', a.glossary) if a.glossary else {}
+    if not isinstance(gl, dict): ap.error(f'--glossary {a.glossary} must be one JSON object of verified spellings, like {{"Juni": "Junie"}}')
     if a.lang == 'kn':
-        ph = read_json(a.phrases); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
+        ph = read_rows('--phrases', a.phrases, '[[kannada, english, start, end], ...]', 4); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
         chunks, words = [], []
         for p_ in ph:                                             # one sentence per Kannada phrase
             cs = phrases_to_chunks([p_]); chunks += cs
@@ -373,13 +386,14 @@ def main() -> None:
             if ws: ws[-1] = (ws[-1][0].rstrip('.,') + '.', ws[-1][1], ws[-1][2])
             words += ws
     else:
-        src = read_json(a.words)
+        src = read_rows('--words', a.words, '[[word, start, end], ...]', 3)
         words = [(w, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.2) for w, s, e in src if to_reel(s, isl) is not None]
         chunks = chunk_words(words)
     if gl:
         apply_glossary(chunks, gl)
         words = [w for c in chunks for w in c['words']]
     for c in chunks: c['style'] = a.caption_style
+    if not words: sys.exit(f"no words to plan from: {a.words or a.phrases} has no entries" + (' inside the --islands' if isl else ''))
     plan = build_plan(words, isl, a)
     if a.lang == 'kn':                            # Kanglish: Kannada label from the spoken phrase + English big word
         for h in plan['headlines']:
