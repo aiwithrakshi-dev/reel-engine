@@ -17,9 +17,11 @@ def iso_date(s: str) -> str:   # the logs are sorted by this string, so it must 
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
 
 
-ap = argparse.ArgumentParser(); ap.add_argument('reel_dir'); ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat())
+ap = argparse.ArgumentParser(); ap.add_argument('reel_dir', help="folder with the reel's job.json")
+ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat(), help='delivery date as YYYY-MM-DD (default: today)')
 ap.add_argument('--energy', default='high', choices=['high', 'medium', 'calm'], help="the topic energy column of hook_log.md")
-ap.add_argument('--notes', default=''); ap.add_argument('--brand', default='aiwithrakshith.global')
+ap.add_argument('--notes', default='', help='free text added to the notes of the hook_log.md row and of the content log')
+ap.add_argument('--brand', default='aiwithrakshith.global', help='brand column of the hook_log.md row and of the content log (default aiwithrakshith.global)')
 a = ap.parse_args()
 jp = os.path.join(a.reel_dir, 'job.json')
 if not os.path.isfile(jp): sys.exit(f"{jp} not found: <reel_dir> is the folder with the reel's job.json")
