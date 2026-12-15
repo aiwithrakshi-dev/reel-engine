@@ -345,14 +345,21 @@ def main() -> None:
     """Read the transcript (--words, or --phrases with --lang kn), islands and glossary, draft the plan, optionally review it with
     --interactive, and write the files into --out."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--words'); ap.add_argument('--phrases'); ap.add_argument('--islands')
-    ap.add_argument('--lang', default='en', choices=['en', 'kn']); ap.add_argument('--brand', default='global', choices=['global', 'kannada'])
-    ap.add_argument('--energy', default='auto', choices=['auto', 'high', 'medium', 'calm']); ap.add_argument('--business', action='store_true')
+    ap.add_argument('--words', help='words.json: [[word, start, end], ...] in source seconds (needed for --lang en)')
+    ap.add_argument('--phrases', help='phrases.json: [[kannada, english, start, end], ...] in source seconds (needed for --lang kn)')
+    ap.add_argument('--islands', help='islands.py with ISL = [(a, b), ...], or a JSON list: maps source to reel time and gives the jump cuts')
+    ap.add_argument('--lang', default='en', choices=['en', 'kn'], help='language of the video: en or kn (default en)')
+    ap.add_argument('--brand', default='global', choices=['global', 'kannada'], help='channel written into the plan (default global)')
+    ap.add_argument('--energy', default='auto', choices=['auto', 'high', 'medium', 'calm'], help='topic energy: it picks the hook and the music bed; auto reads it from the words (default auto)')
+    ap.add_argument('--business', action='store_true', help='use the business music bed whatever the energy')
     ap.add_argument('--hook', choices=sorted(HOOKS), metavar='HOOK', help='opener from engine/hooks.py (default: picked by energy, not one of the last 5)')
     ap.add_argument('--hook-log', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skill',
-                    'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md'))
-    ap.add_argument('--glossary'); ap.add_argument('--caption-style', default='karaoke', choices=['karaoke', 'chip'])
-    ap.add_argument('--interactive', action='store_true'); ap.add_argument('--out', default='plan')
+                    'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md'),
+                    help='hook_log.md to read the last 5 hooks from (default: the one in skill/aiwithrakshith-kinetic-reel-editor/references/)')
+    ap.add_argument('--glossary', help='JSON of verified spellings, e.g. {"Juni": "Junie"}')
+    ap.add_argument('--caption-style', default='karaoke', choices=['karaoke', 'chip'], help='caption style written into every chunk (default karaoke)')
+    ap.add_argument('--interactive', action='store_true', help='accept or edit each headline in the terminal')
+    ap.add_argument('--out', default='plan', help='folder for edl.json, edl.csv, plan.md, captions.srt and instagram_caption_draft.txt (default plan)')
     a = ap.parse_args()
     if a.lang == 'kn' and not a.phrases: ap.error('--lang kn needs --phrases phrases.json')
     if a.lang == 'en' and not a.words: ap.error('needs --words words.json (Kannada video: --lang kn --phrases phrases.json)')
