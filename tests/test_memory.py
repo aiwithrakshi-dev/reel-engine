@@ -1,6 +1,6 @@
-"""Tests for tools/memory.py `suggest`: the next template and the free hooks that memory/CONTEXT.md and
-`python3 tools/memory.py suggest` hand to every agent before an edit; and that a content log it cannot read is never
-logged over.
+"""Tests for tools/memory.py: `suggest` (the next template and the free hooks that memory/CONTEXT.md and
+`python3 tools/memory.py suggest` hand to every agent before an edit), that a content log it cannot read is never
+logged over, `log_reel` (what is kept, replaced, sorted and written) and `recent_hooks`.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -104,6 +104,62 @@ class BrokenLog(unittest.TestCase):
     def test_suggest_stops_instead_of_blocking_no_hooks(self):
         with self.assertRaises(SystemExit):
             memory.suggest('high')
+
+
+class LogReel(unittest.TestCase):
+    """log_reel / save / recent_hooks on a log in a temporary memory folder that does not exist yet."""
+    KEPT = ('date', 'title', 'brand', 'lang', 'template', 'hook', 'duration', 'drive', 'qc', 'notes', 'headlines')
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.tmp = tmp.name
+        self.mem = os.path.join(self.tmp, 'memory')
+        for name, value in (('MEM', self.mem), ('LOG', os.path.join(self.mem, 'content_log.json'))):
+            patch = mock.patch.object(memory, name, value); patch.start(); self.addCleanup(patch.stop)
+
+    def reels(self):
+        with open(memory.LOG, encoding='utf-8') as f: return json.load(f)['reels']
+
+    def test_the_first_reel_creates_the_memory_folder_and_the_log(self):
+        memory.log_reel({'date': '2026-12-01', 'title': 'First', 'hook': 'neg_flash'})
+        self.assertEqual([(r['date'], r['title'], r['hook']) for r in self.reels()], [('2026-12-01', 'First', 'neg_flash')])
+
+    def test_only_the_fields_the_log_keeps_are_stored_and_missing_ones_are_null(self):
+        memory.log_reel({'date': '2026-12-01', 'title': 'First', 'secret': 'x', 'path': '/tmp/pkg'})
+        (r,) = self.reels()
+        self.assertEqual(tuple(r), self.KEPT)
+        self.assertEqual([k for k, v in r.items() if v is not None], ['date', 'title'])
+
+    def test_a_reel_with_the_same_date_and_title_is_replaced_not_duplicated(self):
+        memory.log_reel({'date': '2026-12-01', 'title': 'First', 'hook': 'neg_flash'})
+        memory.log_reel({'date': '2026-12-01', 'title': 'Other', 'hook': 'red_wipe'})
+        memory.log_reel({'date': '2026-12-01', 'title': 'First', 'hook': 'zoom_punch'})
+        self.assertEqual(sorted((r['title'], r['hook']) for r in self.reels()), [('First', 'zoom_punch'), ('Other', 'red_wipe')])
+
+    def test_the_log_is_newest_first_by_date_whatever_the_order_of_logging_and_undated_reels_go_last(self):
+        for date in ('2026-12-05', '2026-11-20', None, '2026-12-09', '2026-12-01'):
+            memory.log_reel({'date': date, 'title': f'Reel {date}'})
+        self.assertEqual([r['date'] for r in self.reels()], ['2026-12-09', '2026-12-05', '2026-12-01', '2026-11-20', None])
+
+    def test_the_manifest_can_be_the_path_of_a_json_file_and_kannada_is_kept_as_it_is(self):
+        path = os.path.join(self.tmp, 'manifest.json')
+        with open(path, 'w', encoding='utf-8') as f: json.dump({'date': '2026-12-01', 'title': 'ಕನ್ನಡ ರೀಲ್', 'hook': 'neg_flash'}, f, ensure_ascii=False)
+        memory.log_reel(path)
+        with open(memory.LOG, 'rb') as f: raw = f.read().decode('utf-8')
+        self.assertIn('ಕನ್ನಡ ರೀಲ್', raw); self.assertNotIn('\\u', raw)
+
+    def test_a_manifest_that_is_not_there_is_an_error_and_the_log_is_untouched(self):
+        memory.log_reel({'date': '2026-12-01', 'title': 'First'})
+        with open(memory.LOG, 'rb') as f: before = f.read()
+        with self.assertRaises(FileNotFoundError): memory.log_reel(os.path.join(self.tmp, 'nope.json'))
+        with open(memory.LOG, 'rb') as f: self.assertEqual(f.read(), before)
+
+    def test_recent_hooks_are_the_newest_first_and_skip_reels_with_no_hook(self):
+        for date, hook in (('2026-12-01', 'a'), ('2026-12-02', None), ('2026-12-03', 'c'), ('2026-12-04', 'd'), ('2026-12-05', 'e')):
+            memory.log_reel({'date': date, 'title': date, 'hook': hook})
+        self.assertEqual(memory.recent_hooks(3), ['e', 'd', 'c'])
+        self.assertEqual(memory.recent_hooks(4), ['e', 'd', 'c'])          # the 4th newest has no hook: three, not four
+        self.assertEqual(memory.recent_hooks(99), ['e', 'd', 'c', 'a'])
+        self.assertEqual(len(memory.recent_hooks()), 4)                    # 5 is the default number of reels looked at
 
 
 class WriteContext(unittest.TestCase):
