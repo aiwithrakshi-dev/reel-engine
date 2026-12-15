@@ -15,8 +15,9 @@ Writes a contact sheet out_dir/sheet.jpg so you can pick the right shot by looki
 from __future__ import annotations
 import sys, os, re, csv, argparse, html, urllib.parse, subprocess
 
-ap = argparse.ArgumentParser(); ap.add_argument('url'); ap.add_argument('out'); ap.add_argument('--max', type=int, default=12)
-ap.add_argument('--minw', type=int, default=700); ap.add_argument('--videos', action='store_true', help='videos only')
+ap = argparse.ArgumentParser(); ap.add_argument('url', help='product page or blog post to take the media from'); ap.add_argument('out', help='folder for the files, sources.csv and sheet.jpg')
+ap.add_argument('--max', type=int, default=12, help='keep at most this many files (default 12, at least 1)')
+ap.add_argument('--minw', type=int, default=700, help='drop images and videos narrower than this many pixels (default 700)'); ap.add_argument('--videos', action='store_true', help='videos only')
 ap.add_argument('--start', type=int, default=0, help='first file index (append to an existing folder)'); a = ap.parse_args()
 if a.max < 1: ap.error('--max must be at least 1')
 if a.start < 0: ap.error('--start cannot be negative: it is the number of the first file (m00, m01, ...)')
