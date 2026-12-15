@@ -79,11 +79,11 @@ def main() -> None:
     """Write contact sheets of the video's frames (every 1/--fps seconds, --cols x --rows tiles per PNG) with the safe
     box and 3:4 crop drawn on each one. Exits 1 when no frame could be read."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("video")
+    ap.add_argument("video", help="the 1080x1920 reel to check")
     ap.add_argument("--fps", type=above_zero(float), default=12, help="audit rate (>= 12 recommended)")
-    ap.add_argument("--out", default="qc")
-    ap.add_argument("--cols", type=above_zero(int), default=12)
-    ap.add_argument("--rows", type=above_zero(int), default=6)
+    ap.add_argument("--out", default="qc", help="folder for the sheet PNGs (default qc)")
+    ap.add_argument("--cols", type=above_zero(int), default=12, help="frames per row on each contact sheet (default 12)")
+    ap.add_argument("--rows", type=above_zero(int), default=6, help="rows of frames on each contact sheet (default 6)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     info = probe(a.video)
