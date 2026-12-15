@@ -156,9 +156,12 @@ def main() -> None:
     """Make the Instagram outputs for one reel from post.json into --out: the cover (+ grid crop, with the title overlay when the post has one), the
     1080p copy and the 4K master (unless --no-4k), caption.txt, dm_message.txt, the DM document, and outputs_report.md. Exits 1 when a caption
     check fails."""
-    ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True); ap.add_argument('--post', required=True)
-    ap.add_argument('--out', required=True); ap.add_argument('--thumb'); ap.add_argument('--thumb-t', type=float, default=2.0)
-    ap.add_argument('--no-4k', action='store_true'); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--video', required=True, help='the finished 1080x1920 60 fps reel (MP4)')
+    ap.add_argument('--post', required=True, help='post.json: slug, keyword, SEO keywords, caption, alt text, pinned comment, DM message and DM document spec')
+    ap.add_argument('--out', required=True, help='folder to write the outputs into')
+    ap.add_argument('--thumb', help='cover image to use as the thumbnail instead of a frame of the reel')
+    ap.add_argument('--thumb-t', type=float, default=2.0, help='second of the reel to take the thumbnail frame from (default 2.0)')
+    ap.add_argument('--no-4k', action='store_true', help='skip the 4K 60 fps master (it is the slow step)'); a = ap.parse_args()
     post = read_post(a.post, ('slug',) + POST_KEYS, ap.error); os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
     th, tg = (os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg'))
     thumbnail(a.video, th, tg, a.thumb_t, a.thumb); res['thumbnail'] = th
