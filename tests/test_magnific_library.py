@@ -1,14 +1,15 @@
 """Tests for the offline parts of tools/magnific_library.py: the API error handling, the search endpoints, the AI-content
-filter, the manifest / index files and the ZIP splitting used for the Drive upload.
+filter, the manifest / index files, the `build` download loop (with search, api and fetch replaced by fakes) and the ZIP splitting
+used for the Drive upload.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-No network, API key or Drive account is used: urllib's urlopen is replaced by a fake, and the library folder is a
-temporary one (the module's LIB / MANIFEST / INDEX are pointed at it for each test). The rules behind them are the
+No network, API key or Drive account is used: urllib's urlopen is replaced by a fake (and, for `build`, search, api and fetch are),
+and the library folder is a temporary one (the module's LIB / MANIFEST / INDEX are pointed at it for each test). The rules behind them are the
 module's own: only licensed downloads, a download cap that stops the run cleanly, and AI-generated stock skipped.
 """
-import csv, io, os, sys, tempfile, unittest, urllib.error, zipfile
+import argparse, contextlib, csv, io, json, os, sys, tempfile, unittest, urllib.error, zipfile
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -169,6 +170,137 @@ class LibraryFiles(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(ml.INDEX, 'rb') as f:
             self.assertIn(title.encode('utf-8'), f.read())
+
+
+class Build(unittest.TestCase):
+    """build(): the download loop. search(), api() and fetch() are fakes that record what they were asked, so the tests see which
+    endpoints are used, what is skipped and where the files and manifest rows go."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.tmp = tmp.name
+        self.lib = os.path.join(self.tmp, 'assets')
+        for name, value in (('LIB', self.lib), ('MANIFEST', os.path.join(self.lib, 'manifest.csv')), ('INDEX', os.path.join(self.lib, 'asset_index.csv'))):
+            patcher = mock.patch.object(ml, name, value); patcher.start(); self.addCleanup(patcher.stop)
+        env = mock.patch.dict(os.environ, {'MAGNIFIC_API_KEY': 'k'}); env.start(); self.addCleanup(env.stop)
+        self.pages, self.downloads, self.fetched, self.svgs, self.api_calls, self.searches = {}, {}, [], [], [], []
+        for target, fake in (('search', self.fake_search), ('api', self.fake_api), ('fetch', self.fake_fetch), ('png512', self.svgs.append)):
+            patcher = mock.patch.object(ml, target, fake); patcher.start(); self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(ml.time, 'sleep', lambda s: None); patcher.start(); self.addCleanup(patcher.stop)
+
+    def fake_search(self, kind, term, page, key, extra):
+        self.searches.append((kind, page))
+        return {'data': self.pages.get((kind, page), [])}
+
+    def fake_api(self, path, params=None, key=None):
+        self.api_calls.append((path, params))
+        iid = path.split('/')[3]
+        if isinstance(self.downloads.get(iid), Exception): raise self.downloads[iid]
+        return self.downloads.get(iid, {'data': {'url': f'https://cdn.example/{iid}', 'filename': f'{iid}.svg'}})
+
+    def fake_fetch(self, url, dest):
+        self.fetched.append((url, dest)); os.makedirs(os.path.dirname(dest), exist_ok=True); open(dest, 'wb').close()
+
+    def run_build(self, jobs, **kw):
+        plan = os.path.join(self.tmp, 'plan.json')
+        with open(plan, 'w', encoding='utf-8') as f: json.dump({'jobs': jobs}, f)
+        args = argparse.Namespace(plan=plan, max=kw.pop('max', 95), sleep=0, allow_ai=kw.pop('allow_ai', False))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): ml.build(args)
+        return out.getvalue()
+
+    def manifest(self):
+        with open(ml.MANIFEST, newline='', encoding='utf-8') as f: return list(csv.DictReader(f))
+
+    def job(self, kind='icon', theme='ai', count=5, **kw):
+        return dict(type=kind, theme=theme, query='robot', count=count, **kw)
+
+    def test_no_api_key_stops_before_anything_is_read(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(SystemExit) as cm: self.run_build([self.job()])
+        self.assertIn('MAGNIFIC_API_KEY', str(cm.exception))
+        self.assertEqual(self.api_calls, [])
+
+    def test_files_come_only_from_the_licensed_download_endpoints(self):
+        self.pages = {('icon', 1): [{'id': 1}], ('video', 1): [{'id': 2}], ('photo', 1): [{'id': 3}], ('vector', 1): [{'id': 4}]}
+        self.run_build([self.job(kind) for kind in ('icon', 'video', 'photo', 'vector')])
+        self.assertEqual(self.api_calls, [('/v1/icons/1/download', {'format': 'svg'}), ('/v1/videos/2/download', None),
+                                          ('/v1/resources/3/download', {'image_size': 'original'}), ('/v1/resources/4/download', None)])
+        self.assertTrue(all(url.startswith('https://cdn.example/') for url, _ in self.fetched))
+
+    def test_a_photo_job_can_ask_for_another_image_size(self):
+        self.pages = {('photo', 1): [{'id': 3}]}
+        self.run_build([self.job('photo', image_size='large')])
+        self.assertEqual(self.api_calls, [('/v1/resources/3/download', {'image_size': 'large'})])
+
+    def test_ai_generated_stock_is_skipped_unless_allowed(self):
+        self.pages = {('icon', 1): [{'id': 1, 'ai_generated': True}, {'id': 2}]}
+        self.run_build([self.job()])
+        self.assertEqual([r['id'] for r in self.manifest()], ['2'])
+        self.run_build([self.job(theme='ai2')], allow_ai=True)             # 2 is in the manifest already, so only the AI one is new
+        self.assertEqual([(r['id'], r['theme']) for r in self.manifest()], [('2', 'ai'), ('1', 'ai2')])
+
+    def test_what_the_manifest_already_has_is_not_downloaded_again(self):
+        self.pages = {('icon', 1): [{'id': 1}, {'id': 2}]}
+        self.run_build([self.job()]); first = len(self.fetched)
+        self.run_build([self.job(count=9)])                                # a re-run, with a bigger count: nothing new to get
+        self.assertEqual((first, len(self.fetched)), (2, 2))
+        self.assertEqual(len(self.manifest()), 2)
+
+    def test_a_job_stops_at_its_count_and_counts_what_the_theme_already_has(self):
+        self.pages = {('icon', 1): [{'id': i} for i in range(1, 8)]}
+        self.run_build([self.job(count=3)])
+        self.assertEqual(len(self.manifest()), 3)
+        self.run_build([self.job(count=4)])                                # one more to make 4 for the theme
+        self.assertEqual(len(self.manifest()), 4)
+
+    def test_max_stops_the_whole_run_even_in_the_middle_of_a_job(self):
+        self.pages = {('icon', 1): [{'id': i} for i in range(1, 8)]}
+        self.pages[('icon', 2)] = [{'id': i} for i in range(8, 12)]
+        self.run_build([self.job(count=7), self.job(theme='other', count=7)], max=2)
+        self.assertEqual(len(self.manifest()), 2)
+        self.assertEqual({r['theme'] for r in self.manifest()}, {'ai'})
+        self.assertEqual(self.searches, [('icon', 1)])                      # no more pages are asked for once the cap is reached
+
+    def test_a_job_ends_when_the_search_runs_out_of_results(self):
+        self.pages = {('icon', 1): [{'id': 1}], ('icon', 2): [{'id': 2}]}
+        self.run_build([self.job(count=9)])
+        self.assertEqual([r['id'] for r in self.manifest()], ['1', '2'])    # page 3 is empty: stop, not loop for ever
+
+    def test_a_refused_item_and_an_item_without_a_url_are_skipped_and_not_counted(self):
+        self.pages = {('icon', 1): [{'id': 1}, {'id': 2}, {'id': 3}]}
+        self.downloads = {'1': {'_skip': 'not on your plan'}, '2': {'data': {'filename': 'two.svg'}}}
+        self.run_build([self.job(count=1)])
+        self.assertEqual([r['id'] for r in self.manifest()], ['3'])
+
+    def test_the_file_is_named_by_theme_and_id_without_spaces_and_the_row_says_where_it_is(self):
+        self.pages = {('icon', 1): [{'id': 7, 'title': 'Robot head'}]}
+        self.downloads = {'7': {'data': {'url': 'https://cdn.example/7', 'filename': 'robot head.svg'}}}
+        self.run_build([self.job(style='outline')])
+        dest = os.path.join(self.lib, 'icons', 'ai', 'ai_7_robot-head.svg')
+        self.assertEqual(self.fetched, [('https://cdn.example/7', dest)])
+        row = self.manifest()[0]
+        self.assertEqual((row['file'], row['style'], row['title'], row['source']), (os.path.join('icons', 'ai', 'ai_7_robot-head.svg'), 'outline', 'Robot head', 'magnific:icon:7'))
+
+    def test_the_licence_says_premium_for_premium_items_and_titles_are_cut_to_120_characters(self):
+        self.pages = {('icon', 1): [{'id': 1, 'premium': True, 'name': 'N' * 200}, {'id': 2, 'licenses': [{'type': 'premium'}]}, {'id': 3}]}
+        self.run_build([self.job()])
+        licences = {r['id']: r['licence'] for r in self.manifest()}
+        self.assertTrue(licences['1'].endswith('(premium)') and licences['2'].endswith('(premium)'))
+        self.assertEqual(licences['3'], 'Magnific/Freepik subscriber licence')
+        self.assertEqual(len(self.manifest()[0]['title']), 120)
+
+    def test_only_svg_icons_get_a_512_px_png(self):
+        self.pages = {('icon', 1): [{'id': 1}, {'id': 2}], ('vector', 1): [{'id': 3}]}
+        self.downloads = {'2': {'data': {'url': 'https://cdn.example/2', 'filename': 'two.png'}}}
+        self.run_build([self.job('icon'), self.job('vector')])
+        self.assertEqual([os.path.basename(p) for p in self.svgs], ['ai_1_1.svg'])
+
+    def test_the_download_cap_stops_the_run_cleanly_and_keeps_what_was_saved(self):
+        self.pages = {('icon', 1): [{'id': 1}, {'id': 2}, {'id': 3}]}
+        self.downloads = {'2': ml.LimitReached('429: limit')}
+        out = self.run_build([self.job(), self.job(theme='later')])
+        self.assertIn('Download limit reached', out); self.assertIn('Saved 1 this run', out)
+        self.assertEqual([r['id'] for r in self.manifest()], ['1'])        # the second job never started
+        self.assertTrue(os.path.exists(ml.INDEX))                          # and the index was still rebuilt
 
 
 class Zips(unittest.TestCase):
