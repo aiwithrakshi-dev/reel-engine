@@ -1,5 +1,5 @@
 """Tests for the pure QC helpers that decide PASS / FIX on a delivery: tools/qc_audit.py (headline holds from the
-typing logs, SRT line lengths, the recent hooks from hook_log.md, and how ffprobe / ffmpeg output is read) and tools/reel_outputs.py (the Instagram caption checks on post.json, what post.json
+typing logs, SRT line lengths, the recent hooks from hook_log.md, how ffprobe / ffmpeg output is read, and the input-file checks main makes before any slow step) and tools/reel_outputs.py (the Instagram caption checks on post.json, what post.json
 must hold before a package is built, and the file name of the DM document).
 
 Run from the repo root:
@@ -8,7 +8,7 @@ Run from the repo root:
 They need only the standard library and Pillow (imported by reel_outputs.py): no fonts, media, ffmpeg or Node (the ffmpeg and
 ffprobe answers are fakes), and nothing is rendered or written outside a temporary folder.
 """
-import copy, json, os, subprocess, sys, tempfile, unittest
+import contextlib, copy, io, json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -241,6 +241,44 @@ class PostProblems(unittest.TestCase):
 
     def test_not_a_json_object(self):
         self.assertEqual(post_problems(['caption']), ['it is not a JSON object'])
+
+
+class MainInputs(TempFiles):
+    """qc_audit.main refuses a bad input file with one argparse line before any slow check runs: the fake `probe` here fails the
+    test if it is reached."""
+
+    class Reached(Exception):
+        """Raised by the fake probe: the argument checks all passed and the first real check was about to run."""
+
+    def run_main(self, *extra):
+        def probe(path):
+            raise self.Reached(path)
+        err = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['qc_audit.py', 'reel.mp4', *extra]), mock.patch.object(qc_audit, 'probe', probe), \
+                contextlib.redirect_stderr(err):
+            try:
+                qc_audit.main()
+            except SystemExit as e:
+                return e.code, err.getvalue()
+        self.fail('main returned without stopping')
+
+    def test_a_cover_that_is_not_an_image_stops_before_any_check(self):
+        cover = self.write('not an image', '.png')
+        code, err = self.run_main('--cover', cover)
+        self.assertEqual(code, 2)
+        self.assertIn(f'--cover {cover} is not an image', err)
+
+    def test_a_missing_cover_is_reported_as_not_found(self):
+        code, err = self.run_main('--cover', os.path.join(tempfile.gettempdir(), 'no_such_cover_for_qc_audit.png'))
+        self.assertEqual(code, 2)
+        self.assertIn('file not found: --cover', err)
+
+    def test_a_real_image_cover_gets_past_the_input_checks(self):
+        from PIL import Image
+        fd, cover = tempfile.mkstemp(suffix='.png'); os.close(fd); self.addCleanup(os.remove, cover)
+        Image.new('RGB', (4, 4)).save(cover)
+        with self.assertRaises(self.Reached):
+            self.run_main('--cover', cover)
 
 
 class DmDocName(unittest.TestCase):
