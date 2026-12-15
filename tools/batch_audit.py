@@ -28,11 +28,19 @@ if lack: sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} has no {', '.join(la
 import numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 from captions import chunk_words
-from template_render import fix_words
+from template_render import fix_words, read_json
 
 rd = sys.argv[1]; reel = os.path.join(rd, 'reel.mp4')
+# job['words'] and job['glossary'] are the data itself or the path of a JSON file holding it (the renderer and reel_package take both, and
+# TEMPLATE.md shows a path); a relative path is relative to the reel folder, as in audio_audit.py and remix_audio.py. Read before the slow steps:
+# a words path used to be taken letter by letter and stopped as "ValueError: not enough values to unpack"
+def in_reel(v: dict | list | str | None) -> dict | list | str | None:
+    """`v` with a relative file path made relative to the reel folder; data (a list, a dict) and None come back as they are."""
+    return os.path.join(rd, v) if isinstance(v, str) else v
+try: job_words = read_json(in_reel(job['words'])) if isinstance(job['words'], str) else job['words']
+except (OSError, ValueError) as e: sys.exit(f"{os.path.join(rd, 'job.json')}: the words file {job['words']} cannot be read ({e}): nothing was audited")
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
-words = fix_words([tuple(w) for w in job['words']], job.get('glossary'))
+words = fix_words([tuple(w) for w in job_words], in_reel(job.get('glossary')))
 chunks = chunk_words(words, max_words=7, max_chars=30)
 def ts(x: float) -> str:
     """`x` seconds as an SRT time HH:MM:SS,mmm. It rounds to whole milliseconds first: formatting the seconds as a float turned 59.9996 into
@@ -62,9 +70,10 @@ x, _ = sf.read(wav, dtype='float32'); segs, _ = m.transcribe(x, beam_size=3, lan
 NUM = {w: str(i) for i, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
 def norm(txt: str) -> list[str]:
     """`txt` as a list of lower-case word tokens for the caption-vs-speech comparison. Captions write numbers as digits ("1x", "+",
-    "5-second") and Whisper writes words, so signs are spelled out (+ as plus, % as percent, $5 as 5 dollars and $12.50 as 12.50 dollars, 3x as 3 x) and the number
-    words zero to twenty become digits."""
+    "5-second") and Whisper writes words, so signs are spelled out (+ as plus, % as percent, $5 as 5 dollars and $12.50 as 12.50 dollars, 3x as 3 x), the
+    thousands separators go ("1,000" is 1000, "$1,000" is 1000 dollars) and the number words zero to twenty become digits."""
     t = txt.lower().replace('+', ' plus ').replace('%', ' percent ').replace('–', ' to ').replace('-', ' ').replace('→', ' ')
+    t = re.sub(r'(?<=\d),(?=\d{3}\b)', '', t)   # thousands separators: "1,000" is one number, not "1" and "000" ("$1,000" came out as "1 dollars 000")
     t = re.sub(r'(\d)x\b', r'\1 x', t); t = re.sub(r'\$(\d+(?:\.\d+)?)', r'\1 dollars ', t)
     toks = re.findall(r"[a-z0-9.']+", t)
     return [NUM.get(k, k).strip('.') for k in toks if k.strip('.')]
