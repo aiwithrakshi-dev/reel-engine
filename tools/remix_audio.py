@@ -20,13 +20,14 @@ tn = job.get('template') if isinstance(job, dict) else None
 try: spec = TEMPLATES[int(tn)]
 except (KeyError, ValueError, TypeError):
     sys.exit(f"{rd}/job.json needs a template that is one of {', '.join(map(str, sorted(TEMPLATES)))} (got {tn!r}): reel.mp4 was not changed")
-build_audio(job, spec, 'remix.wav')
 try:
+    try: build_audio(job, spec, 'remix.wav')
+    except subprocess.CalledProcessError: sys.exit("ffmpeg could not mix the vo and music named in job.json (its message is above): reel.mp4 was not changed")
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', 'reel.mp4', '-i', 'remix.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy',
                     '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-shortest', '-movflags', '+faststart', 'reel_remix.mp4'], check=True)
     os.replace('reel_remix.mp4', 'reel.mp4')
 except subprocess.CalledProcessError: sys.exit('ffmpeg could not mux the new mix into reel.mp4 (its message is above): reel.mp4 was not changed')
-finally:   # a failed run used to leave remix.wav (and a half-written reel_remix.mp4) in the reel folder
-    for tmp in ('remix.wav', 'reel_remix.mp4'):
+finally:   # a failed run used to leave remix.wav (and a half-written reel_remix.mp4) in the reel folder; build_audio's own scratch files go too
+    for tmp in ('remix.wav', 'remix.wav.sfx.wav', 'remix.wav.fix.wav', 'reel_remix.mp4'):
         if os.path.exists(tmp): os.remove(tmp)
 print('remixed', rd)
