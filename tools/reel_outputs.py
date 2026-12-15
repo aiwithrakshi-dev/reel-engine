@@ -162,6 +162,9 @@ def main() -> None:
     ap.add_argument('--thumb', help='cover image to use as the thumbnail instead of a frame of the reel')
     ap.add_argument('--thumb-t', type=float, default=2.0, help='second of the reel to take the thumbnail frame from (default 2.0)')
     ap.add_argument('--no-4k', action='store_true', help='skip the 4K 60 fps master (it is the slow step)'); a = ap.parse_args()
+    # a mistyped path used to make --out and then end in a CalledProcessError traceback from ffmpeg
+    missing = [f'--{k} {p}' for k, p in (('video', a.video), ('thumb', a.thumb)) if p and not os.path.isfile(p)]
+    if missing: ap.error('file not found: ' + ', '.join(missing))
     post = read_post(a.post, ('slug',) + POST_KEYS, ap.error); os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
     th, tg = (os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg'))
     thumbnail(a.video, th, tg, a.thumb_t, a.thumb); res['thumbnail'] = th
