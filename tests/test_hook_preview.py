@@ -1,13 +1,15 @@
-"""Tests for the pure helpers in tools/hook_preview.py: the --face and --seg argument checks and the corner label.
+"""Tests for the pure helpers in tools/hook_preview.py: the --face and --seg argument checks, the corner label and how
+read_frames reports an ffmpeg that is missing, fails or finds nothing.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need what hook_preview.py imports (NumPy, Pillow and OpenCV, plus engine/hooks.py): no media, models or ffmpeg,
-and nothing is written. The argument checks matter because a bad value used to surface only after ffmpeg had started
+They need what hook_preview.py imports (NumPy, Pillow and OpenCV, plus engine/hooks.py): no media, models or ffmpeg
+(read_frames gets a fake subprocess.run), and nothing is written. The argument checks matter because a bad value used to surface only after ffmpeg had started
 writing --out; they must fail at parse time, with a message that names the value.
 """
-import argparse, contextlib, io, os, sys, unittest
+import argparse, contextlib, io, os, subprocess, sys, unittest
+from unittest import mock
 
 import numpy as np
 
@@ -114,6 +116,48 @@ class Label(unittest.TestCase):
         img = np.full((1920, 1080, 3), 200, np.uint8)
         hp.label(img, 'red_wipe')
         self.assertTrue((img == 200).all())
+
+
+class ReadFrames(unittest.TestCase):
+    """read_frames(path, start, n): the one ffmpeg call of the tool. Each way it can go wrong must stop with a message that says
+    what to do, not a traceback; the frames themselves come from a fake ffmpeg that answers with raw RGB bytes."""
+    FRAME = 1080 * 1920 * 3
+
+    def fake(self, returncode=0, stdout=b'', stderr=b''):
+        return mock.patch.object(hp.subprocess, 'run', return_value=subprocess.CompletedProcess([], returncode, stdout, stderr))
+
+    def test_the_frames_come_back_as_an_n_by_1920_by_1080_by_3_uint8_array(self):
+        with self.fake(stdout=bytes(2 * self.FRAME)):
+            frames = hp.read_frames('reel.mp4', 0.25, 2)
+        self.assertEqual((frames.shape, frames.dtype), ((2, 1920, 1080, 3), np.uint8))
+
+    def test_ffmpeg_is_asked_for_n_frames_from_start_at_60_fps_and_1080_by_1920(self):
+        with self.fake(stdout=bytes(self.FRAME)) as run:
+            hp.read_frames('reel.mp4', 0.25, 1)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[0], 'ffmpeg')
+        self.assertEqual(cmd[cmd.index('-ss') + 1], '0.25'); self.assertEqual(cmd[cmd.index('-i') + 1], 'reel.mp4')
+        self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=60,scale=1080:1920'); self.assertEqual(cmd[cmd.index('-frames:v') + 1], '1')
+
+    def test_a_missing_ffmpeg_points_to_doctor(self):
+        with mock.patch.object(hp.subprocess, 'run', side_effect=FileNotFoundError('ffmpeg')), self.assertRaises(SystemExit) as cm:
+            hp.read_frames('reel.mp4', 0, 1)
+        self.assertIn('ffmpeg is not installed', str(cm.exception)); self.assertIn('doctor.py', str(cm.exception))
+
+    def test_a_failing_ffmpeg_gives_its_own_message_with_the_file_name(self):
+        with self.fake(returncode=1, stderr=b'reel.mp4: No such file or directory\n'), self.assertRaises(SystemExit) as cm:
+            hp.read_frames('reel.mp4', 0, 1)
+        self.assertEqual(str(cm.exception), 'cannot read reel.mp4: reel.mp4: No such file or directory')
+
+    def test_a_failing_ffmpeg_with_no_message_gives_its_exit_code(self):
+        with self.fake(returncode=69), self.assertRaises(SystemExit) as cm:
+            hp.read_frames('reel.mp4', 0, 1)
+        self.assertEqual(str(cm.exception), 'cannot read reel.mp4: ffmpeg exit 69')
+
+    def test_no_frames_at_all_says_start_may_be_past_the_end(self):
+        with self.fake(stdout=b''), self.assertRaises(SystemExit) as cm:
+            hp.read_frames('reel.mp4', 99, 1)
+        self.assertIn('no frames in reel.mp4 from 99 s on', str(cm.exception)); self.assertIn('--start', str(cm.exception))
 
 
 if __name__ == '__main__':
