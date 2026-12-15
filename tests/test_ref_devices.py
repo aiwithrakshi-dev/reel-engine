@@ -5,9 +5,10 @@ in which the cells of a photo grid pop in.
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need numpy, OpenCV and Pillow, but no fonts: the devices that draw text (news_stack, badge, prompt_card) are not run, and
-_wrap gets a stand-in font that only has getlength(). Nothing is written to disk. The canvases are full 1080x1920 float arrays,
-because _paste clips to the module's W and H.
+They need numpy, OpenCV and Pillow, but no fonts: the devices that draw text (news_stack, badge, prompt_card, and the _card they
+use) get Pillow's built-in font in place of Inter Tight, so the tests look at where things are, how many characters are shown and
+what colour they are, not at letter shapes; _wrap gets a stand-in font that only has getlength(). Nothing is written to disk. The
+canvases are full 1080x1920 float arrays, because _paste clips to the module's W and H.
 """
 import os, sys, unittest
 from unittest import mock
@@ -288,6 +289,117 @@ class FaceGrid(unittest.TestCase):
         self.assertGreaterEqual(xs.min(), self.box[0] - 4); self.assertLessEqual(xs.max(), self.box[2] + 4)
         self.assertGreaterEqual(ys.min(), self.box[1] - 4); self.assertLessEqual(ys.max(), self.box[3] + 4)
         self.assertEqual(tuple(c[ys.min(), xs.min() + 20]), (255, 255, 255))      # the frame is white
+
+
+class TextDevices(unittest.TestCase):
+    """badge, prompt_card and news_stack, drawn with Pillow's built-in font. rd._cache is emptied first because it is keyed on the
+    text and sizes, not on the font."""
+    def setUp(self):
+        patch = mock.patch.object(rd, 'font', lambda *a, **k: ImageFont.load_default()); patch.start(); self.addCleanup(patch.stop)
+        rd._cache.clear(); self.addCleanup(rd._cache.clear)
+
+    def red(self, c):
+        """Boolean mask of the canvas pixels that are the house red."""
+        return np.abs(c - np.array(rd.RED, np.float32)).max(axis=2) < 1
+
+    def rows(self, c):
+        """(first, last) canvas row with anything drawn on it, or None."""
+        r = np.nonzero(c.sum(axis=(1, 2)))[0]
+        return (int(r.min()), int(r.max())) if len(r) else None
+
+    def prompt(self, text, f, f0, **kw):
+        c = canvas(); rd.prompt_card(c, text, f, f0, **kw); return c
+
+
+class PromptCard(TextDevices):
+    # the blinking cursor is on while (f // 4) is even and the text is not all typed, so frame 4 of these tests is cursor-free
+    def test_nothing_is_drawn_before_the_start_frame_but_the_empty_bubble_is_there_on_it(self):
+        self.assertEqual(self.prompt('Hello world', 3, 4).sum(), 0)
+        c = self.prompt('Hello world', 4, 4)
+        self.assertGreater(c.sum(), 0)
+        np.testing.assert_allclose(c[740, 512], (29 * 250 / 255, 58 * 250 / 255, 138 * 250 / 255), atol=1)    # dark blue bubble, middle of the box
+
+    def test_it_shows_cps_characters_per_frame(self):
+        # frame 4 of a card that starts on frame 3 is one frame in: 2 characters by default, 3 with cps=3
+        np.testing.assert_array_equal(self.prompt('Hello world', 4, 3), self.prompt('He', 4, 3))
+        np.testing.assert_array_equal(self.prompt('Hello world', 4, 3, cps=3), self.prompt('Hel', 4, 3, cps=3))
+        self.assertFalse(np.array_equal(self.prompt('Hello world', 4, 3), self.prompt('Hello world', 4, 3, cps=3)))
+
+    def test_the_cursor_is_a_4_by_33_px_bar_that_blinks_while_typing(self):
+        on, off = self.prompt('Hi', 0, 0, cps=0), self.prompt('Hi', 4, 0, cps=0)        # cps=0: nothing is ever typed, so only the blink differs
+        ys, xs = np.nonzero((on != off).any(axis=2))
+        self.assertEqual((xs.max() - xs.min() + 1, ys.max() - ys.min() + 1), (4, 33))
+        self.assertGreater(on.sum(), off.sum())                                        # white on, absent off
+
+    def test_the_cursor_goes_when_all_the_text_is_typed(self):
+        np.testing.assert_array_equal(self.prompt('Hi', 1, 0, cps=100), self.prompt('Hi', 4, 0, cps=100))
+
+    def test_the_mention_sits_in_a_red_chip_even_while_it_is_being_typed(self):
+        self.assertTrue(self.red(self.prompt('@rakshith', 50, 0)).any())
+        self.assertTrue(self.red(self.prompt('@rak', 50, 0)).any())
+        self.assertTrue(self.red(self.prompt('@rakshith, hi', 50, 0)).any())             # a comma after the mention does not break it
+
+    def test_other_words_are_not_chipped_and_the_mention_is_a_parameter(self):
+        self.assertFalse(self.red(self.prompt('hello world', 50, 0)).any())
+        self.assertFalse(self.red(self.prompt('@rakshith', 50, 0, mention='@bob')).any())
+        self.assertTrue(self.red(self.prompt('@bob here', 50, 0, mention='@bob')).any())
+
+    def test_the_whole_bubble_moves_with_its_box(self):
+        base = self.prompt('Hi', 50, 0, box=(100, 500, 700, 900))
+        moved = self.prompt('Hi', 50, 0, box=(150, 600, 750, 1000))                 # 50 px right, 100 px down
+        np.testing.assert_array_equal(moved[570:1030, 120:780], base[470:930, 70:730])
+        self.assertEqual(base[:470].sum() + moved[:570].sum(), 0)                    # and nothing is drawn above either one
+
+
+class Badge(TextDevices):
+    def badge(self, text, f, f0, **kw):
+        c = canvas(); rd.badge(c, text, f, f0, **kw); return c
+
+    def box(self, c):
+        ys, xs = np.nonzero(self.red(c)); return xs.min(), xs.max(), ys.min(), ys.max()
+
+    def test_nothing_is_drawn_until_the_frame_after_the_start_frame(self):
+        self.assertEqual(self.badge('FREE', 5, 5).sum(), 0)
+        self.assertGreater(self.badge('FREE', 6, 5).sum(), 0)
+
+    def test_the_red_body_is_centred_on_cx_cy_once_it_has_popped_in(self):
+        x0, x1, y0, y1 = self.box(self.badge('FREE', 8, 5))                          # defaults: (512, 760); the body sits 2 px above the image's middle
+        self.assertLessEqual(abs((x0 + x1) / 2 - 512), 3)
+        self.assertLessEqual(abs((y0 + y1) / 2 - 760), 4)
+        x0, x1, y0, y1 = self.box(self.badge('FREE', 8, 5, cx=300, cy=1000, size=60))
+        self.assertLessEqual(abs((x0 + x1) / 2 - 300), 3)
+        self.assertLessEqual(abs((y0 + y1) / 2 - 1000), 4)
+
+    def test_longer_text_makes_a_wider_badge(self):
+        x0, x1, *_ = self.box(self.badge('FREE', 8, 5)); y0, y1, *_ = self.box(self.badge('FREE FREE', 8, 5))
+        self.assertGreater(y1 - y0, x1 - x0)
+
+    def test_the_badge_image_is_cached_by_text_and_size(self):
+        self.badge('FREE', 8, 5); self.badge('FREE', 8, 5, size=60)
+        self.assertIn(('badge', 'FREE', 120), rd._cache); self.assertIn(('badge', 'FREE', 60), rd._cache)
+
+
+class NewsStack(TextDevices):
+    ITEMS = [('Source A', 'First headline'), ('Source B', 'Second headline'), ('Source C', 'Third')]
+
+    def stack(self, items, f, f0, **kw):
+        c = canvas(); rd.news_stack(c, items, f, f0, **kw); return c
+
+    def test_nothing_is_drawn_on_the_start_frame_or_without_items(self):
+        self.assertIsNone(self.rows(self.stack(self.ITEMS, 5, 5)))
+        self.assertIsNone(self.rows(self.stack([], 50, 5)))
+
+    def test_cards_pop_in_step_frames_apart_so_the_stack_grows_downwards(self):
+        first_only = self.rows(self.stack(self.ITEMS[:1], 50, 5))
+        self.assertEqual(self.rows(self.stack(self.ITEMS, 8, 5)), first_only)            # card 0 is whole, card 1 starts (still scale 0) on frame 8
+        self.assertGreater(self.rows(self.stack(self.ITEMS, 9, 5))[1], first_only[1])    # card 1 is on screen from frame 9, below card 0
+        self.assertEqual(self.rows(self.stack(self.ITEMS, 9, 5, step=6)), first_only)    # a longer step holds it back
+        two = self.rows(self.stack(self.ITEMS[:2], 50, 5))
+        self.assertGreater(self.rows(self.stack(self.ITEMS, 50, 5))[1], two[1])
+
+    def test_the_first_card_starts_at_y0_and_the_stack_moves_with_it(self):
+        top = self.rows(self.stack(self.ITEMS[:1], 50, 5))[0]
+        self.assertEqual(self.rows(self.stack(self.ITEMS[:1], 50, 5, y0=800))[0], top + 380)
 
 
 if __name__ == '__main__':
