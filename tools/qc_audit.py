@@ -57,10 +57,12 @@ def tlog_holds(paths: Iterable[str], fps: float = 30) -> list[tuple[str, float]]
 
 def recent_hooks(n: int = 5) -> list[str]:
     """The hooks of the n newest reels, from the table in hook_log.md (newest row first): the first `backticked` name in
-    each row. An empty list when the log file does not exist."""
+    each row. A table row with backticks but no such name (a path like `/temp-1`, say) is skipped, not an error. An empty
+    list when the log file does not exist."""
     if not os.path.exists(HOOK_LOG): return []
     with open(HOOK_LOG, encoding='utf-8') as f:
-        hs = [re.findall(r'`(\w+)`', l)[0] for l in f if l.startswith('|') and '`' in l]
+        names = (re.findall(r'`(\w+)`', l) for l in f if l.startswith('|') and '`' in l)
+        hs = [m[0] for m in names if m]
     return hs[:n]
 
 
