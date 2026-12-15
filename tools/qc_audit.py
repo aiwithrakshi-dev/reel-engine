@@ -94,6 +94,10 @@ def main() -> None:
     # a mistyped path used to end in a traceback after the loudness pass, with no qc_report.md written
     missing = [f'--{k} {p}' for k, ps in (('tlog', a.tlog), ('srt', [a.srt]), ('cover', [a.cover])) for p in ps if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
+    if a.cover:   # a file that exists but is not an image (the wrong file given) used to end in a traceback after the loudness pass
+        from PIL import Image
+        try: Image.open(a.cover).close()
+        except OSError as e: ap.error(f'--cover {a.cover} is not an image Pillow can read ({e})')
     def chk(name: str, ok: bool, detail: str) -> None:
         """Record one check: its name, whether it passed, and the detail shown beside it in the report."""
         R.append((name, ok, detail))
@@ -118,7 +122,6 @@ def main() -> None:
     if a.srt:
         n, long_ = srt_check(a.srt); chk('Captions: present, one line ≤ 30 chars', n > 0 and long_ == 0, f'{n} cues, {long_} long lines')
     if a.cover:
-        from PIL import Image
         im = Image.open(a.cover); chk('Cover 1080×1920 (headline + face inside the 3:4 crop y 240–1680)', im.size == (1080, 1920), f'{im.size} — check the crop by eye')
     if a.sheets:
         subprocess.run([sys.executable, os.path.join(HERE, 'safe_zone_check.py'), a.video, '--fps', '12', '--out', a.sheets], check=True)
