@@ -81,6 +81,21 @@ class Normalise(unittest.TestCase):
         self.assertEqual(norm('$12.50 total'), ['12.50', 'dollars', 'total'])
         self.assertEqual(norm('save $5.'), ['save', '5', 'dollars'])      # the full stop ends the sentence, not the number
 
+    def test_thousands_separators_are_dropped_so_1000_is_one_number(self):
+        # "$1,000" used to be "1 dollars 000" and "1,000 dollars" "1 000 dollars": two word errors for one amount
+        self.assertEqual(norm('$1,000'), ['1000', 'dollars'])
+        self.assertEqual(norm('1,000 dollars'), ['1000', 'dollars'])
+        self.assertEqual(norm('$1,000'), norm('1,000 dollars'))
+        self.assertEqual(norm('1,000,000 views'), ['1000000', 'views'])
+        self.assertEqual(norm('$12,500.50 total'), ['12500.50', 'dollars', 'total'])
+        self.assertEqual(norm('1,000'), norm('1000'))            # the captions may write it either way
+
+    def test_commas_that_are_not_thousands_separators_still_split_the_words(self):
+        self.assertEqual(norm('items 1,2,3'), ['items', '1', '2', '3'])
+        self.assertEqual(norm('1, 000'), ['1', '000'])           # a space after the comma: two numbers
+        self.assertEqual(norm('1,0000'), ['1', '0000'])          # four digits after the comma: not a group of three
+        self.assertEqual(norm('10 apples, 500 pears'), ['10', 'apples', '500', 'pears'])
+
     def test_the_captions_and_whisper_wording_of_an_amount_meet_in_the_same_tokens(self):
         self.assertEqual(norm('$12'), norm('12 dollars'))
         self.assertEqual(norm('$12'), norm('twelve dollars'))
