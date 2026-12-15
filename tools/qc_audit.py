@@ -80,9 +80,14 @@ def main() -> None:
     """Run every check on the video (and on the optional --tlog, --srt, --cover and --sheets inputs), write the PASS / FIX
     table to --out and print its top rows. Exits 0 when every check passes and 1 otherwise; a missing input file or an
     unreadable video stops with one line before any check runs."""
-    ap = argparse.ArgumentParser(); ap.add_argument('video'); ap.add_argument('--tlog', nargs='*', default=[])
-    ap.add_argument('--hook'); ap.add_argument('--new-reel', action='store_true', help='hook must not be in the log yet')
-    ap.add_argument('--srt'); ap.add_argument('--cover'); ap.add_argument('--sheets'); ap.add_argument('--out', default='qc_report.md')
+    ap = argparse.ArgumentParser(); ap.add_argument('video', help='the finished reel (MP4)')
+    ap.add_argument('--tlog', nargs='*', default=[], help='the .tlog.json file(s) the render wrote, one per rendered part: checks that every headline is fully typed 0.25 s before its scene changes')
+    ap.add_argument('--hook', help="name of the reel's opening hook (engine/hooks.py): checked against the last 5 reels in hook_log.md")
+    ap.add_argument('--new-reel', action='store_true', help='hook must not be in the log yet')
+    ap.add_argument('--srt', help='captions.srt to check: present, one line of at most 30 characters, never early')
+    ap.add_argument('--cover', help='cover PNG (1080x1920) to check against the 3:4 grid crop')
+    ap.add_argument('--sheets', help='folder to write the 12 fps safe-zone contact sheets into (runs tools/safe_zone_check.py)')
+    ap.add_argument('--out', default='qc_report.md', help='report file to write (default qc_report.md)')
     a = ap.parse_args(); R = []
     # a mistyped path used to end in a traceback after the loudness pass, with no qc_report.md written
     missing = [f'--{k} {p}' for k, ps in (('tlog', a.tlog), ('srt', [a.srt]), ('cover', [a.cover])) for p in ps if p and not os.path.isfile(p)]
