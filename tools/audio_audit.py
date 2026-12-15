@@ -131,7 +131,9 @@ row('SFX', 'never masks a word (SFX within 4 LU of the voice while talking)', ma
 # ---- FINAL MIX
 if os.path.exists('reel.mp4'):
     fm = os.path.join(st, 'final.wav')
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', 'reel.mp4', '-vn', '-ac', '2', '-ar', str(sr), fm], check=True)
+    dec = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', 'reel.mp4', '-vn', '-ac', '2', '-ar', str(sr), fm], capture_output=True, text=True)
+    if dec.returncode:   # an empty or half-written reel.mp4 used to end here in a CalledProcessError traceback
+        sys.exit(f"{rd}/reel.mp4: ffmpeg cannot read its audio ({(dec.stderr.strip().splitlines() or [f'exit {dec.returncode}'])[-1]}): the final mix was not checked. Render the reel again and re-run")
     y, _ = sf.read(fm); L = pyln.Meter(sr).integrated_loudness(y)
     r = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', fm, '-af', 'ebur128=peak=true', '-f', 'null', '-'], capture_output=True, text=True)
     import re
