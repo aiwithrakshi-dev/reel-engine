@@ -1,7 +1,8 @@
 """Tests for the pure helpers in tools/script_gen.py that turn a transcript into the draft edit plan: speech islands and
 source -> reel time, token cleaning, sentence splitting, topic energy, the hook log reader and headline labels, and the
 keyword picker (score_token, pick_keyword), the chest-row cards (chest_items), the draft Instagram caption (ig_caption), and the
-JSON reader and the plan files (read_json, write_outputs), which must be UTF-8 whatever the platform's default encoding is.
+JSON reader and the plan files (read_json, write_outputs), which must be UTF-8 whatever the platform's default encoding is, and
+main's refusals of an unusable --words, --phrases or --glossary file with one good run.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -9,7 +10,8 @@ Run from the repo root:
 They need what script_gen.py imports (NumPy, Pillow and OpenCV, through engine/captions.py and engine/hooks.py): no
 fonts, media, models or ffmpeg. Nothing is rendered, and files are only written to a temporary folder.
 """
-import argparse, json, os, re, sys, tempfile, unittest
+import argparse, contextlib, io, json, os, re, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -526,6 +528,74 @@ class BuildPlan(TempDir):
             self.assertIn(d['device'], DEVICES + ['cutaway'])
             self.assertEqual(d['sfx'], DEVICE_SFX[d['device']])
         self.assertEqual(build_plan(self.transcript(), None, self.args())['jump_cut_devices'], [])
+
+
+class Main(TempDir):
+    """script_gen.main end to end on files in a temp folder: what it refuses before it plans, and one good run."""
+
+    def run_main(self, *args):
+        """(exit code or None, stdout, stderr) of main with the command-line `args`; --out is a folder inside the temp folder."""
+        import script_gen
+        out, err = io.StringIO(), io.StringIO()
+        argv = ['script_gen.py', *args, '--out', os.path.join(self.dir, 'plan'), '--hook', 'neg_flash']
+        with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try: script_gen.main(); code = None
+            except SystemExit as e: code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def good_words(self):
+        rows, t = [], 0.0
+        for text in BuildPlan.SENTENCES:
+            rows += [[x, a + t, b + t] for x, a, b in sent(text)]
+            t = rows[-1][2] + 0.3
+        return self.path('words.json', json.dumps(rows))
+
+    def test_a_good_run_writes_the_five_files_and_reports_the_plan(self):
+        code, out, _ = self.run_main('--words', self.good_words())
+        self.assertIsNone(code)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, 'plan'))), ['captions.srt', 'edl.csv', 'edl.json', 'instagram_caption_draft.txt', 'plan.md'])
+        self.assertIn('plan written to', out); self.assertIn('hook neg_flash', out)
+
+    def test_a_missing_words_file_is_named_not_a_traceback(self):
+        gone = os.path.join(self.dir, 'gone.json')
+        code, _, err = self.run_main('--words', gone)
+        self.assertEqual(code, 2); self.assertIn(f'--words {gone}: cannot read it', err)
+
+    def test_invalid_json_is_named(self):
+        bad = self.path('words.json', 'not json')
+        code, _, err = self.run_main('--words', bad)
+        self.assertEqual(code, 2); self.assertIn(f'--words {bad} is not valid JSON', err)
+
+    def test_words_that_are_not_rows_of_word_start_end_say_the_shape(self):
+        for name, text in (('an object', '{"a": 1}'), ('a short row', '[["a", 0.1]]'), ('a long row', '[["a", 0.1, 0.2, 0.3]]'), ('a bare word', '["a"]'),
+                           ('a three-letter word, which would unpack as three values', '["abc"]')):
+            with self.subTest(name):
+                path = self.path('words.json', text)
+                code, _, err = self.run_main('--words', path)
+                self.assertEqual(code, 2); self.assertIn(f'--words {path} must be [[word, start, end], ...]', err)
+
+    def test_phrases_that_are_not_rows_of_four_say_the_shape(self):
+        path = self.path('phrases.json', '[["a", "b", 1]]')
+        code, _, err = self.run_main('--lang', 'kn', '--phrases', path)
+        self.assertEqual(code, 2); self.assertIn(f'--phrases {path} must be [[kannada, english, start, end], ...]', err)
+
+    def test_a_glossary_that_is_missing_or_not_an_object_is_named(self):
+        words, gone, lst = self.good_words(), os.path.join(self.dir, 'gone.json'), self.path('gl.json', '["Juni"]')
+        code, _, err = self.run_main('--words', words, '--glossary', gone)
+        self.assertEqual(code, 2); self.assertIn(f'--glossary {gone}: cannot read it', err)
+        code, _, err = self.run_main('--words', words, '--glossary', lst)
+        self.assertEqual(code, 2); self.assertIn(f'--glossary {lst} must be one JSON object', err)
+
+    def test_an_empty_transcript_stops_with_a_message_and_writes_nothing(self):
+        empty = self.path('words.json', '[]')
+        code, _, _ = self.run_main('--words', empty)
+        self.assertEqual(code, f'no words to plan from: {empty} has no entries')
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
+
+    def test_words_that_all_fall_outside_the_islands_say_so(self):
+        outside, islands = self.path('words.json', '[["hello", 900.0, 901.0]]'), self.path('isl.json', '[[0, 5]]')
+        code, _, _ = self.run_main('--words', outside, '--islands', islands)
+        self.assertEqual(code, f'no words to plan from: {outside} has no entries inside the --islands')
 
 
 if __name__ == '__main__':
