@@ -144,13 +144,17 @@ def main() -> None:
     missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
                                          ('thumb', a.thumb)] if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
+    # the reel is probed before anything is copied: a file that is not a video used to be copied into --out and then end in
+    # "ValueError: could not convert string to float: ''", leaving a half-built package
+    pr = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.video], capture_output=True, text=True)
+    try: dur = float(pr.stdout)
+    except ValueError: ap.error(f"--video {a.video} cannot be read as a video ({(pr.stderr.strip().splitlines() or ['ffprobe found no duration'])[-1]})")
     if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
         import reel_outputs as RO; post = RO.read_post(a.post, RO.POST_KEYS + ('keyword',), ap.error)
     else: post = None
     job = _load_json(a.job) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
-    dur = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', vid], capture_output=True, text=True).stdout)
     if not job.get('duration'): job['duration'] = dur
     th, tg = os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg')
     if a.thumb: shutil.copy(a.thumb, th); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', th, '-vf', 'crop=1080:1440:0:240', tg], check=True)
