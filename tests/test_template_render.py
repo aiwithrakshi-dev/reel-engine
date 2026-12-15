@@ -1,16 +1,19 @@
 """Tests for the pure helpers at the top of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the
-colour grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas) and rounded_card.
+colour grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card and Source (the A-roll
+reader, on a 200-frame test video that the tests write themselves).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: text(), font() and everything on the Reel class need the
-fonts and a job, so they are not run here. Nothing is written to disk except the one small glossary JSON in a temporary folder.
+fonts and a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary JSON and
+the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests are skipped where it cannot).
 """
 import json, os, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
+import cv2
 import numpy as np
 import template_render as tr
 
@@ -346,6 +349,63 @@ class RoundedCard(unittest.TestCase):
         self.assertAlmostEqual(int(c[40 - 6, 40 + 50, 3]), 14, delta=6)                    # 6 px above
         self.assertGreater(int(c[40 + 60 + 8, 40 + 50, 3]), int(c[40 + 60 + 25, 40 + 50, 3]))   # fading with distance
         self.assertEqual(tuple(c[40 + 30, 40 + 50]), (10, 200, 30, 255))                  # the card itself is untouched
+
+
+class SourceReader(unittest.TestCase):
+    """Source: the A-roll read forward frame by frame. The test video has 200 frames at 30 fps in 32 x 32 px, grey in ten blocks of 20
+    frames, block b being 10 + 20 * b, so a frame number can be read back from its grey level, with room for MJPEG's rounding."""
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(); cls.addClassCleanup(cls.tmp.cleanup)
+        cls.path = os.path.join(cls.tmp.name, 'grey.avi')
+        vw = cv2.VideoWriter(cls.path, cv2.VideoWriter_fourcc(*'MJPG'), 30, (32, 32))
+        if not vw.isOpened(): raise unittest.SkipTest('this OpenCV cannot write an MJPEG .avi')
+        for i in range(200): vw.write(np.full((32, 32, 3), 10 + 20 * (i // 20), np.uint8))
+        vw.release()
+
+    def grey(self, src, t):
+        return float(src.at(t)[16, 16, 0])
+
+    def assertBlock(self, src, t, block):
+        self.assertAlmostEqual(self.grey(src, t), 10 + 20 * block, delta=6, msg=f't={t}')
+
+    def test_it_reports_the_frame_count_and_the_frame_rate_it_was_given(self):
+        src = tr.Source(self.path, fps=30)
+        self.assertEqual((src.n, src.fps), (200, 30))
+        self.assertEqual(tr.Source(self.path).fps, 30)                       # 30 is the default
+
+    def test_a_frame_is_float32_rgb_of_the_video_size(self):
+        fr = tr.Source(self.path).at(0)
+        self.assertEqual((fr.shape, fr.dtype), ((32, 32, 3), np.float32))
+
+    def test_the_time_is_turned_into_a_frame_with_the_given_fps(self):
+        src = tr.Source(self.path, fps=30)
+        self.assertBlock(src, 19 / 30, 0); self.assertBlock(src, 20 / 30, 1)   # frame 19 is the last of block 0, frame 20 the first of block 1
+        half = tr.Source(self.path, fps=15)
+        self.assertBlock(half, 20 / 15, 1)                                     # the same frame 20, asked for at 15 fps
+
+    def test_a_time_before_the_start_or_after_the_end_gives_the_first_or_the_last_frame(self):
+        src = tr.Source(self.path)
+        self.assertBlock(src, -5, 0); self.assertBlock(src, 500, 9)
+
+    def test_it_can_go_forward_by_a_few_frames_or_a_long_jump_and_back_again(self):
+        src = tr.Source(self.path)
+        self.assertBlock(src, 0, 0); self.assertBlock(src, 25 / 30, 1)         # on by 25 frames: read through
+        self.assertBlock(src, 190 / 30, 9)                                     # on by 165 frames (more than 90): a seek
+        self.assertBlock(src, 30 / 30, 1)                                      # back: a seek
+        self.assertBlock(src, 30 / 30, 1)                                      # the same frame again
+
+    def test_the_channels_come_back_in_rgb_order(self):
+        path = os.path.join(self.tmp.name, 'red.avi')
+        vw = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'MJPG'), 30, (32, 32))
+        for _ in range(5): vw.write(np.full((32, 32, 3), (0, 0, 220), np.uint8))          # OpenCV writes BGR: this is red
+        vw.release()
+        r, g, b = tr.Source(path).at(0)[16, 16]
+        self.assertGreater(r, 180); self.assertLess(g, 60); self.assertLess(b, 60)
+
+    def test_the_same_time_twice_gives_the_same_picture(self):
+        src = tr.Source(self.path)
+        np.testing.assert_array_equal(src.at(2.0), src.at(2.0))
 
 
 if __name__ == '__main__':
