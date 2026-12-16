@@ -8,7 +8,7 @@ They need what hook_preview.py imports (NumPy, Pillow and OpenCV, plus engine/ho
 (read_frames gets a fake subprocess.run), and nothing is written. The argument checks matter because a bad value used to surface only after ffmpeg had started
 writing --out; they must fail at parse time, with a message that names the value.
 """
-import argparse, contextlib, io, os, subprocess, sys, unittest
+import argparse, contextlib, io, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 import numpy as np
@@ -158,6 +158,31 @@ class ReadFrames(unittest.TestCase):
         with self.fake(stdout=b''), self.assertRaises(SystemExit) as cm:
             hp.read_frames('reel.mp4', 99, 1)
         self.assertIn('no frames in reel.mp4 from 99 s on', str(cm.exception)); self.assertIn('--start', str(cm.exception))
+
+
+class OutFolder(unittest.TestCase):
+    """main() checks that the --out folder exists before it reads a frame: ffmpeg does not make folders, and the pipe to it broke later."""
+    def run_main(self, out):
+        err = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['hook_preview.py', 'reel.mp4', '--out', out]), \
+             mock.patch.object(hp, 'read_frames', side_effect=RuntimeError('reached read_frames')) as rf, \
+             contextlib.redirect_stderr(err):
+            try: hp.main()
+            except SystemExit as e: return e.code, err.getvalue(), rf.called
+            except RuntimeError: return None, err.getvalue(), rf.called
+
+    def test_a_missing_out_folder_is_named_and_nothing_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gone = os.path.join(tmp, 'nodir', 'x.mp4')
+            code, err, read = self.run_main(gone)
+        self.assertEqual((code, read), (2, False))
+        self.assertIn(f'--out {gone}', err); self.assertIn(os.path.join(tmp, 'nodir'), err); self.assertIn('does not exist', err)
+
+    def test_an_existing_folder_and_a_bare_file_name_go_on_to_read_the_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for out in (os.path.join(tmp, 'x.mp4'), 'x.mp4'):
+                with self.subTest(out=out):
+                    self.assertEqual(self.run_main(out), (None, '', True))
 
 
 if __name__ == '__main__':

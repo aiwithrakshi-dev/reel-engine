@@ -57,6 +57,8 @@ def main() -> None:
     ap.add_argument('--seg', type=frame_count, default=66, help='frames per hook (default 66 = 1.1 s at 60 fps)')
     ap.add_argument('--out', default='hooks_preview.mp4', help='MP4 to write (default hooks_preview.mp4); the strip PNG goes next to it as <name>_strip.png')
     a = ap.parse_args(); face = a.face
+    out_dir = os.path.dirname(a.out) or '.'     # checked before any frame is read: ffmpeg cannot make the folder and the pipe broke with a BrokenPipeError
+    if not os.path.isdir(out_dir): ap.error(f'--out {a.out}: the folder {out_dir} does not exist (make it first)')
     base = read_frames(a.video, a.start, a.seg)
     ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', '60', '-i', '-',
                            '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', a.out], stdin=subprocess.PIPE)
