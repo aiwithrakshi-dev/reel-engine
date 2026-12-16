@@ -83,7 +83,9 @@ def runs(text: str) -> list[tuple[str, str]]:
 
 def render_text(text: str, size: float = 52, color: Sequence[int] = (255, 255, 255), weight: int = 500, shear: float = 10, shadow: bool = True,
                 stroke: int = 0, stroke_color: tuple[int, int, int] = (10, 8, 10)) -> np.ndarray:
-    """Render a Kannada / English / mixed string to an RGBA float layer (0..1), baseline-aligned, sheared."""
+    """Render a Kannada / English / mixed string to an RGBA float layer (0..1), baseline-aligned, sheared. `size` and `weight` are the
+    Latin run's; a Kannada run is drawn 2 % larger and 100 heavier. `shear` is the slant in degrees (10 by default, 0 = upright),
+    `shadow` adds a soft drop shadow, and `stroke` > 0 outlines the text that many px wide in `stroke_color`."""
     parts = runs(text)
     fonts = [_font(k, int(size * (1.0 if k == 'lat' else 1.02)), weight + (100 if k == 'kn' else 0)) for k, _ in parts]
     asc = max(f.getmetrics()[0] for f in fonts); desc = max(f.getmetrics()[1] for f in fonts)
