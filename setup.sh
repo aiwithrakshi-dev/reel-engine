@@ -3,6 +3,12 @@
 #   ./setup.sh            python deps + fonts + matte model
 #   ./setup.sh --no-model skip the 100 MB RVM model (templates 2-7 don't need it)
 set -euo pipefail
+# only --no-model exists: anything else used to be ignored, so a typo such as --nomodel still downloaded the 100 MB model
+case "${1:-}" in
+  "" | --no-model) ;;
+  -h | --help) sed -n '2,4p' "$0"; exit 0 ;;
+  *) echo "!! unknown option '$1' (the only one is --no-model, see ./setup.sh --help)" >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")"
 ROOT=$(pwd); FONTS=${REEL_FONTS:-$ROOT/work/fonts}; MODELS=${REEL_MODELS:-$ROOT/work/models}
 mkdir -p "$FONTS" "$MODELS" work memory
