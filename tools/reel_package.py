@@ -158,7 +158,15 @@ def main() -> None:
     if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
         import reel_outputs as RO; post = RO.read_post(a.post, RO.POST_KEYS + ('keyword',), ap.error)
     else: post = None
-    job = _load_json(a.job) if a.job else dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
+    if a.job:   # checked before anything is copied: a job.json that was not the render's (no template, no words) used to end in a KeyError, or a traceback, with a half-built --out
+        try: job = _load_json(a.job)
+        except ValueError as e: ap.error(f'--job {a.job} is not valid JSON ({e})')
+        lack = [k for k in ('template', 'words') if not isinstance(job, dict) or k not in job]
+        if lack: ap.error(f"--job {a.job} has no {', '.join(lack)}: give the job.json the reel was rendered from")
+        try: known = int(job['template']) in TEMPLATES
+        except (TypeError, ValueError): known = False
+        if not known: ap.error(f"--job {a.job}: template {job['template']!r} is not one of {', '.join(map(str, sorted(TEMPLATES)))}")
+    else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
     if not job.get('duration'): job['duration'] = dur

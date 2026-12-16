@@ -263,6 +263,39 @@ class ThumbCheck(MainChecks):
             self.run_main(self.probe(stdout='12.5\n', code=0))
 
 
+class JobCheck(MainChecks):
+    """--job must be the render's job.json: a JSON object with a known template and its words, checked before anything is copied."""
+
+    def run_job(self, text):
+        """(exit code, stderr, job path) for main with a job.json holding `text`."""
+        path = os.path.join(self.dir, 'job.json'); _write(path, text)
+        code, err, _ = self.run_main(self.probe(stdout='12.5\n', code=0), '--job', path)
+        return code, err, path
+
+    def test_a_job_that_is_not_json_or_not_an_object_is_named_and_nothing_is_made(self):
+        for text, said in (('{bad', 'is not valid JSON'), ('[]', 'has no template, words'), ('"job"', 'has no template, words')):
+            with self.subTest(text=text):
+                code, err, path = self.run_job(text)
+                self.assertEqual(code, 2); self.assertIn(f'--job {path} {said}', err)
+                self.assertFalse(os.path.exists(self.out))
+
+    def test_a_job_without_a_template_or_words_says_which(self):
+        self.assertIn('has no template, words:', self.run_job('{"hook": "x"}')[1])
+        self.assertIn('has no words:', self.run_job('{"template": 1}')[1])
+        self.assertIn('has no template:', self.run_job('{"words": []}')[1])
+
+    def test_a_template_that_does_not_exist_lists_the_ones_that_do(self):
+        for text in ('{"template": 99, "words": []}', '{"template": "abc", "words": []}', '{"template": null, "words": []}'):
+            with self.subTest(text=text):
+                code, err, path = self.run_job(text)
+                self.assertEqual(code, 2); self.assertIn(f'--job {path}: template', err); self.assertIn('is not one of 1, 2, 3', err)
+
+    def test_a_job_with_a_known_template_and_words_goes_on_to_build_the_package(self):
+        for text in ('{"template": 2, "words": []}', '{"template": "2", "words": "words.json"}'):
+            with self.subTest(text=text), self.assertRaises(self.Reached):
+                self.run_job(text)
+
+
 class FileHelpers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
