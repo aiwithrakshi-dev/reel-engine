@@ -9,7 +9,7 @@ They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: text()
 fonts and a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary JSON and
 the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests are skipped where it cannot).
 """
-import json, os, sys, tempfile, unittest
+import json, os, sys, tempfile, types, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -406,6 +406,58 @@ class SourceReader(unittest.TestCase):
     def test_the_same_time_twice_gives_the_same_picture(self):
         src = tr.Source(self.path)
         np.testing.assert_array_equal(src.at(2.0), src.at(2.0))
+
+
+class ReelLookups(unittest.TestCase):
+    """head_at, scene_at and state only read the job's lists, so they run on a stand-in that has just those attributes: no fonts, no
+    video, no Reel to build."""
+    def stand_in(self, n=1, heads=(), scenes=(), **job):
+        s = types.SimpleNamespace(n=n, heads=list(heads), scenes=list(scenes), job=job)
+        s.scene_at = lambda t: tr.Reel.scene_at(s, t)
+        return s
+
+    def test_head_at_is_the_last_headline_that_has_started(self):
+        s = self.stand_in(heads=[{'label_t': 1.0, 'big': 'A'}, {'label_t': 3.0, 'big': 'B'}])
+        self.assertIsNone(tr.Reel.head_at(s, 0.99))
+        self.assertEqual(tr.Reel.head_at(s, 1.0), (0, s.heads[0]))
+        self.assertEqual(tr.Reel.head_at(s, 2.99), (0, s.heads[0]))
+        self.assertEqual(tr.Reel.head_at(s, 3.0), (1, s.heads[1]))
+        self.assertEqual(tr.Reel.head_at(s, 99.0), (1, s.heads[1]))      # no 'until': it never ends
+
+    def test_a_headline_with_until_ends_there_and_leaves_nothing_behind(self):
+        s = self.stand_in(heads=[{'label_t': 1.0, 'until': 2.0}])
+        self.assertEqual(tr.Reel.head_at(s, 1.99), (0, s.heads[0]))
+        self.assertIsNone(tr.Reel.head_at(s, 2.0))
+
+    def test_scene_at_includes_t0_and_excludes_t1(self):
+        s = self.stand_in(scenes=[{'t0': 2.0, 't1': 4.0}, {'t0': 4.0, 't1': 5.0}])
+        self.assertIsNone(tr.Reel.scene_at(s, 1.99))
+        self.assertEqual(tr.Reel.scene_at(s, 2.0), (0, s.scenes[0]))
+        self.assertEqual(tr.Reel.scene_at(s, 4.0), (1, s.scenes[1]))
+        self.assertIsNone(tr.Reel.scene_at(s, 5.0))
+
+    def test_state_is_talk_outside_scenes_and_scene_i_inside_scene_i(self):
+        s = self.stand_in(scenes=[{'t0': 2.0, 't1': 4.0}, {'t0': 6.0, 't1': 7.0}])
+        self.assertEqual(tr.Reel.state(s, 1.0), ('talk', 0))
+        self.assertEqual(tr.Reel.state(s, 3.0), ('scene', 0))
+        self.assertEqual(tr.Reel.state(s, 6.5), ('scene', 1))
+
+    def test_a_flash_lasts_half_a_second_and_only_in_template_7(self):
+        for n, want in ((7, ('flash', 3.0)), (6, ('talk', 0)), (8, ('talk', 0))):
+            s = self.stand_in(n=n, flash=[3.0])
+            self.assertEqual(tr.Reel.state(s, 3.49), want, n)
+            self.assertEqual(tr.Reel.state(s, 3.5), ('talk', 0), n)
+
+    def test_a_flash_wins_over_a_scene_that_is_on_at_the_same_time(self):
+        s = self.stand_in(n=7, flash=[3.0], scenes=[{'t0': 2.0, 't1': 4.0}])
+        self.assertEqual(tr.Reel.state(s, 3.2), ('flash', 3.0))
+        self.assertEqual(tr.Reel.state(s, 3.6), ('scene', 0))
+
+    def test_the_abstract_hook_page_is_template_2_before_hook_until(self):
+        for n, want in ((2, ('abstract', 0)), (1, ('talk', 0))):
+            s = self.stand_in(n=n, hook_until=1.5)
+            self.assertEqual(tr.Reel.state(s, 1.49), want, n)
+            self.assertEqual(tr.Reel.state(s, 1.5), ('talk', 0), n)
 
 
 if __name__ == '__main__':
