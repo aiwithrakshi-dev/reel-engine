@@ -20,6 +20,8 @@ tn = job.get('template') if isinstance(job, dict) else None
 try: spec = TEMPLATES[int(tn)]
 except (KeyError, ValueError, TypeError):
     sys.exit(f"{rd}/job.json needs a template that is one of {', '.join(map(str, sorted(TEMPLATES)))} (got {tn!r}): reel.mp4 was not changed")
+lack = [k for k in ('duration', 'vo', 'music') if k not in job]   # build_audio reads these three unconditionally (was a bare KeyError, after the template check)
+if lack: sys.exit(f"{rd}/job.json has no {', '.join(lack)}: give the job.json the reel was rendered from (reel.mp4 was not changed)")
 try:
     try: build_audio(job, spec, 'remix.wav')
     except subprocess.CalledProcessError: sys.exit("ffmpeg could not mix the vo and music named in job.json (its message is above): reel.mp4 was not changed")

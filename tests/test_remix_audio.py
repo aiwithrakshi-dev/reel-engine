@@ -1,0 +1,52 @@
+"""Tests for the checks tools/remix_audio.py makes on a reel folder before it mixes anything.
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+remix_audio.py is a script, so each test runs it as a program on a throw-away reel folder and reads what it printed. Every bad
+folder here must stop with one line on stderr (no traceback) and leave reel.mp4 as it was. The mix itself is not tested: it needs
+the audio libraries and real voice and music files. The checks run before it, so they need only ffmpeg on the PATH.
+"""
+import os, shutil, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+SCRIPT = os.path.join(ROOT, 'tools', 'remix_audio.py')
+
+
+@unittest.skipUnless(shutil.which('ffmpeg'), 'remix_audio.py checks for ffmpeg before it looks at job.json')
+class ReelFolderChecks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.rd = tmp.name
+        with open(os.path.join(self.rd, 'reel.mp4'), 'wb') as f: f.write(b'not really a video')
+
+    def job(self, text):
+        with open(os.path.join(self.rd, 'job.json'), 'w', encoding='utf-8') as f: f.write(text)
+
+    def run_script(self):
+        r = subprocess.run([sys.executable, SCRIPT, self.rd], capture_output=True, text=True, encoding='utf-8')
+        self.assertNotIn('Traceback', r.stderr); self.assertEqual(r.returncode, 1, r.stderr)
+        with open(os.path.join(self.rd, 'reel.mp4'), 'rb') as f: self.assertEqual(f.read(), b'not really a video')   # never touched
+        self.assertEqual(sorted(os.listdir(self.rd)), ['job.json', 'reel.mp4'])                                       # no remix.wav left behind
+        return r.stderr.strip()
+
+    def test_invalid_json_is_named(self):
+        self.job('{bad')
+        self.assertIn('job.json is not valid JSON', self.run_script())
+
+    def test_a_template_that_does_not_exist_lists_the_ones_that_do(self):
+        for text in ('{"template": 99}', '{}', '[]'):
+            with self.subTest(text=text):
+                self.job(text); err = self.run_script()
+                self.assertIn('needs a template that is one of 1, 2, 3', err)
+
+    def test_a_job_without_what_the_mix_reads_says_which_keys_are_missing(self):
+        for text, said in (('{"template": 1}', 'has no duration, vo, music:'),
+                           ('{"template": 1, "duration": 2.5, "music": "m.mp3"}', 'has no vo:'),
+                           ('{"template": "2", "vo": "v.wav", "music": "m.mp3"}', 'has no duration:')):
+            with self.subTest(text=text):
+                self.job(text); err = self.run_script()
+                self.assertIn(said, err); self.assertIn('reel.mp4 was not changed', err)
+
+
+if __name__ == '__main__':
+    unittest.main()
