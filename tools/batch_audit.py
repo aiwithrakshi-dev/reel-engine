@@ -4,7 +4,7 @@
   python3 tools/batch_audit.py <reel_dir>          (expects job.json + reel.mp4 in reel_dir)
 
 1. captions.srt from the job's caption chunks -> tools/qc_audit.py (60 fps, codecs, -14 LUFS, <= -1 dBTP, hook unique,
-   captions <= 30 chars and never early) -> qc_report.md
+   captions <= 30 chars) -> qc_report.md
 2. dialogue check: Whisper on the FINAL mix vs the job words (word error rate; music must not mask the voice)
 3. visual sheets at 3 fps with the safe box + face zone drawn (qc/sheet_XX.jpg) + a join sheet around every cut,
    scene edge and transition (qc/joins.jpg) — look at every sheet.
