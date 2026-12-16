@@ -35,7 +35,8 @@ class FaceZone:
     @classmethod
     def from_alpha(cls, alphas: Iterable[np.ndarray], dy: float = 0, margin: float = 24, head_ratio: float = 1.32) -> FaceZone:
         """Estimate from matte frames (H x W float 0..1, source coords): cap top = first row where the centre
-        columns are solid; head width = alpha width 15 % of a head-height below the top; chin = top + ratio*width."""
+        columns are solid; head width = the span of alpha above 0.5 on the row 120 px below that top (the widest over all the
+        frames); chin = top + ratio*width."""
         tops, x0s, x1s = [], [], []
         for a in alphas:
             col = a[:, a.shape[1] // 2 - 60:a.shape[1] // 2 + 60].mean(1)
