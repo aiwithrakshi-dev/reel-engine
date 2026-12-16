@@ -1,6 +1,6 @@
 """Hook animation library: the first 0.2–0.3 s opener of every reel, in the house style.
-Every reel uses a DIFFERENT hook from its recent predecessors (see skill references/05-hooks.md and
-references/hook_log.md). All hooks are written for 60 fps: g = frame index at 60 fps from the start of the reel.
+Every reel uses a DIFFERENT hook from its recent predecessors (see skill references/09b-hook-library-unique-opener-reel.md
+and references/hook_log.md). All hooks are written for 60 fps: g = frame index at 60 fps from the start of the reel.
 
   from hooks import apply_hook, HOOKS, pick_hook
   apply_hook('pixel_assemble', canvas, g, face=(540, 700))   # canvas: float32 H x W x 3 (0..255), composited frame
@@ -190,8 +190,8 @@ def letterbox_open(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) ->
 def shutter_blinds(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 10, 18 frames: twelve 90 px wide vertical blinds on a dark background snap open from their centres. The middle
     blinds start first and the others start one step (2 frames) later for every two blinds further out, up to three steps. A
-    blind opens to 30, 70 and 100 % of its width in its first three steps, with a 3 px red line at its left edge for those
-    steps. `face` is not used."""
+    blind is closed in its first step, then opens to 30, 70 and 100 % of its width in the next three, with a 3 px red line at
+    its left edge in its first three steps. `face` is not used."""
     k = g // 2; n = 12; e = [0.0, 0.3, 0.7, 1.06, 1.0]
     if k >= n // 2 + len(e): return
     src = c.copy(); c[:] = np.array((14, 6, 8), np.float32); bw = W // n
@@ -246,4 +246,5 @@ def pick_hook(energy: str, recent: Sequence[str], seed: int = 0) -> str:
     for e in order:
         pool = [k for k, v in HOOKS.items() if v[2] == e and k not in recent]
         if pool: return random.Random(seed).choice(sorted(pool))
-    return random.Random(seed).choice(sorted(k for k in HOOKS if k not in recent[-1:]))
+    fresh = sorted(k for k in HOOKS if k not in recent)             # none of this energy or the next: any hook not used lately
+    return random.Random(seed).choice(fresh or sorted(k for k in HOOKS if k not in recent[-1:]))

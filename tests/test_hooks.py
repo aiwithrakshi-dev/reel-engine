@@ -100,6 +100,12 @@ class PickHook(unittest.TestCase):
             pick = hooks.pick_hook('high', high, seed)
             self.assertEqual(hooks.HOOKS[pick][2], 'medium')
 
+    def test_a_hook_of_another_energy_is_used_before_a_recent_one_is_repeated(self):
+        recent = [k for k, v in hooks.HOOKS.items() if v[2] in ('calm', 'medium')][:5]      # the five hooks 'calm' can fall back on
+        self.assertEqual(len(recent), 5)
+        for seed in range(20):
+            self.assertNotIn(hooks.pick_hook('calm', recent, seed), recent)
+
     def test_when_every_hook_is_recent_only_the_newest_is_avoided(self):
         recent = sorted(hooks.HOOKS)
         for seed in range(10):
