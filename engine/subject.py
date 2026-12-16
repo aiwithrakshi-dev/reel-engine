@@ -21,9 +21,9 @@ def wood_mask(bgr: np.ndarray) -> np.ndarray:
 def combined_alpha(bgr: np.ndarray, pa: np.ndarray) -> np.ndarray:
     """Alpha (float32, 0..1, same size as the frame) of the person and the chair for one BGR frame. `pa` is the person's alpha as
     uint8 0..255 (RVM's output). The chair mask loses its wood-coloured pixels away from the person, the union with `pa` is kept
-    only within 45 px of the person's core or within the chair, wood fringe on the person's edge outside the chair is faded, and
-    the left-edge strip is cut out. Blobs under 6000 px are dropped (when there is more than one), then a 1 px erode and a
-    sigma 0.8 blur soften the edge."""
+    only within 22 px of the person's core (the radius of the 45 x 45 px elliptical kernel) or within the chair, wood fringe on
+    the person's edge outside the chair is faded, and the left-edge strip is cut out. Blobs under 6000 px are dropped (when there
+    is more than one), then a 1 px erode and a sigma 0.8 blur soften the edge."""
     pa=pa.astype(np.float32)/255
     core=cv2.dilate((pa>0.9).astype(np.uint8),K45).astype(np.float32)
     near=cv2.dilate((pa>0.5).astype(np.uint8),K35).astype(np.float32)
