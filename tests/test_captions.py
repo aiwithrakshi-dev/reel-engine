@@ -233,6 +233,68 @@ class CaptionTrackAt(unittest.TestCase):
         self.assertIsNone(CaptionTrack([]).at(1.0))
 
 
+class CaptionTrackDraw(unittest.TestCase):
+    """CaptionTrack.draw(): which box it returns and when it refuses to draw. The two layer builders need the fonts, so they are
+    replaced by one that returns a flat 100 x 20 px layer and records what it was asked for."""
+    CHUNK = {'start': 1.0, 'end': 3.0, 'text': 'save this now', 'words': [('save', 1.0, 1.4), ('this', 1.4, 1.8), ('now', 1.8, 2.2)]}
+
+    def setUp(self):
+        self.calls = []
+        def fake(kind):
+            def build(words, which, *rest):
+                self.calls.append((kind, list(words), which)); lay = np.zeros((20, 100, 4), np.float32); lay[..., 3] = 1.0
+                return lay
+            return build
+        for name, kind in (('_layer_karaoke', 'karaoke'), ('_layer_chip', 'chip')):
+            p = mock.patch.object(captions, name, fake(kind)); p.start(); self.addCleanup(p.stop)
+        self.canvas = np.zeros((1920, 1080, 3), np.float32)
+
+    def test_no_caption_at_that_time_gives_none_and_no_box(self):
+        track = CaptionTrack([self.CHUNK])
+        self.assertIsNone(track.draw(self.canvas, 0.5)); self.assertEqual(track.boxes, []); self.assertEqual(self.calls, [])
+
+    def test_the_box_is_returned_and_kept_in_boxes(self):
+        track = CaptionTrack([self.CHUNK], y_bottom=1200, cx=512)
+        box = track.draw(self.canvas, 1.5)
+        self.assertEqual(box, (462, 1180, 562, 1200)); self.assertEqual(track.boxes, [box])
+
+    def test_karaoke_marks_the_last_word_that_has_started(self):
+        track = CaptionTrack([self.CHUNK])
+        for t, active in ((1.0, 0), (1.5, 1), (2.0, 2)):
+            track.draw(self.canvas, t); self.assertEqual(self.calls[-1], ('karaoke', ['save', 'this', 'now'], active), t)
+
+    # The caption box is (462, 1180, 562, 1200). Each box in CLEAR shares an edge with it (above, below, left, right) and is no
+    # problem; each in HIT reaches 1 px further and is.
+    CLEAR = [(0, 1100, 1080, 1180), (0, 1200, 1080, 1300), (0, 1100, 462, 1300), (562, 1100, 1080, 1300)]
+    HIT = [(0, 1100, 1080, 1181), (0, 1199, 1080, 1300), (0, 1100, 463, 1300), (561, 1100, 1080, 1300)]
+
+    def test_a_box_that_overlaps_the_face_box_raises_one_that_only_touches_it_does_not(self):
+        for box in self.CLEAR:
+            with self.subTest(clear=box): CaptionTrack([self.CHUNK], y_bottom=1200, face_box=box).draw(self.canvas, 1.5)
+        for box in self.HIT:
+            with self.subTest(hit=box), self.assertRaisesRegex(ValueError, 'overlaps the face box'):
+                CaptionTrack([self.CHUNK], y_bottom=1200, face_box=box).draw(self.canvas, 1.5)
+
+    def test_an_avoid_band_works_the_same_way_and_any_one_of_several_can_raise(self):
+        for box in self.CLEAR:
+            with self.subTest(clear=box): CaptionTrack([self.CHUNK], y_bottom=1200, avoid=[box]).draw(self.canvas, 1.5)
+        for box in self.HIT:
+            with self.subTest(hit=box), self.assertRaisesRegex(ValueError, 'overlaps'):
+                CaptionTrack([self.CHUNK], y_bottom=1200, avoid=[self.CLEAR[0], box]).draw(self.canvas, 1.5)
+
+    def test_a_chip_caption_is_upper_case_and_pops_in_three_30_fps_steps(self):
+        track = CaptionTrack([self.CHUNK], mode='chip', y_bottom=1200)
+        widths = [track.draw(self.canvas, 1.0 + age / 30 + 0.001)[2] - track.boxes[-1][0] for age in range(4)]
+        self.assertEqual(widths, [82, 107, 100, 100])                       # 100 px layer at 0.82, 1.07, then 1.0 from the third frame on
+        self.assertEqual(self.calls[0][1], ['SAVE', 'THIS', 'NOW'])
+
+    def test_a_chip_chunk_can_name_its_own_key_word_else_pick_key_chooses(self):
+        CaptionTrack([dict(self.CHUNK, key=2)], mode='chip').draw(self.canvas, 1.5)
+        self.assertEqual(self.calls[-1][2], 2)
+        CaptionTrack([self.CHUNK], mode='chip').draw(self.canvas, 1.5)
+        self.assertEqual(self.calls[-1][2], pick_key(['SAVE', 'THIS', 'NOW']))
+
+
 class Over(unittest.TestCase):
     """_over() blends an RGBA layer (floats 0..1) onto a canvas (0..255) in place and returns the box it covered."""
     @staticmethod
