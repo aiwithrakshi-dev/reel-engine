@@ -412,7 +412,6 @@ class Reel(StylesB, StyleT1):
     def state(self, t: float) -> tuple[str, Any]:
         """What the frame at `t` shows, as (kind, index): ('flash', t0) for 0.5 s after each job['flash'] time (/temp-7 only), ('abstract', 0) for
         /temp-2's hook page before job['hook_until'], ('scene', i) inside scene i, otherwise ('talk', 0)."""
-        if self.n == 4 and self.job.get('banner') and self.job['banner'][0] <= t < self.job['banner'][1]: pass
         sc = self.scene_at(t)
         fl = [x for x in self.job.get('flash', []) if x <= t < x + 0.5]
         if fl and self.n == 7: return ('flash', fl[0])
