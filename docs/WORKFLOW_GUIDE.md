@@ -35,7 +35,7 @@ Steps 1–7 run once. Step 8 repeats until every check passes, and only then doe
 
 ### Commands for each step
 
-Run from the repo root; the scripts in `tools/` print their usage with `-h`, and `python3 tools/doctor.py` must print READY
+Run from the repo root; the scripts in `tools/` print their usage with `-h` (except `doctor.py` and `lint_guard.py`, which take no options and run their checks), and `python3 tools/doctor.py` must print READY
 first. "Templates" means the job-driven templates (`/temp-N`): those tools read or write a `job.json`. A reel built by hand
 has its own render script instead (README, "Engine files").
 
@@ -53,6 +53,19 @@ has its own render script instead (README, "Engine files").
 | 9 | `python3 tools/reel_package.py --video reel.mp4 --job job.json --post post.json --title "<title>" --out pkg/` | The five final outputs below, plus the Drive package |
 | 9 | `python3 tools/drive_publish.py pkg/` | Uploads the package to the Drive day folder |
 | 9 | `python3 tools/log_delivery.py <reel_dir>` | Templates: logs the hook and the reel, so the next reel's audit sees the hook as used |
+
+Options that are not in the commands above (`-h` lists every option of a tool):
+
+| Command | Option | What it does |
+|---|---|---|
+| `drive_publish.py pkg/` | `--dry-run` | Prints the Drive folder path and the files that would go up; uploads nothing |
+| `drive_publish.py --sync-memory` | | Uploads `memory/CONTEXT.md` as the Google Doc "Reel Engine — Memory" (no package needed) |
+| `reel_package.py`, `reel_outputs.py` | `--no-4k` | With `--post`, skips the slow 4K 60 fps master |
+| `reel_package.py`, `reel_outputs.py` | `--thumb-t SECONDS`, `--thumb IMAGE` | Take the thumbnail from that second of the reel, or use that 1080×1920 image (the defaults differ: see `-h`) |
+| `reel_package.py`, `log_delivery.py` | `--date YYYY-MM-DD` | Delivery date, default today; `reel_package.py` uses it for the Drive day folder |
+| `prep_reel.py` | `--pad 0.10`, `--gap 0.32` | Seconds of silence kept around each word; a pause is cut once the silence left between two padded words is longer than the gap |
+| `fetch_media.py` | `--minw 700`, `--videos`, `--start N` | Skip media narrower than 700 px, take video links only, number the files from `mN` to add to a folder |
+| `safe_zone_check.py` | `--cols 12`, `--rows 6` | Frames per row and rows on each contact sheet |
 
 ### The five final outputs
 
