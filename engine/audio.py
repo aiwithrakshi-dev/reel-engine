@@ -101,7 +101,7 @@ def s_swish() -> np.ndarray:
     """0.16 s swish: a noise sweep from 1500 to 7000 Hz."""
     n = int(SR * 0.16); return bandsweep(n, 1500, 7000, 0.5) * np.sin(np.linspace(0, np.pi, n)) * 0.4
 
-# ---------------------------------------------------------------- SFX events (mirror render.py timeline)
+# ---------------------------------------------------------------- SFX events (mirror the timeline of examples/day4_android_studio/render_day4_60.py)
 EV: list[tuple[float, np.ndarray, float, float]] = []
 def ev(t: float, snd: np.ndarray, db: float = 0.0, pan: float = 0.0) -> None:
     """Queue sound `snd` for time `t` (s) at `db` dB with pan -1 (left) .. +1 (right) in the event list EV."""
