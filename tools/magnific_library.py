@@ -99,7 +99,16 @@ def build(a: argparse.Namespace) -> None:
     has and AI-generated stock (unless --allow-ai), logs each file to manifest.csv and rebuilds the index at the end."""
     key = os.environ.get('MAGNIFIC_API_KEY') or os.environ.get('FREEPIK_API_KEY')
     if not key: sys.exit('set MAGNIFIC_API_KEY (Magnific/Freepik API key) first')
-    plan = _load_json(a.plan); have = done_ids(); n = 0
+    # checked before the first search: a missing or broken plan, or a job without its keys, used to end in a traceback (FileNotFoundError, JSONDecodeError, KeyError)
+    try: plan = _load_json(a.plan)
+    except OSError as e: sys.exit(f'{a.plan}: cannot read it ({e.strerror}): nothing was downloaded')
+    except ValueError as e: sys.exit(f'{a.plan} is not valid JSON ({e}): nothing was downloaded')
+    jobs = plan.get('jobs') if isinstance(plan, dict) else None
+    if not (isinstance(jobs, list) and all(isinstance(j, dict) for j in jobs)):
+        sys.exit(f'{a.plan} must be {{"jobs": [{{"type": ..., "theme": ..., "query": ..., "count": ...}}, ...]}}: nothing was downloaded')
+    lack = [f'jobs[{i}] has no {k}' for i, j in enumerate(jobs) for k in ('type', 'theme', 'query', 'count') if k not in j]
+    if lack: sys.exit(f"{a.plan}: {'; '.join(lack)}: nothing was downloaded")
+    have = done_ids(); n = 0
     try:
         for job in plan['jobs']:
             kind, theme, term, want = job['type'], job['theme'], job['query'], job['count']

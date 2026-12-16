@@ -219,6 +219,22 @@ class Build(unittest.TestCase):
         self.assertIn('MAGNIFIC_API_KEY', str(cm.exception))
         self.assertEqual(self.api_calls, [])
 
+    def test_a_plan_that_is_missing_broken_or_lacks_keys_is_named_and_nothing_is_downloaded(self):
+        plan = os.path.join(self.tmp, 'plan.json')
+        for label, text, said in (('missing', None, 'cannot read it'), ('not json', '{bad', 'is not valid JSON'),
+                                  ('list', '[]', 'must be {"jobs"'), ('no jobs', '{}', 'must be {"jobs"'),
+                                  ('job without keys', '{"jobs": [{"type": "icon"}]}', 'jobs[0] has no theme; jobs[0] has no query; jobs[0] has no count')):
+            with self.subTest(label):
+                if text is not None:
+                    with open(plan, 'w', encoding='utf-8') as f: f.write(text)
+                elif os.path.exists(plan): os.remove(plan)
+                with self.assertRaises(SystemExit) as cm: ml.build(argparse.Namespace(plan=plan, max=95, sleep=0, allow_ai=False))
+                self.assertIn(said, str(cm.exception))
+                self.assertIn(plan, str(cm.exception))
+                self.assertTrue(str(cm.exception).endswith('nothing was downloaded'))
+                self.assertEqual((self.searches, self.api_calls, self.fetched), ([], [], []))
+                self.assertFalse(os.path.exists(self.lib))
+
     def test_files_come_only_from_the_licensed_download_endpoints(self):
         self.pages = {('icon', 1): [{'id': 1}], ('video', 1): [{'id': 2}], ('photo', 1): [{'id': 3}], ('vector', 1): [{'id': 4}]}
         self.run_build([self.job(kind) for kind in ('icon', 'video', 'photo', 'vector')])
