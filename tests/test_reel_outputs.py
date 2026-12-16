@@ -104,6 +104,15 @@ class MainFiles(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn(f'file not found: --thumb {gone}', err)
 
+    def test_a_missing_post_json_is_named_and_makes_nothing(self):
+        gone = os.path.join(self.dir, 'gone.json'); err = io.StringIO()
+        argv = ['reel_outputs.py', '--video', self.video, '--post', gone, '--out', self.out]
+        with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            ro.main()
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn(f'file not found: --post {gone}', err.getvalue())
+        self.assertFalse(os.path.exists(self.out))
+
     def test_every_missing_file_is_listed_in_one_message(self):
         v, t = os.path.join(self.dir, 'v.mp4'), os.path.join(self.dir, 't.jpg')
         _, err = self.run_main(v, '--thumb', t)
