@@ -5,7 +5,7 @@
 
 Rebuilds the mix with build_audio(..., stems_dir) so the voice / music / SFX stems carry exactly the levels that went
 into the mix, then checks (SKILL.md §6 + 9f):
-  VOICE   no clipping, no clicks at the silence-cut joins, steady level (3 s short-term spread), no dead air
+  VOICE   no clipping, no clicks at the silence-cut joins, steady level (momentary 0.4 s loudness, P90-P10 <= 12 LU while talking)
   MUSIC   >= 18 dB under the voice while he talks (target ~20), never swells over the voice in pauses, still audible
   SFX     every hit audible (>= voice - 24 LU) but never louder than the voice (+3 LU max), never masking a word
   MIX     -14 LUFS +-1, true peak <= -1 dBTP, opening hit not a jump-scare, no dropout > 0.45 s before the end
