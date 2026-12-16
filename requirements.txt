@@ -1,4 +1,4 @@
-# Installed by ./setup.sh (pip install -r requirements.txt). tools/doctor.py checks the same packages.
+# Installed by ./setup.sh (pip install -r requirements.txt). tools/doctor.py checks the modules below except librosa and google-auth-oauthlib.
 
 # Needed for every reel (tools/doctor.py marks these "python module", a missing one means NOT READY)
 numpy
@@ -9,7 +9,7 @@ pyloudnorm
 scipy
 regex
 
-# Optional: each one is only used by the step named here, and tools/doctor.py lists it as "optional"
+# Optional: each one is only used by the step named here, and tools/doctor.py lists onnxruntime, faster-whisper and google-api-python-client as "optional"
 onnxruntime
 faster-whisper
 google-api-python-client
