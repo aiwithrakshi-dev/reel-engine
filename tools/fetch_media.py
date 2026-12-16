@@ -26,18 +26,22 @@ except ImportError as e: sys.exit(f'fetch_media.py needs numpy and OpenCV ({e}):
 os.makedirs(a.out, exist_ok=True)
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
 
+WHY = ''   # what the last failed get() saw (curl's message, the HTTP status or a too-small page): the page failure below prints it
+
 def get(url: str, path: str) -> bool:
     """Download url to path with curl; True only for an HTTP 200 that left more than 2000 bytes (smaller is an error page or a tracking pixel).
     Otherwise False and nothing is left at `path`: curl saves a 404 page or a half-finished download there, and the main loop skips a path
-    that exists, so it would stay in the folder as a fake mNN.jpg and a rerun would never fetch it again."""
+    that exists, so it would stay in the folder as a fake mNN.jpg and a rerun would never fetch it again. WHY then says what went wrong."""
+    global WHY
     try: r = subprocess.run(['curl', '-sS', '-L', '-m', '40', '-A', UA, '-o', path, '-w', '%{http_code}', url], capture_output=True, text=True)
     except FileNotFoundError: sys.exit('fetch_media.py needs curl on the PATH to download the page and the media')
     ok = r.stdout.strip() == '200' and os.path.exists(path) and os.path.getsize(path) > 2000
     if not ok and os.path.exists(path): os.remove(path)
+    if not ok: WHY = (r.stderr.strip().splitlines() or [f'HTTP {r.stdout.strip()}' if r.stdout.strip() != '200' else 'the page is under 2000 bytes'])[-1]
     return ok
 
 page = os.path.join(a.out, '_page.html')
-if not get(a.url, page): sys.exit(f'could not fetch {a.url}')
+if not get(a.url, page): sys.exit(f'could not fetch {a.url}: {WHY}')
 with open(page, encoding='utf-8', errors='ignore') as f: src = f.read()
 cands = []
 for m in re.finditer(r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)(?::src)?["\'][^>]*content=["\']([^"\']+)', src, re.I): cands.append(m.group(1))
