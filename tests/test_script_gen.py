@@ -586,6 +586,19 @@ class Main(TempDir):
         code, _, err = self.run_main('--words', words, '--glossary', lst)
         self.assertEqual(code, 2); self.assertIn(f'--glossary {lst} must be one JSON object', err)
 
+    def test_an_islands_file_that_cannot_be_used_is_named_not_a_traceback(self):
+        words, gone = self.good_words(), os.path.join(self.dir, 'gone.py')
+        code, _, err = self.run_main('--words', words, '--islands', gone)
+        self.assertEqual(code, 2); self.assertIn(f'--islands {gone}: cannot read it', err)
+        for name, text, said in (('isl.py', 'x = 1\n', 'defines no ISL'), ('isl.json', 'not json', 'is not a valid islands file'),
+                                 ('isl2.json', '[[1]]', 'is not a valid islands file'), ('isl2.py', 'ISL = [(0, "a")]\n', 'is not a valid islands file'),
+                                 ('isl3.py', 'ISL = [(0\n', 'is not a valid islands file')):
+            with self.subTest(name, text=text):
+                path = self.path(name, text)
+                code, _, err = self.run_main('--words', words, '--islands', path)
+                self.assertEqual(code, 2); self.assertIn(f'--islands {path}', err); self.assertIn(said, err)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
+
     def test_an_empty_transcript_stops_with_a_message_and_writes_nothing(self):
         empty = self.path('words.json', '[]')
         code, _, _ = self.run_main('--words', empty)

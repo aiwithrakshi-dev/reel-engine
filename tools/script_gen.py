@@ -375,7 +375,11 @@ def main() -> None:
         rows = read_input(flag, path)
         if not (isinstance(rows, list) and all(isinstance(r, list) and len(r) == width for r in rows)): ap.error(f'{flag} {path} must be {shape}')
         return rows
-    isl = load_islands(a.islands); gl = read_input('--glossary', a.glossary) if a.glossary else {}
+    try: isl = load_islands(a.islands)
+    except OSError as e: ap.error(f'--islands {a.islands}: cannot read it ({e.strerror})')
+    except KeyError: ap.error(f'--islands {a.islands} defines no ISL: a .py islands file needs ISL = [(a, b), ...]')
+    except (ValueError, TypeError, SyntaxError) as e: ap.error(f'--islands {a.islands} is not a valid islands file ({e}): expected a JSON list or ISL = [(a, b), ...] of start, end seconds')
+    gl = read_input('--glossary', a.glossary) if a.glossary else {}
     if not isinstance(gl, dict): ap.error(f'--glossary {a.glossary} must be one JSON object of verified spellings, like {{"Juni": "Junie"}}')
     if a.lang == 'kn':
         ph = read_rows('--phrases', a.phrases, '[[kannada, english, start, end], ...]', 4); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
