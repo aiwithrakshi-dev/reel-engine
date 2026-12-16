@@ -241,7 +241,7 @@ def card(img_bgr: np.ndarray, w: int, h: int, stroke: int = 6, radius: int = 32,
     return out
 
 def pop_scale(a: int) -> float:
-    """overshoot pop 0 -> 108 -> 100 % in 4 frames"""
+    """overshoot pop: 0 -> 62 -> 108 -> 100 % over frames 0..3 (`a` is the frame, 0 or more), then 100 %"""
     return [0.0, 0.62, 1.08, 1.0][a] if a < 4 else 1.0
 
 _ic: dict[tuple[str, int], np.ndarray] = {}
@@ -410,7 +410,8 @@ def magenta_ghost(canvas: np.ndarray) -> None:
     canvas[:] = np.clip(m, 0, 255)
 
 def rgb_ghost(canvas: np.ndarray, j: int, n: int = 3) -> None:
-    """Colour split in place for step j (0..n-1): red moved right and blue moved left by 22, 12 or 5 px. Does nothing for j >= n."""
+    """Colour split in place for step j (0..n-1): red moved right and blue moved left by 22, 12 or 5 px. Does nothing for j >= n. n
+    must be at most 3 (there are three offsets), and a negative j is not ignored: it counts from the end of [22, 12, 5]."""
     if j >= n: return
     s = int([22, 12, 5][j])
     out = canvas.copy(); out[:, s:, 0] = canvas[:, :-s, 0]; out[:, :-s, 2] = canvas[:, s:, 2]
