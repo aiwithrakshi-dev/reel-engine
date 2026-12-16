@@ -4,7 +4,8 @@
   python3 tools/make_job.py <reel_dir> plan.json            -> <reel_dir>/job.json
 
 plan.json: {template, hook, music, title, word_fix: {"index": "text"}, glossary,
-            headlines: [{label, big, label_t, big_t}], scenes: [{t0, t1, image, title, credit?, in?}], sfx: {...}}
+            headlines: [{label, big, label_t, big_t}], scenes: [{t0, t1, image, title, credit?, in?}], sfx: {...},
+            punch_scale (default 1.06), music_db (default -29), caption_px (default 50)}
 Computes: face zone in reel px (incl. the punch-in growth), dy, punch cut list, headline 'until' + type-on speed
 (so every word is typed >= 0.25 s before the next beat), reel duration (VO end + 0.82 s hard ending), end hit.
 """
