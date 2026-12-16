@@ -46,12 +46,26 @@ def faces(img: np.ndarray, crop: Sequence[float] | None) -> int:
     g = cv2.cvtColor(cv2.resize(img, (960, max(1, int(960 * img.shape[0] / img.shape[1])))), cv2.COLOR_BGR2GRAY)
     return len(casc.detectMultiScale(g, 1.1, 6, minSize=(48, 48)))
 
+def shape_problem(p: object) -> str | None:
+    """Why a plan.json that is valid JSON still cannot be scanned: it is not an object, `scenes` is not a list of objects, a scene
+    has no numeric t0 and t1, or its `clips` is not a list of objects. None when the plan can be walked (such a plan used to end in a traceback)."""
+    if not isinstance(p, dict): return 'is not a JSON object'
+    scenes = p.get('scenes', [])
+    if not isinstance(scenes, list) or not all(isinstance(s, dict) for s in scenes): return '"scenes" is not a list of scene objects'
+    for i, s in enumerate(scenes):
+        if not all(isinstance(s.get(k), (int, float)) for k in ('t0', 't1')): return f'scene {i} has no numeric t0 and t1'
+        clips = s.get('clips') or []
+        if not isinstance(clips, list) or not all(isinstance(c, dict) for c in clips): return f'scene {i}: "clips" is not a list of clip objects'
+    return None
+
 flag = 0
 for rd in sys.argv[1:]:
     try:
         with open(os.path.join(rd, 'plan.json'), encoding='utf-8') as pf: p = json.load(pf)   # UTF-8: scene titles can be Kannada
     except (OSError, ValueError) as e:   # like a window that was never scanned, a reel whose plan can't be read must not pass as CLEAN
         flag += 1; print(f'{rd}  -> not scanned: plan.json is missing or not valid JSON ({e})'); continue
+    why = shape_problem(p)
+    if why: flag += 1; print(f'{rd}  -> not scanned: plan.json {why}'); continue
     for s in p.get('scenes', []):
         shots, acc = [], s['t0']
         for c in (s.get('clips') or [s]):
