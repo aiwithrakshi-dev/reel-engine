@@ -7,7 +7,7 @@
 Checks: 1080x1920 · 60 fps (r_frame_rate 60/1, frames ≈ 60 × duration) · H.264 + AAC · length (15-90 s sweet spot,
 180 s max) · file size (< 4 GB; warn > 300 MB) · loudness −14 LUFS ±1 · true peak ≤ −1 dBTP · every headline typed
 ≥ 0.25 s before its scene change (tlog) · hook not used in the last 5 reels (hook_log.md) · captions present, ≤ 30
-chars per line, never early (SRT) · cover inside the 3:4 grid crop · optional safe-zone contact sheets at 12 fps.
+chars per line (SRT; the cue times are not checked) · cover inside the 3:4 grid crop · optional safe-zone contact sheets at 12 fps.
 """
 from __future__ import annotations
 import argparse, json, os, re, subprocess, sys
@@ -86,7 +86,7 @@ def main() -> None:
     ap.add_argument('--tlog', nargs='*', default=[], help='the .tlog.json file(s) the render wrote, one per rendered part: checks that every headline is fully typed 0.25 s before its scene changes')
     ap.add_argument('--hook', help="name of the reel's opening hook (engine/hooks.py): checked against the last 5 reels in hook_log.md")
     ap.add_argument('--new-reel', action='store_true', help='hook must not be in the log yet')
-    ap.add_argument('--srt', help='captions.srt to check: present, one line of at most 30 characters, never early')
+    ap.add_argument('--srt', help='captions.srt to check: present, one line of at most 30 characters (the cue times are not checked)')
     ap.add_argument('--cover', help='cover PNG (1080x1920) to check against the 3:4 grid crop')
     ap.add_argument('--sheets', help='folder to write the 12 fps safe-zone contact sheets into (runs tools/safe_zone_check.py)')
     ap.add_argument('--out', default='qc_report.md', help='report file to write (default qc_report.md)')
