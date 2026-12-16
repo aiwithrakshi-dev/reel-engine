@@ -41,7 +41,8 @@ def save_token(path: str, text: str) -> None:
 def service() -> Any:
     """An authorised Drive v3 client: a service account when REEL_DRIVE_SA is set, otherwise the OAuth desktop client in
     ~/.reel_engine (the first run opens a browser and stores token.json; later runs reuse or refresh it)."""
-    from googleapiclient.discovery import build
+    try: from googleapiclient.discovery import build
+    except ImportError as e: sys.exit(f'the Drive upload needs the Google client libraries ({e}): pip install google-api-python-client google-auth-oauthlib')
     sa = os.environ.get('REEL_DRIVE_SA')
     if sa:
         from google.oauth2 import service_account

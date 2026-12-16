@@ -121,6 +121,14 @@ class SaveToken(unittest.TestCase):
         with open(self.path) as f: self.assertEqual(f.read(), 'short')
 
 
+class ServiceNeedsGoogleLibraries(unittest.TestCase):
+    def test_a_machine_without_the_google_client_libraries_gets_the_pip_line_not_a_traceback(self):
+        blocked = {'googleapiclient': None, 'googleapiclient.discovery': None}   # None in sys.modules makes the import fail like a missing package
+        with mock.patch.dict(sys.modules, blocked), self.assertRaises(SystemExit) as cm:
+            dp.service()
+        self.assertIn('pip install google-api-python-client google-auth-oauthlib', str(cm.exception))
+
+
 class PublishChecks(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.pkg = tmp.name
