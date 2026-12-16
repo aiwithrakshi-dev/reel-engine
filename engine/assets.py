@@ -71,7 +71,9 @@ def pick(ref: str, size: int = 96, tint: str | None = None) -> np.ndarray | str:
     """'icon:ai/3' -> RGBA icon; 'vector:tech-bg/0' / 'photo:studio-desk/2' -> file path."""
     kind, rest = ref.split(':', 1); theme, _, n = rest.partition('/'); n = int(n or 0)
     if kind == 'icon': return icon(theme, n, size, tint)
-    fs = files(kind, theme); return fs[n % len(fs)]
+    fs = files(kind, theme)
+    if not fs: raise FileNotFoundError(f'no {kind} files for theme "{theme}" in {LIB} - run tools/magnific_library.py pull')
+    return fs[n % len(fs)]
 
 
 def available() -> dict[str, dict[str, int]]:

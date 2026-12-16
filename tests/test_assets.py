@@ -180,6 +180,10 @@ class Pick(LibraryCase):
         self.index([{'type': 'photo', 'theme': 'studio-desk', 'file': 'photos/studio-desk/x.png'}])
         self.assertEqual(assets.pick('photo:studio-desk/5'), os.path.join(self.lib, 'photos/studio-desk/x.png'))
 
+    def test_a_theme_with_no_files_raises_like_icon_and_image_do(self):
+        for ref in ('vector:nothing/0', 'photo:nothing/2'):
+            with self.assertRaises(FileNotFoundError): assets.pick(ref)
+
     def test_a_reference_without_a_colon_is_an_error(self):
         with self.assertRaises(ValueError): assets.pick('icon-ai-3')
 
