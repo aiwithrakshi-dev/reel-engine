@@ -9,7 +9,7 @@ They read a content log written to a temporary folder, never memory/content_log.
 which reels have been delivered and nothing under memory/ is read or written. They need what memory.suggest imports
 (engine/hooks.py and engine/templates.py: NumPy and OpenCV).
 """
-import json, os, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -247,6 +247,27 @@ class WriteContext(unittest.TestCase):
         with mock.patch.object(memory, 'MEM', fresh), mock.patch.object(memory, 'CTX', os.path.join(fresh, 'CONTEXT.md')):
             self.assertEqual(memory.write_context(), os.path.join(fresh, 'CONTEXT.md'))
         self.assertTrue(os.path.isfile(os.path.join(fresh, 'CONTEXT.md')))
+
+
+class LogCommand(unittest.TestCase):
+    """`memory.py log <manifest>` run as a script on a manifest it cannot use: one line from argparse, no traceback, and it stops
+    before anything under memory/ is read or written (so the real log is never touched)."""
+
+    def run_log(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'manifest.json')
+            if text is not None:
+                with open(path, 'w', encoding='utf-8') as f: f.write(text)
+            r = subprocess.run([sys.executable, memory.__file__, 'log', path], capture_output=True, text=True, encoding='utf-8')
+        return path, r
+
+    def test_a_manifest_that_is_missing_not_json_or_not_an_object_is_named(self):
+        for what, text, said in (('missing', None, 'cannot read it'), ('not json', '{bad', 'is not valid JSON'), ('a list', '[]', 'must hold one JSON object')):
+            with self.subTest(what):
+                path, r = self.run_log(text)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(f'error: {path}', r.stderr); self.assertIn(said, r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
 
 
 if __name__ == '__main__':

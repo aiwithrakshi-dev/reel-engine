@@ -116,7 +116,13 @@ if __name__ == '__main__':
     if a.cmd == 'lesson' and not (a.arg or '').strip(): ap.error('lesson needs the lesson text, e.g. tools/memory.py lesson "text"')
     if a.cmd == 'context': print(write_context())
     elif a.cmd == 'suggest': print(json.dumps(suggest(a.energy), indent=1))
-    elif a.cmd == 'log': log_reel(a.arg); print(write_context())
+    elif a.cmd == 'log':
+        try:
+            with open(a.arg, encoding='utf-8') as f: manifest = json.load(f)
+        except OSError as e: ap.error(f'{a.arg}: cannot read it ({e.strerror})')
+        except ValueError as e: ap.error(f'{a.arg} is not valid JSON ({e})')
+        if not isinstance(manifest, dict): ap.error(f'{a.arg} must hold one JSON object: the manifest.json tools/reel_package.py wrote')
+        log_reel(manifest); print(write_context())
     else:
         with open(LESSONS, 'a', encoding='utf-8') as f: f.write(f'- {datetime.date.today()}: {a.arg}\n')
         print(write_context())
