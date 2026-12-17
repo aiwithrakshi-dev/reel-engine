@@ -40,12 +40,15 @@ def frames(path: str, fps: float) -> Iterator[np.ndarray]:
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     n = W * H * 3
-    while True:
-        buf = p.stdout.read(n)
-        if len(buf) < n:
-            break
-        yield np.frombuffer(buf, np.uint8).reshape(H, W, 3)
-    p.wait()
+    try:
+        while True:
+            buf = p.stdout.read(n)
+            if len(buf) < n:
+                break
+            yield np.frombuffer(buf, np.uint8).reshape(H, W, 3)
+    finally:   # the pipe was never closed (a ResourceWarning on every run); also runs when the caller stops reading early
+        p.stdout.close()
+        p.wait()
 
 
 def overlay(img: np.ndarray) -> Image.Image:
