@@ -1,8 +1,8 @@
 """Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
-200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check
-and the transition blends (on a stand-in object), and what build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg
-replaced by fakes).
+200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
+the A-roll shift and punch-in (shifted) and the transition blends (on a stand-in object), and what build_audio does with its scratch
+file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -677,6 +677,66 @@ class ReelTransition(unittest.TestCase):
         for p, want in ((0.41, 100), (0.42, 93), (0.57, 93), (0.58, 100)):         # (255 - 100) * 0.6 = 93
             with self.subTest(p=p):
                 self.assertAlmostEqual(float(self.go('negswoosh', flat, flat, p)[0, 0, 0]), want, delta=0.01)
+
+
+class ReelShifted(unittest.TestCase):
+    """Reel.shifted on a stand-in whose A-roll `src.at(t)` hands back one float32 RGB frame: red is the row number, green runs 0..255 along
+    the row and blue is 7, so every pixel tells where it came from."""
+    @classmethod
+    def setUpClass(cls):
+        f = np.empty((H, W, 3), np.float32)
+        f[..., 0] = np.arange(H, dtype=np.float32)[:, None]; f[..., 1] = (np.arange(W, dtype=np.float32) * 255 / (W - 1))[None, :]; f[..., 2] = 7
+        cls.frame = f
+
+    def shifted(self, t=0.0, **job):
+        s = types.SimpleNamespace(src=types.SimpleNamespace(at=lambda t_: self.frame), job=job)
+        return tr.Reel.shifted(s, t)
+
+    def test_without_dy_or_punch_the_frame_comes_back_as_it_is(self):
+        self.assertIs(self.shifted(), self.frame)
+        self.assertIs(self.shifted(5.0, dy=0, punch=[]), self.frame)
+
+    def test_dy_moves_the_picture_down_keeping_its_shape_and_type(self):
+        out = self.shifted(dy=100)
+        self.assertEqual(out.shape, self.frame.shape); self.assertEqual(out.dtype, np.float32)
+        np.testing.assert_array_equal(out[160:], self.frame[60:H - 100])          # below the blend the picture is just moved down by 100 rows
+
+    def test_the_strip_opened_at_the_top_is_the_top_70_rows_stretched_and_blended_into_the_picture(self):
+        out = self.shifted(dy=100)                      # 70 rows stretched to 160: row y of the strip comes from source row (y + 0.5) * 70 / 160 - 0.5
+        want = np.clip((np.arange(100) + 0.5) * 70 / 160 - 0.5, 0, 69)
+        np.testing.assert_allclose(out[:100, 0, 0], want, atol=1e-2)
+        np.testing.assert_allclose(out[:100, :, 1], np.broadcast_to(self.frame[0, :, 1], (100, W)), atol=1e-3)    # stretched down only: columns stay
+        self.assertAlmostEqual(float(out[100, 0, 0]), (100.5 * 70 / 160 - 0.5), delta=1e-2)       # the blend starts as the strip ...
+        self.assertAlmostEqual(float(out[159, 0, 0]), 59.0, delta=1e-3)                            # ... and ends as the picture (source row 59)
+        self.assertLess(abs(float(out[100, 0, 0]) - float(out[99, 0, 0])), 1)                      # no step between strip and blend
+
+    def test_a_punch_cut_zooms_in_about_the_face_centre_on_odd_numbers_of_cuts_only(self):
+        job = dict(punch=[1.0, 2.0, 3.0], face_src_c=(540, 960))
+        for t, punched in ((0.5, False), (0.95, False), (1.0, True), (1.5, True), (1.95, True), (2.0, False), (2.5, False), (3.0, True), (9.0, True)):
+            with self.subTest(t=t):
+                out = self.shifted(t, **job)
+                if punched: self.assertIsNot(out, self.frame)
+                else: self.assertIs(out, self.frame)
+
+    def test_the_punch_keeps_the_face_centre_in_place_and_scales_by_1_06_unless_the_job_says_otherwise(self):
+        out = self.shifted(1.5, punch=[1.0], face_src_c=(540, 960))
+        np.testing.assert_allclose(out[960, 540], self.frame[960, 540], atol=0.5)
+        self.assertAlmostEqual(float(out[960, 840, 1]), (540 + 300 / 1.06) * 255 / (W - 1), delta=0.6)       # what is 300 px right of the face now shows
+        self.assertAlmostEqual(float(out[1260, 540, 0]), 960 + 300 / 1.06, delta=1.0)                         # what was 283 px away
+        out = self.shifted(1.5, punch=[1.0], face_src_c=(540, 960), punch_scale=1.2)
+        self.assertAlmostEqual(float(out[960, 840, 1]), (540 + 300 / 1.2) * 255 / (W - 1), delta=0.6)
+        out = self.shifted(1.5, punch=[1.0], face_src_c=(300, 500))                                          # a different centre stays put instead
+        np.testing.assert_allclose(out[500, 300], self.frame[500, 300], atol=0.5)
+
+    def test_a_punch_that_zooms_out_repeats_the_edge_pixels_not_black(self):
+        out = self.shifted(1.5, punch=[1.0], face_src_c=(540, 960), punch_scale=0.9)
+        self.assertEqual(float(out[0, 0, 2]), 7.0); self.assertEqual(float(out[H - 1, W - 1, 2]), 7.0)       # blue is 7 all over the source, so 0 would be a black border
+        self.assertEqual(out[0, 0, :2].tolist(), [0.0, 0.0]); self.assertEqual(out[H - 1, W - 1, :2].tolist(), [H - 1.0, 255.0])    # the corner of the source, not a mirror of it
+
+    def test_the_punch_comes_first_and_the_move_down_after_it(self):
+        out = self.shifted(1.5, punch=[1.0], face_src_c=(540, 960), dy=100)
+        np.testing.assert_allclose(out[1060, 540], self.frame[960, 540], atol=0.5)                       # the face centre, 100 rows lower
+        self.assertAlmostEqual(float(out[1360, 540, 0]), 960 + 300 / 1.06, delta=1.0)                     # scaled about the face first, moved after
 
 
 class BuildAudioScratchFile(unittest.TestCase):
