@@ -91,8 +91,8 @@ def srt_check(path: str) -> tuple[int, int]:
 
 def main() -> None:
     """Run every check on the video (and on the optional --tlog, --srt, --cover and --sheets inputs), write the PASS / FIX
-    table to --out and print its top rows. Exits 0 when every check passes and 1 otherwise; a missing input file or an
-    unreadable video stops with one line before any check runs."""
+    table to --out and print its top rows. Exits 0 when every check passes and 1 otherwise; a missing input file, an --out
+    folder that does not exist or an unreadable video stops with one line before any check runs."""
     ap = argparse.ArgumentParser(); ap.add_argument('video', help='the finished reel (MP4)')
     ap.add_argument('--tlog', nargs='*', default=[], help='the .tlog.json file(s) the render wrote, one per rendered part: checks that every headline is fully typed 0.25 s before its scene changes')
     ap.add_argument('--hook', help="name of the reel's opening hook (engine/hooks.py): checked against the last 5 reels in hook_log.md")
@@ -109,6 +109,10 @@ def main() -> None:
         from PIL import Image
         try: Image.open(a.cover).close()
         except OSError as e: ap.error(f'--cover {a.cover} is not an image Pillow can read ({e})')
+    # --out is written last, so a mistyped folder, or a folder given instead of a file name, used to end in a traceback after the whole loudness pass
+    if os.path.isdir(a.out): ap.error(f'--out {a.out} is a folder: give the report file, e.g. --out {os.path.join(a.out, "qc_report.md")}')
+    out_dir = os.path.dirname(os.path.abspath(a.out))
+    if not os.path.isdir(out_dir): ap.error(f'--out {a.out}: the folder {out_dir} does not exist')
     for p in a.tlog:   # a file that exists but is not a tlog (another JSON file, a log that is cut off) used to end in a traceback after the loudness pass
         why = tlog_problem(p)
         if why: ap.error(f'--tlog {p}: {why}')
