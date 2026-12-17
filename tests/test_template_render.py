@@ -1,9 +1,9 @@
 """Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
-the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them (on a stand-in object), what render_range and
-full hand to ffmpeg and to the two half renders (all replaced by fakes), and what build_audio does with its scratch file (with soundfile,
-pyloudnorm and ffmpeg replaced by fakes).
+the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them, Reel.img (picture files and library
+references; all on a stand-in object), what render_range and full hand to ffmpeg and to the two half renders (all replaced by fakes),
+and what build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -939,6 +939,57 @@ class RenderFull(unittest.TestCase):
             with self.subTest(half=half):
                 r = self.run_full(dict(template=4, duration=1.0), fail_half=half)
                 self.assertEqual(str(r['error']), 'render failed'); self.assertEqual(r['audio'], []); self.assertEqual(r['runs'], [])
+
+
+class ReelImg(unittest.TestCase):
+    """Reel.img on a stand-in that has only the `imgs` cache: a picture file is read as uint8 RGB and kept, and a library reference
+    ('vector:tech-bg/0': has a ':' and is not a file) goes through assets.pick() first."""
+    def stand_in(self): return types.SimpleNamespace(imgs={})
+
+    def png(self, tmp, name='pic.png'):
+        path = os.path.join(tmp, name); cv2.imwrite(path, np.dstack([np.full((4, 6), 30, np.uint8), np.full((4, 6), 90, np.uint8), np.full((4, 6), 200, np.uint8)]))   # BGR
+        return path
+
+    def test_a_file_is_read_as_uint8_rgb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            im = tr.Reel.img(self.stand_in(), self.png(tmp))
+        self.assertEqual((im.dtype, im.shape), (np.uint8, (4, 6, 3)))
+        self.assertEqual(im[0, 0].tolist(), [200, 90, 30])                                   # BGR 30, 90, 200 on disk is RGB 200, 90, 30
+
+    def test_a_picture_is_read_once_and_the_same_array_comes_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = self.stand_in(); path = self.png(tmp); first = tr.Reel.img(s, path)
+            os.remove(path)
+            self.assertIs(tr.Reel.img(s, path), first); self.assertEqual(list(s.imgs), [path])
+
+    def test_a_library_reference_is_resolved_by_assets_pick_and_cached_under_the_reference(self):
+        import assets
+        with tempfile.TemporaryDirectory() as tmp:
+            real = self.png(tmp); s = self.stand_in()
+            with mock.patch.object(assets, 'pick', return_value=real) as pick:
+                im = tr.Reel.img(s, 'vector:tech-bg/0'); again = tr.Reel.img(s, 'vector:tech-bg/0')
+            pick.assert_called_once_with('vector:tech-bg/0')
+        self.assertIs(again, im); self.assertEqual(im.shape, (4, 6, 3)); self.assertEqual(list(s.imgs), ['vector:tech-bg/0'])
+
+    def test_a_grey_or_transparent_picture_comes_out_as_3_channel_rgb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            grey = os.path.join(tmp, 'grey.png'); cv2.imwrite(grey, np.full((4, 6), 77, np.uint8))
+            rgba = os.path.join(tmp, 'rgba.png'); cv2.imwrite(rgba, np.dstack([np.full((4, 6), v, np.uint8) for v in (30, 90, 200, 255)]))
+            s = self.stand_in(); g, a = tr.Reel.img(s, grey), tr.Reel.img(s, rgba)
+        self.assertEqual((g.shape, g[0, 0].tolist()), ((4, 6, 3), [77, 77, 77])); self.assertEqual((a.shape, a[0, 0].tolist()), ((4, 6, 3), [200, 90, 30]))
+
+    def test_a_missing_plain_path_is_an_error_not_a_library_lookup(self):
+        import assets
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(assets, 'pick', side_effect=AssertionError('must not be called')):
+            with self.assertRaises(FileNotFoundError): tr.Reel.img(self.stand_in(), os.path.join(tmp, 'nofile.png'))
+
+    def test_a_name_with_a_colon_that_is_an_existing_file_is_read_directly(self):
+        import assets
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.png(tmp, 'a:b.png')
+            if not os.path.exists(path): self.skipTest('this file system does not allow a colon in a file name')
+            with mock.patch.object(assets, 'pick', side_effect=AssertionError('must not be called')):
+                self.assertEqual(tr.Reel.img(self.stand_in(), path).shape, (4, 6, 3))
 
 
 class BuildAudioScratchFile(unittest.TestCase):
