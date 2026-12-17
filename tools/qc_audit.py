@@ -55,6 +55,17 @@ def tlog_holds(paths: Iterable[str], fps: float = 30) -> list[tuple[str, float]]
     return rows
 
 
+def tlog_problem(path: str) -> str | None:
+    """Why the file at `path` is not a .tlog.json the render script wrote (not JSON, not UTF-8, not an object of entries with
+    text, start, full and last), or None when tlog_holds can read it. Run before the slow checks: another JSON file given
+    as --tlog used to end in a KeyError or TypeError traceback after the loudness pass."""
+    try: tlog_holds([path])
+    except ValueError as e: return f'not valid JSON in UTF-8 ({e})'
+    except KeyError as e: return f'an entry has no {e.args[0]!r} (the render script writes text, start, full and last for each headline)'
+    except (TypeError, AttributeError): return 'not an object of headline entries (text, start, full, last), as the render script writes it (<video>.tlog.json)'
+    return None
+
+
 def recent_hooks(n: int = 5) -> list[str]:
     """The hooks of the n newest reels, from the table in hook_log.md (newest row first): the first `backticked` name in
     each row. A table row with backticks but no such name (a path like `/temp-1`, say) is skipped, not an error. An empty
@@ -98,6 +109,12 @@ def main() -> None:
         from PIL import Image
         try: Image.open(a.cover).close()
         except OSError as e: ap.error(f'--cover {a.cover} is not an image Pillow can read ({e})')
+    for p in a.tlog:   # a file that exists but is not a tlog (another JSON file, a log that is cut off) used to end in a traceback after the loudness pass
+        why = tlog_problem(p)
+        if why: ap.error(f'--tlog {p}: {why}')
+    if a.srt:   # same for an SRT that is not UTF-8 text (a UTF-16 file saved by an editor)
+        try: srt_check(a.srt)
+        except UnicodeDecodeError as e: ap.error(f'--srt {a.srt} is not UTF-8 text ({e})')
     def chk(name: str, ok: bool, detail: str) -> None:
         """Record one check: its name, whether it passed, and the detail shown beside it in the report."""
         R.append((name, ok, detail))
