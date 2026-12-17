@@ -16,7 +16,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import reel_package
-from reel_package import slugify, iso_date, fmt, caption_html, qc_html, timeline_html, _read, _write, _load_json
+from reel_package import slugify, iso_date, fmt, caption_html, qc_html, timeline_html, job_problems, _read, _write, _load_json
 
 
 class Slugify(unittest.TestCase):
@@ -168,6 +168,99 @@ class TimelineHtml(unittest.TestCase):
         self.assertIn('<h2>Rules applied</h2>', self.page())
 
 
+class JobProblems(unittest.TestCase):
+    """job_problems: what in a job.json would stop timeline_html half way, found before main copies anything."""
+    JOB = dict(TimelineHtml.JOB, template=1, glossary={'hello': 'Hello'})
+    OMIT = object()   # as a value in problems(): leave that key out of the job
+
+    def problems(self, **change):
+        job = dict(self.JOB); job.update(change)
+        return job_problems({k: v for k, v in job.items() if v is not self.OMIT})
+
+    def test_a_complete_job_has_no_problems(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_the_words_and_glossary_can_be_paths_and_the_optional_keys_can_be_left_out(self):
+        self.assertEqual(self.problems(words='words.json', glossary='glossary.json'), [])
+        self.assertEqual(self.problems(banner=self.OMIT, flash=self.OMIT, glossary=self.OMIT, headlines=self.OMIT, scenes=self.OMIT, duration=self.OMIT), [])
+        self.assertEqual(self.problems(banner=[], flash=[], glossary={}, headlines=[], scenes=[], duration=0), [])
+
+    def test_a_headline_without_a_key_says_which(self):
+        for key in ('label', 'big', 'label_t', 'big_t'):
+            with self.subTest(key=key):
+                headline = {k: v for k, v in self.JOB['headlines'][0].items() if k != key}
+                self.assertEqual(self.problems(headlines=[self.JOB['headlines'][0], headline]), [f'headlines[1] has no {key}'])
+
+    def test_a_scene_without_a_time_says_which(self):
+        for key in ('t0', 't1'):
+            with self.subTest(key=key):
+                scene = {k: v for k, v in self.JOB['scenes'][0].items() if k != key}
+                self.assertEqual(self.problems(scenes=[scene]), [f'scenes[0] has no {key}'])
+
+    def test_times_must_be_numbers_and_a_bool_is_not_a_number(self):
+        for bad in ('1.5', None, True, [1]):
+            with self.subTest(bad=bad):
+                found = self.problems(headlines=[dict(self.JOB['headlines'][0], big_t=bad)], scenes=[dict(self.JOB['scenes'][0], t1=bad)],
+                                      flash=[bad], banner=[bad, 7, 'T', 'S'])
+                self.assertEqual(len(found), 4)
+                self.assertIn('headlines[0].big_t must be a number of seconds', found[0])
+                self.assertIn('scenes[0].t1 must be a number of seconds', found[1])
+                self.assertTrue(found[2].startswith('banner must be')); self.assertTrue(found[3].startswith('flash must be'))
+
+    def test_scene_text_must_be_text_when_it_is_set(self):
+        for key in ('kicker', 'title', 'sub', 'image'):
+            with self.subTest(key=key):
+                self.assertEqual(self.problems(scenes=[dict(self.JOB['scenes'][0], **{key: 5})]), [f'scenes[0].{key} must be text (got 5)'])
+        self.assertEqual(self.problems(scenes=[dict(self.JOB['scenes'][0], title='', sub=None, kicker=0)]), [])   # empty is how the timeline already treats "not set"
+
+    def test_scene_items_must_be_a_list_of_text(self):
+        for bad in ('a / b', [1, 2], {'a': 1}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.problems(scenes=[dict(self.JOB['scenes'][0], items=bad)]), ['scenes[0].items must be a list of text'])
+
+    def test_headlines_and_scenes_must_be_lists_of_objects(self):
+        self.assertEqual(self.problems(headlines=None), ["headlines must be a list (got None)"])
+        self.assertEqual(self.problems(scenes={'t0': 1}), ["scenes must be a list (got {'t0': 1})"])
+        self.assertEqual(self.problems(headlines=['x']), ["headlines[0] must be an object with label, big, label_t and big_t (got 'x')"])
+        self.assertEqual(self.problems(scenes=[[1, 2]]), ['scenes[0] must be an object with t0 and t1 (got [1, 2])'])
+
+    def test_a_banner_needs_four_entries_and_a_numeric_start(self):
+        for bad in ([6.0, 7.0, 'T'], 'abcd', {'0': 1}, {'a': 1, 'b': 2, 'c': 3, 'd': 4}, [None, 7, 'T', 'S']):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.problems(banner=bad), ['banner must be [t0, t1, title, sub] with t0 a number of seconds'])
+
+    def test_flash_must_be_a_list_of_seconds(self):
+        for bad in ('x', None, 3, [1.0, 'x']):
+            with self.subTest(bad=bad):
+                self.assertEqual(len(self.problems(flash=bad)), 1)
+        self.assertEqual(self.problems(flash=[1, 2.5]), [])
+
+    def test_a_duration_must_be_a_number_unless_it_is_empty(self):
+        self.assertEqual(self.problems(duration='abc'), ["duration must be a number of seconds (got 'abc')"])
+        self.assertEqual(self.problems(duration='2.5'), ["duration must be a number of seconds (got '2.5')"])
+        for ok in (2.5, 3, 0, None):
+            with self.subTest(ok=ok):
+                self.assertEqual(self.problems(duration=ok), [])
+
+    def test_words_must_be_a_path_or_word_start_end_rows(self):
+        for bad in (None, 5, {'a': 1}):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.problems(words=bad)[0].startswith('words must be a list of [word, start, end] or the path of a JSON file'))
+        rows = [['hello', 0.1, 0.3], ['hi'], ['a', 1, 2, 0.9], [5, 0, 1], ['x', '0', 1], ['y', 0, None], ('ok', 1, 2), 'row']
+        self.assertEqual([p.split(' must')[0] for p in self.problems(words=rows)], ['words[1]', 'words[2]', 'words[3]', 'words[4]', 'words[5]', 'words[7]'])
+
+    def test_a_glossary_must_be_a_path_or_text_to_text(self):
+        for bad in (['a'], {'a': 1}, 5):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.problems(glossary=bad), ['glossary must be {word: spelling} or the path of a JSON file'])
+        self.assertEqual(self.problems(glossary={'Juni': 'Junie', 'Anti-Gravity': 'Antigravity'}), [])
+
+    def test_every_problem_is_listed_and_long_values_are_cut(self):
+        found = self.problems(duration='x' * 100, flash='y', headlines=[{}])
+        self.assertEqual(len(found), 6)
+        self.assertEqual(found[-1], "duration must be a number of seconds (got '" + 'x' * 29 + ')')   # the value shown is cut at 30 characters
+
+
 KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 \u2705'     # Kannada, an em dash and an emoji: the characters a caption can hold
 
 
@@ -294,6 +387,25 @@ class JobCheck(MainChecks):
         for text in ('{"template": 2, "words": []}', '{"template": "2", "words": "words.json"}'):
             with self.subTest(text=text), self.assertRaises(self.Reached):
                 self.run_job(text)
+
+    def test_a_job_that_cannot_make_the_timeline_is_stopped_before_anything_is_made(self):
+        text = json.dumps({'template': 1, 'words': [['hi']], 'flash': 'x', 'duration': 'abc', 'banner': [1], 'glossary': ['a'],
+                           'headlines': [{'label': 'A', 'big': 'B', 'big_t': 1}], 'scenes': [{'t1': 2}]})
+        code, err, path = self.run_job(text)
+        self.assertEqual(code, 2)
+        self.assertIn(f'--job {path} cannot be used for the timeline Doc: headlines[0] has no label_t; scenes[0] has no t0; banner must be', err)
+        self.assertIn('(and 2 more)', err)   # seven problems: the first five are shown, not the words and glossary ones
+        self.assertNotIn('words[0]', err); self.assertNotIn('glossary must be', err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_one_problem_is_named_without_a_count_of_more(self):
+        code, err, path = self.run_job('{"template": 1, "words": [], "flash": "x"}')
+        self.assertEqual(code, 2); self.assertIn("cannot be used for the timeline Doc: flash must be a list of seconds (got 'x')", err)
+        self.assertNotIn('more)', err)
+
+    def test_a_complete_job_goes_on_to_build_the_package(self):
+        with self.assertRaises(self.Reached):
+            self.run_job(json.dumps(JobProblems.JOB))
 
 
 class FileHelpers(unittest.TestCase):
