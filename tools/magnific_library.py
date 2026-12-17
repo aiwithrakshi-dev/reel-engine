@@ -96,7 +96,8 @@ def is_ai(item: dict[str, Any]) -> bool:
 def build(a: argparse.Namespace) -> None:
     """The `build` command: work through the plan's jobs (type, theme, query, count), downloading licensed originals
     until each theme has `count` items, --max is reached or the download cap stops the run. Skips what the manifest already
-    has and AI-generated stock (unless --allow-ai), logs each file to manifest.csv and rebuilds the index at the end."""
+    has and AI-generated stock (unless --allow-ai), logs each file to manifest.csv and rebuilds the index at the end, also
+    when a network or disk error (no connection, an HTTP 401 or 500) stops the run: that exits with status 1 and one line."""
     key = os.environ.get('MAGNIFIC_API_KEY') or os.environ.get('FREEPIK_API_KEY')
     if not key: sys.exit('set MAGNIFIC_API_KEY (Magnific/Freepik API key) first')
     # checked before the first search: a missing or broken plan, or a job without its keys, used to end in a traceback (FileNotFoundError, JSONDecodeError, KeyError)
@@ -108,7 +109,7 @@ def build(a: argparse.Namespace) -> None:
         sys.exit(f'{a.plan} must be {{"jobs": [{{"type": ..., "theme": ..., "query": ..., "count": ...}}, ...]}}: nothing was downloaded')
     lack = [f'jobs[{i}] has no {k}' for i, j in enumerate(jobs) for k in ('type', 'theme', 'query', 'count') if k not in j]
     if lack: sys.exit(f"{a.plan}: {'; '.join(lack)}: nothing was downloaded")
-    have = done_ids(); n = 0
+    have = done_ids(); n = 0; failed = None
     try:
         for job in plan['jobs']:
             kind, theme, term, want = job['type'], job['theme'], job['query'], job['count']
@@ -142,7 +143,10 @@ def build(a: argparse.Namespace) -> None:
                 page += 1
     except LimitReached as e:
         print(f'\nDownload limit reached ({e}). Saved {n} this run. Re-run later - it resumes from {MANIFEST}.')
+    except OSError as e:   # no connection, a timeout, an HTTP 401 or 500 (URLError, HTTPError), a full disk: used to be a traceback that left asset_index.csv behind manifest.csv
+        failed = f'{type(e).__name__}: {e}'
     index(); print(f'downloaded {n} this run; library has {len(_rows())} files')
+    if failed: sys.exit(f'stopped by {failed}: re-run later, it resumes from {MANIFEST}')
 
 
 def png512(svg: str) -> None:
