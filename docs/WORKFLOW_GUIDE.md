@@ -43,11 +43,16 @@ has its own render script instead (README, "Engine files").
 |---|---|---|
 | 2 | `python3 tools/prep_reel.py raw.mp4 asr.json out_dir` | Templates: tightened A-roll, cleaned voice, reel-time `words.json`, and `prep.json` (pauses cut, jump-cut list, face box) |
 | 4 | `python3 tools/fetch_media.py <url> <out_dir>` | Official media from a product page, with `sources.csv` and a contact sheet |
+| 4 | `python3 tools/magnific_library.py pull` | New machine: the private Magnific/Freepik stock library from Drive into `work/assets`. `build --plan assets/plan.json --max 95` adds licensed downloads (needs `MAGNIFIC_API_KEY`; it stops before the account's download cap and the next run resumes) |
 | 5 | `python3 tools/memory.py suggest --energy high` | Next template and hooks not used in the last 5 reels |
+| 5 | `python3 tools/hook_preview.py reel.mp4 --out hooks_preview.mp4` | Every hook of `engine/hooks.py` drawn over the 60 fps reel's own frames, one 1.1 s segment each, plus a PNG strip |
 | 5 | `python3 tools/script_gen.py --words words.json --islands islands.py --brand global --out plan/` | Hand-built reels: draft plan in `plan/` (`edl.json`, `plan.md`, `captions.srt`, `instagram_caption_draft.txt`) from a Whisper transcript |
 | 6 | `python3 tools/make_job.py <reel_dir> plan.json` | Templates: `job.json` from the prep output and a short plan |
+| 6 | `python3 tools/broll_face_scan.py <reel_dir>` | Templates: scans every B-roll window in the folder's `plan.json` for faces, black or flash frames and clips that end too early; exit 1 if anything is flagged. Look at the flagged frames: the face detector also fires on server racks and mics |
 | 6 | `python3 engine/template_render.py job.json --full out.mp4` | Templates: the 60 fps render, in two halves, joined with the audio mix |
 | 8 | `python3 tools/batch_audit.py <reel_dir>` | Templates: `qc_audit.py`, a Whisper check of the final mix, the audio audit and the visual sheets in `qc/`; prints QC PASS or QC FIX |
+| 8 | `python3 tools/qc_audit.py reel.mp4 --hook zoom_punch --new-reel --srt captions.srt --cover cover.png --out qc_report.md` | Delivery audit for any reel, hand-built ones included: resolution, 60 fps, codecs, length, file size, loudness and true peak, plus the hook, captions and cover when given (`--new-reel`: the hook is not in the log yet). `--tlog` adds the headline-typing check and `--sheets qc/` the contact sheets. Exit 1 if a check fails |
+| 8 | `python3 tools/audio_audit.py <reel_dir>` | Templates: voice, music and SFX measured separately, then the final mix; writes `qc/audio_report.md` and prints AUDIO PASS or AUDIO FIX |
 | 8 | `python3 tools/safe_zone_check.py reel.mp4 --fps 12 --out qc/` | Safe-zone contact sheets for any reel |
 | 8 | `python3 tools/remix_audio.py <reel_dir>` | Templates, after an audio FIX: rebuilds only the audio and muxes it into `reel.mp4` |
 | 9 | `python3 tools/reel_package.py --video reel.mp4 --job job.json --post post.json --title "<title>" --out pkg/` | The five final outputs below, plus the Drive package |
