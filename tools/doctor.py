@@ -31,8 +31,7 @@ for m, what in [('onnxruntime', 'the matte'), ('faster_whisper', 'transcription'
 try:
     from PIL import features; line(bool(features.check('raqm')), 'Pillow RAQM (Kannada shaping)')
 except ImportError as e: line(False, f'Pillow RAQM (Kannada shaping): {e}')
-import subprocess as _sp
-line(_sp.run([sys.executable, os.path.join(ROOT, "tools", "lint_guard.py")], capture_output=True).returncode == 0, "guard lint: every text layer goes through the alignment check")
+line(subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lint_guard.py")], capture_output=True).returncode == 0, "guard lint: every text layer goes through the alignment check")
 try:
     from paths import FONT_DIRS
     from template_render import FONT_FILES
@@ -47,7 +46,6 @@ try:
     import assets; av = assets.available()
     print('  OK  asset library: ' + ', '.join(f"{k} {sum(v.values())}" for k, v in av.items()) if av else '  --  asset library empty: python3 tools/magnific_library.py pull (Drive) — templates still render without it')
 except Exception as e: print(f'  --  asset library: {e}')
-import shutil as _sh
-print('  OK  DM documents: node + docx + soffice' if _sh.which('node') and _sh.which('soffice') and subprocess.run(['node','-e',"require('docx')"],capture_output=True).returncode==0
+print('  OK  DM documents: node + docx + soffice' if shutil.which('node') and shutil.which('soffice') and subprocess.run(['node','-e',"require('docx')"],capture_output=True).returncode==0
       else '  --  DM documents need Node + docx + LibreOffice (./setup.sh)')
 print('READY' if ok else 'NOT READY: fix the !! lines (./setup.sh installs fonts + modules)'); sys.exit(0 if ok else 1)
