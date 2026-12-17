@@ -1,8 +1,9 @@
 """Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
-the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them (on a stand-in object), and what build_audio
-does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
+the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them (on a stand-in object), what render_range and
+full hand to ffmpeg and to the two half renders (all replaced by fakes), and what build_audio does with its scratch file (with soundfile,
+pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -836,6 +837,108 @@ class ReelFrame(unittest.TestCase):
         def hook(name, c, g, face): dtypes.append(c.dtype); c[:] = 300.0
         out, _ = self.frame(self.stand_in(), 30, on_hook=hook)
         self.assertEqual(dtypes, [np.float32]); self.assertEqual(np.unique(out).tolist(), [255])
+
+
+class RenderRange(unittest.TestCase):
+    """render_range() with the Reel and ffmpeg replaced by fakes: a Reel whose frame(g) is the one byte g, and a Popen that records the
+    command and what is written to its stdin."""
+    class Pipe:
+        def __init__(self): self.writes = []; self.closed = False
+        def write(self, b): assert not self.closed; self.writes.append(b)
+        def close(self): self.closed = True
+
+    def run_range(self, job, g0, g1, out='part.mp4'):
+        procs = []
+        class FakePopen:
+            def __init__(fp, cmd, stdin=None): fp.cmd = cmd; fp.stdin = RenderRange.Pipe(); fp.waited_after_close = None; procs.append(fp)
+            def wait(fp): fp.waited_after_close = fp.stdin.closed; return 0
+        class FakeReel:
+            def __init__(fr, j): fr.n = j['template']
+            def frame(fr, g): return np.array([g % 256], np.uint8)
+        stdout = io.StringIO()
+        with mock.patch.object(tr, 'Reel', FakeReel), mock.patch.object(tr.subprocess, 'Popen', FakePopen), mock.patch('sys.stdout', new=stdout):
+            tr.render_range(job, g0, g1, out)
+        (proc,) = procs
+        return proc, stdout.getvalue()
+
+    def test_it_writes_the_frames_from_g0_up_to_but_not_including_g1_in_order_then_closes_the_pipe_and_waits(self):
+        proc, _ = self.run_range(dict(template=4, duration=10), 3, 8)
+        self.assertEqual(proc.stdin.writes, [bytes([g]) for g in range(3, 8)])
+        self.assertTrue(proc.stdin.closed); self.assertTrue(proc.waited_after_close)
+
+    def test_g1_is_capped_at_the_end_of_the_reel(self):
+        proc, _ = self.run_range(dict(template=4, duration=0.1), 0, 1000)         # 0.1 s at 60 fps is 6 frames
+        self.assertEqual(proc.stdin.writes, [bytes([g]) for g in range(6)])
+
+    def test_an_empty_range_still_closes_the_pipe_and_waits(self):
+        proc, _ = self.run_range(dict(template=4, duration=10), 5, 5)
+        self.assertEqual(proc.stdin.writes, []); self.assertTrue(proc.stdin.closed); self.assertTrue(proc.waited_after_close)
+
+    def test_progress_is_printed_for_every_120th_frame_only(self):
+        _, out = self.run_range(dict(template=12, duration=10), 100, 250)
+        self.assertEqual(out.splitlines(), ['temp-12 frame 120', 'temp-12 frame 240'])
+
+    def test_ffmpeg_gets_raw_rgb_frames_of_the_reel_size_at_60_fps_and_writes_the_given_file(self):
+        proc, _ = self.run_range(dict(template=4, duration=10), 0, 1, out='some/part.mp4')
+        cmd = proc.cmd
+        self.assertEqual(cmd[0], 'ffmpeg'); self.assertEqual(cmd[-1], 'some/part.mp4')
+        i = cmd.index('-i'); before, after = cmd[:i], cmd[i:]                              # what describes the frames coming in, and what is made of them
+        val = lambda part, flag: part[part.index(flag) + 1]
+        self.assertEqual([val(before, f) for f in ('-f', '-pix_fmt', '-s', '-r')], ['rawvideo', 'rgb24', f'{W}x{H}', '60'])
+        self.assertEqual(cmd[i + 1], '-')                                                  # the frames come in on stdin
+        self.assertEqual([val(after, f) for f in ('-c:v', '-preset', '-crf', '-pix_fmt')], ['libx264', 'ultrafast', '10', 'yuv420p'])
+
+
+class RenderFull(unittest.TestCase):
+    """full() with the two half renders, build_audio and the final ffmpeg replaced by fakes that record what they are given."""
+    def run_full(self, job, fail_half=None):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, 'reel.mp4'); popens, runs, audio = [], [], []
+        class FakePopen:
+            def __init__(fp, cmd): fp.cmd = cmd; fp.k = len(popens); popens.append(fp)
+            def wait(fp): return 1 if fp.k == fail_half else 0
+        def fake_run(cmd, check=False, **k): runs.append((cmd, check))
+        def fake_audio(j, spec, wav, stems_dir=None): audio.append((j, spec, wav))
+        error = None
+        with mock.patch.object(tr.subprocess, 'Popen', FakePopen), mock.patch.object(tr.subprocess, 'run', fake_run), \
+             mock.patch.object(tr, 'build_audio', fake_audio), mock.patch('sys.stdout', new=io.StringIO()) as stdout:
+            try: tr.full(job, out)
+            except SystemExit as e: error = e
+        parts = out + '.parts'
+        files = {name: open(os.path.join(parts, name), encoding='utf-8').read() for name in sorted(os.listdir(parts)) if name in ('job.json', 'parts.txt')}
+        return dict(out=out, parts=parts, popens=popens, runs=runs, audio=audio, error=error, files=files, stdout=stdout.getvalue())
+
+    def test_the_two_halves_cover_every_frame_once_whether_the_count_is_even_or_odd(self):
+        for duration, n, mid in ((1.0, 60, 30), (1.05, 63, 31)):
+            with self.subTest(frames=n):
+                r = self.run_full(dict(template=4, duration=duration))
+                self.assertEqual([p.cmd[3:5] for p in r['popens']], [['0', str(mid)], [str(mid), str(n)]])
+                self.assertEqual([p.cmd[5] for p in r['popens']], [os.path.join(r['parts'], 'p0.mp4'), os.path.join(r['parts'], 'p1.mp4')])
+
+    def test_each_half_is_this_script_run_on_the_job_file_written_next_to_the_parts(self):
+        job = dict(template=4, duration=1.0, extra=['a', 1])
+        r = self.run_full(job)
+        for p in r['popens']: self.assertEqual(p.cmd[:3], [sys.executable, tr.__file__, os.path.join(r['parts'], 'job.json')])
+        self.assertEqual(json.loads(r['files']['job.json']), job)
+
+    def test_the_audio_is_built_for_the_template_into_mix_wav_and_the_halves_are_joined_with_it(self):
+        job = dict(template=4, duration=1.0); r = self.run_full(job)
+        (j, spec, wav), = r['audio']
+        self.assertEqual((j, spec, wav), (job, tr.TEMPLATES[4], os.path.join(r['parts'], 'mix.wav')))
+        self.assertEqual(r['files']['parts.txt'], "file 'p0.mp4'\nfile 'p1.mp4'\n")
+        (cmd, check), = r['runs']
+        self.assertTrue(check); self.assertEqual(cmd[0], 'ffmpeg'); self.assertEqual(cmd[-1], r['out'])
+        ins = [cmd[i + 1] for i, a in enumerate(cmd) if a == '-i']
+        self.assertEqual(ins, [os.path.join(r['parts'], 'parts.txt'), os.path.join(r['parts'], 'mix.wav')])
+        pairs = {cmd[i]: cmd[i + 1] for i in range(1, len(cmd) - 1)}
+        self.assertEqual((pairs['-r'], pairs['-crf'], pairs['-c:a'], pairs['-b:a'], pairs['-ar']), ('60', '17', 'aac', '320k', '48000'))
+        self.assertIn('-shortest', cmd); self.assertEqual(r['stdout'], f"wrote {r['out']}\n")
+
+    def test_a_half_that_fails_stops_the_render_before_the_audio_and_the_join(self):
+        for half in (0, 1):
+            with self.subTest(half=half):
+                r = self.run_full(dict(template=4, duration=1.0), fail_half=half)
+                self.assertEqual(str(r['error']), 'render failed'); self.assertEqual(r['audio'], []); self.assertEqual(r['runs'], [])
 
 
 class BuildAudioScratchFile(unittest.TestCase):
