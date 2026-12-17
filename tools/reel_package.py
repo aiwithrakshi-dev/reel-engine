@@ -123,6 +123,50 @@ def qc_html(md: str) -> str:
             + ''.join('<tr>' + ''.join(f'<td>{html.escape(c.strip().strip("`"))}</td>' for c in r) + '</tr>' for r in rows) + '</table>')
 
 
+def job_problems(job: dict[str, Any]) -> list[str]:
+    """What in a job.json would stop timeline_html half way, one sentence each (empty when the job is fine): a headline without
+    label / big / label_t / big_t, a scene without t0 / t1, a banner shorter than [t0, t1, title, sub], a flash that is not a
+    list of seconds, a duration that is not a number, words that are not a path or [word, start, end] rows, a glossary that
+    is not a path or {word: spelling}. Only the keys reel_package reads are looked at; whether a words or glossary path exists is not."""
+    out: list[str] = []
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    show = lambda v: repr(v)[:30]
+
+    def item_list(key: str, needs: str) -> list[tuple[str, dict[str, Any]]]:
+        """The (name, object) pairs of job[key], with a problem noted for each entry that is not an object (or for a key that is not a list)."""
+        items = job.get(key, [])
+        if not isinstance(items, list): out.append(f'{key} must be a list (got {show(items)})'); return []
+        for i, it in enumerate(items):
+            if not isinstance(it, dict): out.append(f'{key}[{i}] must be an object with {needs} (got {show(it)})')
+        return [(f'{key}[{i}]', it) for i, it in enumerate(items) if isinstance(it, dict)]
+
+    def check(name: str, d: dict[str, Any], seconds: tuple[str, ...], text: tuple[str, ...] = (), present: tuple[str, ...] = ()) -> None:
+        """Note a problem for each key of `seconds` that is missing or not a number, each of `present` that is missing, and each of `text` that is set but not text."""
+        for k in seconds + present:
+            if k not in d: out.append(f'{name} has no {k}')
+        out.extend(f'{name}.{k} must be a number of seconds (got {show(d[k])})' for k in seconds if k in d and not num(d[k]))
+        out.extend(f'{name}.{k} must be text (got {show(d[k])})' for k in text if d.get(k) and not isinstance(d[k], str))
+
+    for name, h in item_list('headlines', 'label, big, label_t and big_t'): check(name, h, ('label_t', 'big_t'), present=('label', 'big'))
+    for name, s in item_list('scenes', 't0 and t1'):
+        check(name, s, ('t0', 't1'), text=('kicker', 'title', 'sub', 'image'))
+        if s.get('items') and not (isinstance(s['items'], list) and all(isinstance(x, str) for x in s['items'])): out.append(f'{name}.items must be a list of text')
+    if job.get('banner') and not (isinstance(job['banner'], list) and len(job['banner']) >= 4 and num(job['banner'][0])):
+        out.append('banner must be [t0, t1, title, sub] with t0 a number of seconds')
+    flash = job.get('flash', [])
+    if not (isinstance(flash, list) and all(num(t) for t in flash)): out.append(f'flash must be a list of seconds (got {show(flash)})')
+    if job.get('duration') and not num(job['duration']): out.append(f"duration must be a number of seconds (got {show(job['duration'])})")
+    words = job['words']
+    if isinstance(words, list):
+        out.extend(f'words[{i}] must be [word, start, end] with the times in seconds (got {show(r)})' for i, r in enumerate(words)
+                   if not (isinstance(r, (list, tuple)) and len(r) == 3 and isinstance(r[0], str) and num(r[1]) and num(r[2])))
+    elif not isinstance(words, str): out.append(f'words must be a list of [word, start, end] or the path of a JSON file (got {show(words)})')
+    gloss = job.get('glossary')
+    if gloss and not (isinstance(gloss, str) or (isinstance(gloss, dict) and all(isinstance(v, str) for v in gloss.values()))):
+        out.append('glossary must be {word: spelling} or the path of a JSON file')
+    return out
+
+
 def main() -> None:
     """Check the arguments and every input file first, then build the package in --out: the reel and its thumbnails, the
     caption and timeline HTML, (with --post) the 4K master, caption.txt, DM reply and DM document, and manifest.json."""
@@ -166,6 +210,8 @@ def main() -> None:
         try: known = int(job['template']) in TEMPLATES
         except (TypeError, ValueError): known = False
         if not known: ap.error(f"--job {a.job}: template {job['template']!r} is not one of {', '.join(map(str, sorted(TEMPLATES)))}")
+        found = job_problems(job)   # the rest of the job is read only after the video is copied and the thumbnails are made
+        if found: ap.error(f"--job {a.job} cannot be used for the timeline Doc: {'; '.join(found[:5])}" + (f' (and {len(found) - 5} more)' if len(found) > 5 else ''))
     else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
     n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
