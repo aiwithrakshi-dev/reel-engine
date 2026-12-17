@@ -9,7 +9,7 @@ No network, API key or Drive account is used: urllib's urlopen is replaced by a 
 and the library folder is a temporary one (the module's LIB / MANIFEST / INDEX are pointed at it for each test). The rules behind them are the
 module's own: only licensed downloads, a download cap that stops the run cleanly, and AI-generated stock skipped.
 """
-import argparse, contextlib, csv, io, json, os, sys, tempfile, unittest, urllib.error, zipfile
+import argparse, contextlib, csv, io, json, os, subprocess, sys, tempfile, unittest, urllib.error, zipfile
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -317,6 +317,41 @@ class Build(unittest.TestCase):
         self.assertIn('Download limit reached', out); self.assertIn('Saved 1 this run', out)
         self.assertEqual([r['id'] for r in self.manifest()], ['1'])        # the second job never started
         self.assertTrue(os.path.exists(ml.INDEX))                          # and the index was still rebuilt
+
+
+class Png512(unittest.TestCase):
+    """png512(): the optional 512 px PNG of a downloaded SVG icon. cairosvg and rsvg-convert are fakes, so the tests do not depend on what is installed."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.svg = os.path.join(tmp.name, 'icons', 'ai', 'a.svg'); self.png = os.path.join(tmp.name, 'icons_png512', 'ai', 'a.png')
+        os.makedirs(os.path.dirname(self.svg)); open(self.svg, 'w').close()
+
+    def without_cairosvg(self):
+        patcher = mock.patch.dict(sys.modules, {'cairosvg': None}); patcher.start(); self.addCleanup(patcher.stop)   # None makes `import cairosvg` fail
+
+    def test_cairosvg_makes_the_png_when_it_is_installed(self):
+        cairo = mock.Mock()
+        with mock.patch.dict(sys.modules, {'cairosvg': cairo}), mock.patch.object(ml.subprocess, 'run') as run:
+            ml.png512(self.svg)
+        cairo.svg2png.assert_called_once_with(url=self.svg, write_to=self.png, output_width=512, output_height=512)
+        run.assert_not_called(); self.assertTrue(os.path.isdir(os.path.dirname(self.png)))
+
+    def test_rsvg_convert_is_the_fallback_and_a_failed_conversion_is_not_an_error(self):
+        self.without_cairosvg()
+        with mock.patch.object(ml.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)) as run:
+            ml.png512(self.svg)
+        run.assert_called_once_with(['rsvg-convert', '-w', '512', '-h', '512', '-o', self.png, self.svg], check=False)
+
+    def test_with_neither_converter_installed_it_does_nothing_and_does_not_raise(self):
+        self.without_cairosvg()
+        with mock.patch.object(ml.subprocess, 'run', side_effect=FileNotFoundError(2, 'No such file or directory', 'rsvg-convert')):
+            self.assertIsNone(ml.png512(self.svg))
+
+    def test_an_error_inside_cairosvg_also_falls_back_to_rsvg_convert(self):
+        cairo = mock.Mock(); cairo.svg2png.side_effect = ValueError('bad svg')
+        with mock.patch.dict(sys.modules, {'cairosvg': cairo}), mock.patch.object(ml.subprocess, 'run') as run:
+            ml.png512(self.svg)
+        run.assert_called_once()
 
 
 class Zips(unittest.TestCase):
