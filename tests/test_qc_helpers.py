@@ -353,6 +353,26 @@ class MainInputs(TempFiles):
         with self.assertRaises(self.Reached):
             self.run_main('--cover', cover)
 
+    def test_an_out_in_a_folder_that_does_not_exist_stops_before_any_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'reports', 'qc.md')
+            code, err = self.run_main('--out', out)
+            self.assertEqual(code, 2); self.assertIn(f'--out {out}: the folder {os.path.join(d, "reports")} does not exist', err)
+            self.assertFalse(os.path.exists(os.path.join(d, 'reports')))
+
+    def test_an_out_that_is_a_folder_says_to_give_a_file_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, err = self.run_main('--out', d)
+            self.assertEqual(code, 2)
+            self.assertIn(f'--out {d} is a folder: give the report file, e.g. --out {os.path.join(d, "qc_report.md")}', err)
+
+    def test_an_out_file_in_a_folder_that_exists_gets_past_the_input_checks(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = os.path.join(d, 'old.md'); open(old, 'w').close()
+            for out in (os.path.join(d, 'new.md'), old, 'qc_report.md'):   # a new file, one that is overwritten, a bare name (the current folder)
+                with self.subTest(out=out), self.assertRaises(self.Reached):
+                    self.run_main('--out', out)
+
 
 class DmDocName(unittest.TestCase):
     def test_title_becomes_lowercase_words_joined_by_underscores(self):
