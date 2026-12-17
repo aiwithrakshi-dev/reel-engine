@@ -151,7 +151,8 @@ def png512(svg: str) -> None:
     try:
         import cairosvg; cairosvg.svg2png(url=svg, write_to=out, output_width=512, output_height=512)
     except Exception:
-        subprocess.run(['rsvg-convert', '-w', '512', '-h', '512', '-o', out, svg], check=False)
+        try: subprocess.run(['rsvg-convert', '-w', '512', '-h', '512', '-o', out, svg], check=False)
+        except FileNotFoundError: pass   # neither converter is installed: the PNG is optional (without this, the first SVG icon crashed build() before its manifest row was written)
 
 
 def index() -> str:
