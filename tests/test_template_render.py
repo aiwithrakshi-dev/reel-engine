@@ -1,7 +1,8 @@
 """Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
-200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at and the safe-zone check
-(on a stand-in object), and what build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
+200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check
+and the transition blends (on a stand-in object), and what build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg
+replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -554,6 +555,128 @@ class ReelChunkAt(unittest.TestCase):
         self.assertEqual([c['text'] for c in by_words._chunks], ['one two three four'])
         by_chars = self.stand_in(); tr.Reel.chunk_at(by_chars, 0.1, 4, 8)         # 'one two' is 7 characters, 'one two three' is 13
         self.assertEqual([c['text'] for c in by_chars._chunks], ['one two', 'three', 'four'])
+
+
+class ReelTransition(unittest.TestCase):
+    """Reel.transition blends two full-size frames (1080 x 1920, float 0..255). It needs nothing from the Reel except the cache that 'leak'
+    keeps on self, so a bare stand-in is passed. Most checks use flat frames (every pixel one value), where the answer is easy to know;
+    the horizontal / vertical gradients show direction and the exact ends."""
+    @classmethod
+    def setUpClass(cls):
+        cls.a = np.repeat(np.tile(np.linspace(0, 255, W, dtype=np.float32), (H, 1))[..., None], 3, axis=2)       # dark to bright, left to right
+        cls.b = np.repeat(np.tile(np.linspace(255, 0, H, dtype=np.float32)[:, None], (1, W))[..., None], 3, axis=2)   # bright to dark, top to bottom
+
+    def go(self, kind, a, b, p):
+        return tr.Reel.transition(types.SimpleNamespace(), kind, a, b, p)
+
+    def test_cut_and_an_unknown_kind_switch_frames_at_half(self):
+        for kind in ('cut', 'no-such-kind'):
+            with self.subTest(kind=kind):
+                self.assertIs(self.go(kind, self.a, self.b, 0.49), self.a)
+                self.assertIs(self.go(kind, self.a, self.b, 0.5), self.b)
+
+    def test_progress_below_0_or_above_1_counts_as_0_or_1(self):
+        self.assertIs(self.go('cut', self.a, self.b, -3), self.a)
+        self.assertIs(self.go('cut', self.a, self.b, 7), self.b)
+        a, b = canvas(0), canvas(200)
+        np.testing.assert_array_equal(self.go('scale', a, b, -3), self.go('scale', a, b, 0))
+        np.testing.assert_array_equal(self.go('scale', a, b, 7), self.go('scale', a, b, 1))
+
+    def test_each_look_starts_on_the_first_frame_and_ends_on_the_second(self):
+        for kind in ('leak', 'glitch', 'blur', 'wash', 'whip', 'zoom', 'scale'):
+            with self.subTest(kind=kind):
+                np.testing.assert_allclose(self.go(kind, self.a, self.b, 0), self.a, atol=1e-3)
+                np.testing.assert_allclose(self.go(kind, self.a, self.b, 1), self.b, atol=1e-3)
+
+    def test_the_wipes_and_the_page_turn_have_the_same_ends_as_far_as_they_reach(self):
+        for kind in ('negswoosh', 'swoosh'):        # the wipe band is still at a far corner at p = 1, so only p = 0 is the whole first frame
+            with self.subTest(kind=kind):
+                np.testing.assert_allclose(self.go(kind, self.a, self.b, 0), self.a, atol=1e-3)
+                np.testing.assert_allclose(self.go(kind, self.a, self.b, 1)[0, 0], self.b[0, 0], atol=1e-3)
+        np.testing.assert_allclose(self.go('bend', self.a, self.b, 1), self.b, atol=1e-3)
+
+    def test_leak_lights_two_black_frames_warm_in_the_middle_only(self):
+        black = canvas(0); s = types.SimpleNamespace()
+        mid = tr.Reel.transition(s, 'leak', black, black, 0.5)[700, 300]        # the centre of the light
+        self.assertTrue(mid[0] > mid[1] > mid[2] > 50, mid)
+        self.assertEqual(tr.Reel.transition(s, 'leak', black, black, 0).max(), 0)
+        self.assertLess(tr.Reel.transition(s, 'leak', black, black, 1).max(), 1e-6)       # sin(pi) is 1e-16, not 0
+        cached = s._leak
+        tr.Reel.transition(s, 'leak', black, black, 0.3); self.assertIs(s._leak, cached)
+
+    def test_glitch_shows_the_first_frame_before_half_and_the_second_from_half(self):
+        a, b = canvas(50), canvas(200)
+        self.assertEqual(np.unique(self.go('glitch', a, b, 0.49)).tolist(), [50])
+        self.assertEqual(np.unique(self.go('glitch', a, b, 0.5)).tolist(), [200])
+
+    def test_glitch_shifts_red_right_and_blue_left_and_is_the_same_each_time(self):
+        out = self.go('glitch', self.a, self.b, 0.25)        # 28 * sin(pi / 4) = 19.8: a shift of 19 px
+        same = (out[..., 1] == self.a[..., 1]).all(axis=1)        # rows the random slices did not move: green is untouched there
+        self.assertGreater(int(same.sum()), 1000)
+        np.testing.assert_array_equal(out[same][..., 0], np.roll(self.a[..., 0], 19, axis=1)[same])
+        np.testing.assert_array_equal(out[same][..., 2], np.roll(self.a[..., 2], -19, axis=1)[same])
+        np.testing.assert_array_equal(out, self.go('glitch', self.a, self.b, 0.25))
+
+    def test_blur_is_sharp_at_the_ends_and_soft_in_the_middle(self):
+        dot = np.zeros((H, W, 3), np.float32); dot[960, 540] = 255
+        self.assertEqual(self.go('blur', dot, dot, 0).max(), 255)
+        mid = self.go('blur', dot, dot, 0.5)
+        self.assertTrue(0.01 < mid.max() < 1, mid.max())              # a sigma of 22 px spreads the dot to a peak of about 0.08
+        self.assertAlmostEqual(float(mid.sum()) / 3, 255, delta=1)
+
+    def test_wash_is_red_at_the_top_yellow_at_the_bottom_and_darker_to_the_right_in_the_middle(self):
+        mid = self.go('wash', canvas(0), canvas(0), 0.5)
+        self.assertLess(mid[0, 0, 1], mid[H - 1, 0, 1])           # green rises from the red top to the yellow bottom
+        self.assertLess(mid[0, W - 1, 0], mid[0, 0, 0])
+        self.assertGreater(mid[0, 0, 0], mid[0, 0, 2])
+        before, after = self.go('wash', canvas(0), canvas(255), 0.49), self.go('wash', canvas(0), canvas(255), 0.5)
+        self.assertGreater(float(after.mean()), float(before.mean()) + 20)       # under the wash the picture is the first frame, then the second
+
+    def test_whip_pushes_the_first_frame_out_to_the_left_and_the_second_follows(self):
+        a, b = canvas(50), canvas(200)
+        half = self.go('whip', a, b, 0.5)                   # the seam is at x = 135, blurred 45 px each way
+        np.testing.assert_allclose(half[500, 60:90], 50, atol=1e-3); np.testing.assert_allclose(half[500, 180:1030], 200, atol=1e-3)
+        self.assertTrue(60 < half[500, 135, 0] < 190, half[500, 135, 0])        # on the seam itself the two are blended ...
+        self.assertGreater(half[500, 110, 0], 60)                                # ... and the blur reaches 25 px to the side of it
+        early = self.go('whip', a, b, 0.2)                  # the seam is at x = 553, blurred 26 px each way
+        np.testing.assert_allclose(early[500, 100:520], 50, atol=1e-3); np.testing.assert_allclose(early[500, 600:1030], 200, atol=1e-3)
+
+    def test_zoom_shows_the_first_frame_before_half_the_second_after_and_zooms_in_on_the_centre(self):
+        a, b = canvas(50), canvas(200)
+        self.assertEqual(np.unique(self.go('zoom', a, b, 0.49)).tolist(), [50])
+        self.assertEqual(np.unique(self.go('zoom', a, b, 0.5)).tolist(), [200])
+        out = self.go('zoom', self.a, self.b, 0.25)         # magnified: right of centre shows what is nearer the centre, left of it the same
+        self.assertLess(out[960, 840, 0], self.a[960, 840, 0] - 4); self.assertGreater(out[960, 240, 0], self.a[960, 240, 0] + 4)
+        self.assertAlmostEqual(float(out[960, 540, 0]), float(self.a[960, 540, 0]), delta=0.05)      # the centre does not move
+
+    def test_scale_cross_fades_to_the_second_frame(self):
+        a, b = canvas(0), canvas(200)
+        for p, want in ((0.25, 50), (0.5, 100), (0.75, 150)):
+            np.testing.assert_allclose(self.go('scale', a, b, p), want, atol=1e-3, err_msg=f'p={p}')
+
+    def test_bend_lifts_the_new_page_over_a_darkened_first_frame(self):
+        a, b = canvas(100), canvas(200)
+        start = self.go('bend', a, b, 0)         # the page's top edge runs from (260, 420) to (976, 252), its left edge from (260, 420) to (0, 1920)
+        for (y, x), want in {(0, 0): 100, (300, 540): 100, (1000, 100): 100, (600, 540): 200, (1000, 300): 200, (1900, 540): 200}.items():
+            self.assertAlmostEqual(float(start[y, x, 0]), want, delta=1e-3, msg=f'p=0 at x={x} y={y}')
+        mid = self.go('bend', a, b, 0.5)         # half way the page has almost come down (top left corner at (32, 52)) ...
+        self.assertAlmostEqual(float(mid[150, 540, 0]), 200, delta=1e-3)
+        self.assertTrue(60 < mid[20, 10, 0] < 100, mid[20, 10, 0])        # ... and the first frame left outside it has gone darker
+
+    def test_the_wipes_bring_the_second_frame_in_from_the_left_on_a_slant(self):
+        a, b = canvas(50), canvas(200)
+        for kind in ('negswoosh', 'swoosh'):
+            with self.subTest(kind=kind):
+                out = self.go(kind, a, b, 0.2)
+                self.assertAlmostEqual(float(out[0, 0, 0]), 200, delta=1e-3)       # top left: already the second frame
+                self.assertAlmostEqual(float(out[0, 1000, 0]), 50, delta=1e-3)     # top right: still the first
+                self.assertAlmostEqual(float(out[1900, 0, 0]), 50, delta=1e-3)     # bottom left: still the first, the edge leans
+
+    def test_negswoosh_flashes_a_negative_only_from_0_42_up_to_0_58(self):
+        flat = canvas(100)
+        for p, want in ((0.41, 100), (0.42, 93), (0.57, 93), (0.58, 100)):         # (255 - 100) * 0.6 = 93
+            with self.subTest(p=p):
+                self.assertAlmostEqual(float(self.go('negswoosh', flat, flat, p)[0, 0, 0]), want, delta=0.01)
 
 
 class BuildAudioScratchFile(unittest.TestCase):
