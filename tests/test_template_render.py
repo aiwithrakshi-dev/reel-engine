@@ -1,8 +1,8 @@
 """Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
-the A-roll shift and punch-in (shifted) and the transition blends (on a stand-in object), and what build_audio does with its scratch
-file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
+the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them (on a stand-in object), and what build_audio
+does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -737,6 +737,105 @@ class ReelShifted(unittest.TestCase):
         out = self.shifted(1.5, punch=[1.0], face_src_c=(540, 960), dy=100)
         np.testing.assert_allclose(out[1060, 540], self.frame[960, 540], atol=0.5)                       # the face centre, 100 rows lower
         self.assertAlmostEqual(float(out[1360, 540, 0]), 960 + 300 / 1.06, delta=1.0)                     # scaled about the face first, moved after
+
+
+class ReelFrame(unittest.TestCase):
+    """Reel.frame on a stand-in whose states are drawn as flat frames (talk 10, scene 200, abstract 30, flash 250) and whose transition and
+    hook only record what they are given: the tests are about when a transition runs, between which states and with what progress, not
+    about how any look is drawn. A transition returns a flat 100."""
+    VALUES = {'talk': 10.0, 'scene': 200.0, 'abstract': 30.0, 'flash': 250.0}
+
+    def stand_in(self, n=6, trans=('blur', 10), scenes=(), **job):
+        s = types.SimpleNamespace(n=n, trans=trans, scenes=list(scenes), heads=[], job=job, pal={'accent': '#E3121B'},
+                                  face=types.SimpleNamespace(cx=540.4, cy=760.9), drawn=[], blended=[])
+        s.scene_at = lambda t: tr.Reel.scene_at(s, t)
+        s.state = lambda t: tr.Reel.state(s, t)
+        def render_state(st, t): s.drawn.append((st, t)); return canvas(self.VALUES[st[0]])
+        def transition(kind, a, b, p): s.blended.append((kind, float(a[0, 0, 0]), float(b[0, 0, 0]), p)); return canvas(100.0)
+        s.render_state = render_state; s.transition = transition
+        return s
+
+    def frame(self, s, g, on_hook=None):
+        with mock.patch.object(tr.HK, 'apply_hook', side_effect=on_hook) as hook, mock.patch.object(tr.HK, 'RED', tr.HK.RED), \
+             mock.patch.object(tr.HK, 'BLOCKS', tr.HK.BLOCKS):
+            out = tr.Reel.frame(s, g)
+        return out, hook
+
+    def test_away_from_every_boundary_it_is_the_state_as_uint8(self):
+        s = self.stand_in(scenes=[{'t0': 2.0, 't1': 4.0}])
+        out, _ = self.frame(s, 30)                                       # 0.5 s: talk
+        self.assertEqual((out.dtype, out.shape), (np.uint8, (H, W, 3))); self.assertEqual(np.unique(out).tolist(), [10])
+        self.assertEqual(s.drawn, [(('talk', 0), 0.5)]); self.assertEqual(s.blended, [])
+        out, _ = self.frame(s, 180); self.assertEqual(np.unique(out).tolist(), [200])        # 3.0 s: scene 0
+        self.assertEqual(s.drawn[-1], (('scene', 0), 3.0))
+
+    def test_values_outside_0_to_255_are_clipped_not_wrapped(self):
+        for value, want in ((300.0, 255), (-5.0, 0)):
+            with self.subTest(value=value):
+                s = self.stand_in(); s.render_state = lambda st, t, v=value: canvas(v)
+                self.assertEqual(np.unique(self.frame(s, 30)[0]).tolist(), [want])
+
+    def test_a_transition_runs_for_the_template_length_around_each_scene_start_and_end(self):
+        s = self.stand_in(scenes=[{'t0': 2.0, 't1': 4.0}], trans=('blur', 10))       # 10 frames: 5 before the cut and 5 after, at 60 fps
+        for g in (100, 114, 126, 130): self.frame(s, g)
+        self.assertEqual(s.blended, [])
+        for g in (116, 120, 124):
+            s.blended.clear(); out, _ = self.frame(s, g)
+            (kind, a, b, p), = s.blended
+            self.assertEqual((kind, a, b), ('blur', 10.0, 200.0), g); self.assertAlmostEqual(p, (g - 115) / 10, places=6, msg=g)
+            self.assertEqual(np.unique(out).tolist(), [100])
+        s.blended.clear(); self.frame(s, 240)                                          # 4.0 s: the scene ends, back to the talking head
+        (kind, a, b, p), = s.blended; self.assertEqual((a, b), (200.0, 10.0)); self.assertAlmostEqual(p, 0.5, places=6)
+
+    def test_a_scene_shorter_than_the_transition_is_still_blended_at_its_start(self):
+        s = self.stand_in(scenes=[{'t0': 2.0, 't1': 2.1}])                             # the states are looked up 1 ms either side of the cut, not further
+        self.frame(s, 120)
+        (kind, a, b, p), = s.blended; self.assertEqual((a, b), (10.0, 200.0))
+
+    def test_the_kind_and_length_come_from_the_template(self):
+        s = self.stand_in(scenes=[{'t0': 2.0, 't1': 4.0}], trans=('whip', 8))
+        for g in (114, 126): self.frame(s, g)
+        self.assertEqual(s.blended, [])
+        self.frame(s, 117)
+        (kind, a, b, p), = s.blended; self.assertEqual(kind, 'whip'); self.assertAlmostEqual(p, (117 - 116) / 8, places=6)
+
+    def test_the_start_of_the_reel_is_never_blended(self):
+        s = self.stand_in(scenes=[{'t0': 0.0, 't1': 1.0}])
+        for g in range(0, 4): self.frame(s, g)
+        self.assertEqual(s.blended, [])
+        self.frame(s, 60); self.assertEqual(len(s.blended), 1)                         # its end at 1.0 s is
+
+    def test_a_flash_is_cut_in_and_out_not_blended_and_only_template_7_has_one(self):
+        s = self.stand_in(n=7, flash=[3.0])
+        for g in (178, 180, 182, 208, 210, 212): self.frame(s, g)                      # around 3.0 s and 3.5 s
+        self.assertEqual(s.blended, [])
+        self.assertEqual([st for st, t in s.drawn], [('talk', 0), ('flash', 3.0), ('flash', 3.0), ('flash', 3.0), ('talk', 0), ('talk', 0)])
+        s = self.stand_in(n=6, flash=[3.0])                                            # in the other templates the flash times change nothing
+        for g in (178, 180, 182, 208, 210, 212): self.frame(s, g)
+        self.assertEqual(s.blended, []); self.assertEqual({st for st, t in s.drawn}, {('talk', 0)})
+
+    def test_template_2_blends_from_its_hook_page_at_hook_until_and_no_other_template_does(self):
+        s = self.stand_in(n=2, hook_until=1.5)
+        self.frame(s, 90)
+        (kind, a, b, p), = s.blended; self.assertEqual((a, b), (30.0, 10.0)); self.assertAlmostEqual(p, 0.5, places=6)        # abstract page, then talk
+        s = self.stand_in(n=3, hook_until=1.5)
+        self.frame(s, 90); self.assertEqual(s.blended, [])
+
+    def test_the_hook_is_applied_last_in_the_accent_colour_and_is_part_of_the_picture(self):
+        seen = []
+        def hook(name, c, g, face): seen.append((name, g, face, tr.HK.RED, list(tr.HK.BLOCKS))); c[:] = 50
+        s = self.stand_in()
+        out, mocked = self.frame(s, 30, on_hook=hook)
+        self.assertEqual(np.unique(out).tolist(), [50])                                # the hook drew into the frame that is returned
+        red = tr.rgb('#E3121B')
+        self.assertEqual(seen, [('zoom_punch', 30, (540, 760), red, [red, (255, 255, 255), tuple(int(v * 0.6) for v in red)])])
+        s = self.stand_in(hook='neg_flash'); seen.clear(); self.frame(s, 31, on_hook=hook); self.assertEqual((seen[0][0], seen[0][1]), ('neg_flash', 31))
+
+    def test_the_hook_works_on_the_float_frame_and_the_clip_to_uint8_comes_after_it(self):
+        dtypes = []
+        def hook(name, c, g, face): dtypes.append(c.dtype); c[:] = 300.0
+        out, _ = self.frame(self.stand_in(), 30, on_hook=hook)
+        self.assertEqual(dtypes, [np.float32]); self.assertEqual(np.unique(out).tolist(), [255])
 
 
 class BuildAudioScratchFile(unittest.TestCase):
