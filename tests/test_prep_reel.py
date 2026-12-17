@@ -59,6 +59,26 @@ class LoadWords(unittest.TestCase):
         self.fails('segment 1 has a word with keys s, w')
         self.write({'segments': [{'words': ['b']}]}); self.fails('segment 0 has a word with keys str')
 
+    def test_a_word_that_is_not_text_is_named_with_its_segment(self):
+        for w in (5, None, ['a'], True):
+            with self.subTest(w=w):
+                self.write({'segments': [{'words': [{'w': 'a', 's': 0, 'e': 1}]}, {'words': [{'w': w, 's': 1, 'e': 2}]}]})
+                self.fails('segment 1 has a word that is not text'); self.fails(repr(w))
+
+    def test_a_start_or_end_that_is_not_a_number_is_named_with_the_word(self):
+        for s, e in (('x', 1), (None, 1), (0.1, [1]), (0.1, {}), ('', 1)):
+            with self.subTest(s=s, e=e):
+                self.write({'segments': [{'words': [{'w': ' Android ', 's': s, 'e': e}]}]})
+                self.fails("segment 0, word 'Android': s and e must be numbers of seconds"); self.fails(f's={s!r}, e={e!r}')
+
+    def test_numbers_written_as_text_are_still_accepted(self):
+        self.write({'segments': [{'words': [{'w': 'a', 's': '0.5', 'e': '1'}]}]})
+        self.assertEqual(load_words(self.path), [('a', 0.5, 1.0)])
+
+    def test_the_times_of_a_blank_word_are_not_read(self):
+        self.write({'segments': [{'words': [{'w': ' ', 's': None, 'e': 'x'}, {'w': 'a', 's': 0.2, 'e': 0.3}]}]})
+        self.assertEqual(load_words(self.path), [('a', 0.2, 0.3)])
+
     def test_a_transcript_with_no_words_says_how_to_get_timestamps(self):
         self.write({'segments': []}); self.fails('has no words')
         self.write({'segments': [{'words': [{'w': ' ', 's': 0, 'e': 1}]}]}); self.fails('word_timestamps=True')
