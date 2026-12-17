@@ -242,6 +242,29 @@ class PostProblems(unittest.TestCase):
     def test_not_a_json_object(self):
         self.assertEqual(post_problems(['caption']), ['it is not a JSON object'])
 
+    def test_text_fields_that_hold_something_else_are_named(self):
+        for key in ('slug', 'keyword', 'alt_text', 'pinned_comment', 'dm_message'):
+            for value in (5, ['a'], None, True):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(post_problems(self.edited(**{key: value})), [f'"{key}" must be text'])
+
+    def test_the_cover_title_and_line_may_be_left_null_but_not_be_a_number_or_a_list(self):
+        self.assertEqual(post_problems(self.edited(thumb_title=None, thumb_sub=None)), [])
+        self.assertEqual(post_problems(self.edited(thumb_title='Gemini 4', thumb_sub='')), [])
+        self.assertEqual(post_problems(self.edited(thumb_title=4, thumb_sub=['x'])), ['"thumb_title" must be text', '"thumb_sub" must be text'])
+
+    def test_the_dm_document_title_must_be_text(self):
+        doc = dict(self.post['dm_doc'], title=7)
+        self.assertEqual(post_problems(self.edited(dm_doc=doc)), ['"dm_doc" title must be text'])
+
+    def test_the_slug_names_files_so_it_cannot_be_blank_or_hold_a_path_separator(self):
+        for slug in ('', '   ', '../x', 'a/b', 'a\\b', '/abs'):
+            with self.subTest(slug=slug):
+                self.assertEqual(post_problems(self.edited(slug=slug)), ['"slug" names the output files: it cannot be empty or contain / or \\'])
+        for slug in ('day24_gemini4', 'ಕನ್ನಡ_1', 'a.b-c', '..x'):
+            with self.subTest(slug=slug):
+                self.assertEqual(post_problems(self.edited(slug=slug)), [])
+
 
 class MainInputs(TempFiles):
     """qc_audit.main refuses a bad input file with one argparse line before any slow check runs: the fake `probe` here fails the
