@@ -54,6 +54,36 @@
   (no hard-coded /home/claude paths needed).
 - New skill `skill/aiwithrakshith-reel-templates/` (the /temp-N router). Demo jobs: `examples/templates_demo/`.
 
+## v6 — 21 Nov 2026: face-clear rule + Instagram rulebook + skill score
+- Face-clear rule: no text, component or effect layer on his face. `engine/face_guard.py` (`protect_face`,
+  `FaceZone.check`), wired into the 60 fps template. Day 4 re-rendered with effects passing behind the face.
+- `references/instagram_reels_guidelines.md` (+ `docs/INSTAGRAM_REELS_GUIDELINES.md`): specs, length, safe zone,
+  recommendation eligibility, text coverage, originality, music, 5-hashtag cap, AI / paid labels, privacy, posting checklist.
+- SKILL v6: contradictions fixed (transition FX vs safe zone; AI A-roll vs no-AI rule), new Instagram rules.
+- `docs/SKILL_SCORECARD.md`: skill scored 8.0/10 (v3 was 5.9/10) with what 10/10 needs.
+
+## v5 — 21 Nov 2026: audit + automation
+- Gap audit vs 2026 Instagram research, AI auto-edit tools and the reference reels: `docs/AUDIT_2026-11-21.md`.
+- `tools/script_gen.py`: transcript (EN words or KN phrase table) → edit script: hook, headlines, captions, chest row,
+  cutaway spots, jump-cut devices, SFX, music bed, IG caption draft, retention/timing checks; `--interactive`.
+- `engine/captions.py` (karaoke + chip, SRT, glossary, overlap guards), `engine/kannada_text.py` (Kanglish, conjunct-safe),
+  `engine/ref_devices.py` (slate, news stack, face grid, badge, prompt card), hook `face_punch`.
+- `tools/qc_audit.py`: one-command delivery audit → `qc_report.md`.
+- SKILL v5: retention & algorithm rules, originality rule, exact AI-label rule, caption styles, reference devices.
+
+## v4 — 21 Nov 2026: unique hooks + 60 fps mandatory
+- `engine/hooks.py`: 10 hook openers (neg_flash, pixel_assemble, strip_slam, red_wipe, zoom_punch, rgb_converge,
+  halftone_iris, slice_glitch, letterbox_open, shutter_blinds) + `pick_hook()`; rotation log `references/hook_log.md`.
+- 60 fps HD is mandatory for every reel; the 60 fps template takes `HOOK=<name>`.
+- Skill split into `references/*.md` (one per topic) by `tools/build_skill_refs.py`; SKILL.md stays the source.
+- `tools/hook_preview.py` + `samples/hooks_preview_60fps.mp4`.
+
+## 21 Nov 2026 — 60 fps + samples
+- `examples/day4_android_studio/render_day4_60.py`: true 60 fps render (effects keep 30-fps timing; rings, streaks,
+  swooshes, push-ins and grain get in-between frames).
+- README hero image, workflow flowchart, Day 4 contact sheet, compressed sample reels in `samples/`.
+- `docs/WORKFLOW_GUIDE.md`: shareable step-by-step guide with the flowchart, Instagram safe zone and rules checklist.
+
 ## v3 — 21 Nov 2026 (Day 4 "Claude & Codex in Android Studio", English)
 - Instagram safe zone mandatory: x 65–960, y 270–1250 (was x 80–1000, y 160–1450). `tools/safe_zone_check.py` added.
 - Responsive layout: head measured from the matte, `stack()` headline built upward from the cap, label 20 px above the
@@ -67,33 +97,3 @@
 ## v1 — 19–21 Nov 2026 (Kling 4.0, Kannada)
 - First approved build: ORIGINAL room background, DY 230 layout, kinetic device library, Black_Asphalt 129 BPM bed,
   synthesised SFX, −14 LUFS master. Timeline: `examples/kling40/render_kling40.py`.
-
-## 21 Nov 2026 — 60 fps + samples
-- `examples/day4_android_studio/render_day4_60.py`: true 60 fps render (effects keep 30-fps timing; rings, streaks,
-  swooshes, push-ins and grain get in-between frames).
-- README hero image, workflow flowchart, Day 4 contact sheet, compressed sample reels in `samples/`.
-- `docs/WORKFLOW_GUIDE.md`: shareable step-by-step guide with the flowchart, Instagram safe zone and rules checklist.
-
-## v4 — 21 Nov 2026: unique hooks + 60 fps mandatory
-- `engine/hooks.py`: 10 hook openers (neg_flash, pixel_assemble, strip_slam, red_wipe, zoom_punch, rgb_converge,
-  halftone_iris, slice_glitch, letterbox_open, shutter_blinds) + `pick_hook()`; rotation log `references/hook_log.md`.
-- 60 fps HD is mandatory for every reel; the 60 fps template takes `HOOK=<name>`.
-- Skill split into `references/*.md` (one per topic) by `tools/build_skill_refs.py`; SKILL.md stays the source.
-- `tools/hook_preview.py` + `samples/hooks_preview_60fps.mp4`.
-
-## v5 — 21 Nov 2026: audit + automation
-- Gap audit vs 2026 Instagram research, AI auto-edit tools and the reference reels: `docs/AUDIT_2026-11-21.md`.
-- `tools/script_gen.py`: transcript (EN words or KN phrase table) → edit script: hook, headlines, captions, chest row,
-  cutaway spots, jump-cut devices, SFX, music bed, IG caption draft, retention/timing checks; `--interactive`.
-- `engine/captions.py` (karaoke + chip, SRT, glossary, overlap guards), `engine/kannada_text.py` (Kanglish, conjunct-safe),
-  `engine/ref_devices.py` (slate, news stack, face grid, badge, prompt card), hook `face_punch`.
-- `tools/qc_audit.py`: one-command delivery audit → `qc_report.md`.
-- SKILL v5: retention & algorithm rules, originality rule, exact AI-label rule, caption styles, reference devices.
-
-## v6 — 21 Nov 2026: face-clear rule + Instagram rulebook + skill score
-- Face-clear rule: no text, component or effect layer on his face. `engine/face_guard.py` (`protect_face`,
-  `FaceZone.check`), wired into the 60 fps template. Day 4 re-rendered with effects passing behind the face.
-- `references/instagram_reels_guidelines.md` (+ `docs/INSTAGRAM_REELS_GUIDELINES.md`): specs, length, safe zone,
-  recommendation eligibility, text coverage, originality, music, 5-hashtag cap, AI / paid labels, privacy, posting checklist.
-- SKILL v6: contradictions fixed (transition FX vs safe zone; AI A-roll vs no-AI rule), new Instagram rules.
-- `docs/SKILL_SCORECARD.md`: skill scored 8.0/10 (v3 was 5.9/10) with what 10/10 needs.
