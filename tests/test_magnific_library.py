@@ -318,6 +318,32 @@ class Build(unittest.TestCase):
         self.assertEqual([r['id'] for r in self.manifest()], ['1'])        # the second job never started
         self.assertTrue(os.path.exists(ml.INDEX))                          # and the index was still rebuilt
 
+    def test_a_network_error_mid_run_stops_with_one_line_and_keeps_manifest_and_index_in_step(self):
+        self.pages = {('icon', 1): [{'id': 1}, {'id': 2}, {'id': 3}]}
+        self.downloads = {'2': http_error(500, 'boom')}
+        with self.assertRaises(SystemExit) as cm: self.run_build([self.job(), self.job(theme='later')])
+        said = str(cm.exception)
+        self.assertTrue(said.startswith('stopped by HTTPError: HTTP Error 500'), said)
+        self.assertTrue(said.endswith(f're-run later, it resumes from {ml.MANIFEST}'), said)
+        self.assertEqual([r['id'] for r in self.manifest()], ['1'])             # what was saved is kept, and the second job never started
+        with open(ml.INDEX, newline='', encoding='utf-8') as f: self.assertEqual([r['id'] for r in csv.DictReader(f)], ['1'])   # the index has it too
+
+    def test_other_errors_of_the_connection_and_the_disk_end_the_same_way(self):
+        self.pages = {('icon', 1): [{'id': 1}]}
+        for label, target, error in (('no connection', 'search', urllib.error.URLError('no route to host')),
+                                     ('timeout while downloading the file', 'fetch', TimeoutError('timed out')),
+                                     ('disk full', 'fetch', OSError(28, 'No space left on device'))):
+            with self.subTest(label), mock.patch.object(ml, target, side_effect=error):
+                with self.assertRaises(SystemExit) as cm: self.run_build([self.job()])
+                self.assertIn(f'stopped by {type(error).__name__}: ', str(cm.exception))
+                self.assertTrue(os.path.exists(ml.INDEX))                          # the index is written even when nothing was downloaded
+                self.assertFalse(os.path.exists(ml.MANIFEST))                      # and a file that was not fully downloaded gets no row
+
+    def test_an_error_that_is_not_about_the_connection_or_disk_is_not_hidden(self):
+        self.pages = {('icon', 1): [{'id': 1}]}
+        self.downloads = {'1': RuntimeError('a bug')}
+        with self.assertRaises(RuntimeError): self.run_build([self.job()])
+
 
 class Png512(unittest.TestCase):
     """png512(): the optional 512 px PNG of a downloaded SVG icon. cairosvg and rsvg-convert are fakes, so the tests do not depend on what is installed."""
