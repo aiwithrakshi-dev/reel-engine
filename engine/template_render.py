@@ -298,16 +298,17 @@ def build_audio(job: Job, spec: dict[str, Any], out_wav: str, stems_dir: str | N
           f"[0:a]apad,atrim=0:{dur},asetpts=PTS-STARTPTS,asplit=3[v][vk][vk2];[m][vk]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=450[md];"
           f"[2:a]volume={sdb}dB[s0];[s0][vk2]sidechaincompress=threshold=0.025:ratio=6:attack=3:release=240:makeup=1[s];"   # SFX duck under words (audio audit 25 Nov 2026)
           f"[v][md][s]amix=inputs=3:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', job['vo'], '-stream_loop', '-1', '-i', job['music'], '-i', sf_path,
-                    '-filter_complex', fc, '-map', '[a]', '-ac', '2', '-t', str(dur), out_wav], check=True)
-    if stems_dir:   # pre-loudnorm stems for tools/audio_audit.py (same chain, same relative levels)
-        os.makedirs(stems_dir, exist_ok=True)
-        fs = fc.split('[v][md][s]amix')[0] + '[v]anull[vo_];[md]anull[mu_];[s]anull[sx_]'
+    try:   # the SFX bed is only scratch: it goes whether or not ffmpeg could read the vo and music (a failed mix used to leave it next to out_wav)
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', job['vo'], '-stream_loop', '-1', '-i', job['music'], '-i', sf_path,
-                        '-filter_complex', fs, '-map', '[vo_]', '-ac', '2', '-t', str(dur), os.path.join(stems_dir, 'vo.wav'),
-                        '-map', '[mu_]', '-ac', '2', '-t', str(dur), os.path.join(stems_dir, 'music.wav'),
-                        '-map', '[sx_]', '-ac', '2', '-t', str(dur), os.path.join(stems_dir, 'sfx.wav')], check=True)
-    os.remove(sf_path)
+                        '-filter_complex', fc, '-map', '[a]', '-ac', '2', '-t', str(dur), out_wav], check=True)
+        if stems_dir:   # pre-loudnorm stems for tools/audio_audit.py (same chain, same relative levels)
+            os.makedirs(stems_dir, exist_ok=True)
+            fs = fc.split('[v][md][s]amix')[0] + '[v]anull[vo_];[md]anull[mu_];[s]anull[sx_]'
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', job['vo'], '-stream_loop', '-1', '-i', job['music'], '-i', sf_path,
+                            '-filter_complex', fs, '-map', '[vo_]', '-ac', '2', '-t', str(dur), os.path.join(stems_dir, 'vo.wav'),
+                            '-map', '[mu_]', '-ac', '2', '-t', str(dur), os.path.join(stems_dir, 'music.wav'),
+                            '-map', '[sx_]', '-ac', '2', '-t', str(dur), os.path.join(stems_dir, 'sfx.wav')], check=True)
+    finally: os.remove(sf_path)
     # second pass: measure and correct to -14 LUFS (single-pass loudnorm can land ~1 dB low), keep true peak <= -1.5 dBTP
     import soundfile as sf, pyloudnorm as pyln
     y, sr_ = sf.read(out_wav); L = pyln.Meter(sr_).integrated_loudness(y)
