@@ -40,12 +40,27 @@ else:
 if prep_bad: sys.exit(f"{os.path.join(rd, 'prep.json')}:\n  " + '\n  '.join(prep_bad) + f'\n(tools/prep_reel.py writes it: run it again on the raw video to rebuild {rd})')
 if not (isinstance(words, list) and all(isinstance(w, list) and len(w) >= 3 for w in words)):
     sys.exit(f"{os.path.join(rd, 'words.json')} must be a list of [word, start, end] entries, as tools/prep_reel.py writes it: run it again on the raw video")
+# plan.json that is valid JSON of another shape (a list, a string, null, "headlines" as text, a word_fix list) used to end in an
+# AttributeError or TypeError from the lines below, with no hint of which file or key
+if not isinstance(plan, dict): sys.exit(f'{planp} must hold one JSON object ({{"hook": ..., "music": ..., "headlines": [...]}}): run tools/make_job.py with no arguments for the format')
+objects = lambda v: isinstance(v, list) and all(isinstance(x, dict) for x in v)
+isnum = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+shape = [f'{k} must be a list of objects' for k in ('headlines', 'scenes') if k in plan and not objects(plan[k])]
+if 'word_fix' in plan and not isinstance(plan['word_fix'], dict): shape.append('word_fix must be an object: {"<word index>": "text"}')
+if shape: sys.exit(f'{planp}:\n  ' + '\n  '.join(shape) + '\n(plan.json format: run tools/make_job.py with no arguments)')
 # name every missing or wrong plan.json entry at once (each one used to be a KeyError / IndexError in the maths below)
 bad = [k for k in ('hook', 'music', 'headlines') if k not in plan]
 bad += [f'headlines[{i}].{k}' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big', 'label_t', 'big_t') if k not in h]
 bad += [f'scenes[{i}].{k}' for i, s in enumerate(plan.get('scenes', [])) for k in ('t0', 't1') if k not in s]
 bad = [f'missing {k}' for k in bad] + [f'word_fix "{k}" is not a word index (words.json has {len(words)} words: 0-{len(words) - 1})'
                                        for k in plan.get('word_fix', {}) if not str(k).isdigit() or int(k) >= len(words)]
+# the times, the punch-in scale and the text of a headline are added, sorted and measured below: a string or null was a TypeError there
+nums = [(k, plan[k]) for k in ('punch_scale', 'music_db', 'caption_px') if k in plan]
+nums += [(f'headlines[{i}].{k}', h[k]) for i, h in enumerate(plan.get('headlines', [])) for k in ('label_t', 'big_t') if k in h]
+nums += [(f'scenes[{i}].{k}', s[k]) for i, s in enumerate(plan.get('scenes', [])) for k in ('t0', 't1') if k in s]
+bad += [f'{k} is not a number' for k, v in nums if not isnum(v)]
+bad += [f'headlines[{i}].{k} is not text' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big') if k in h and not isinstance(h[k], str)]
+bad += [f'word_fix "{k}" is not text' for k, v in plan.get('word_fix', {}).items() if not isinstance(v, str)]
 if bad: sys.exit(f'{planp}:\n  ' + '\n  '.join(bad) + '\n(plan.json format: run tools/make_job.py with no arguments)')
 for k, v in plan.get('word_fix', {}).items(): words[int(k)][0] = v
 words = [w for w in words if w[0].strip()]
