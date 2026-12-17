@@ -33,6 +33,25 @@ class TempFiles(unittest.TestCase):
         return self.write(json.dumps(entries), '.tlog.json')
 
 
+class TlogProblem(TempFiles):
+    """tlog_problem(): why a file given as --tlog cannot be one, or None when tlog_holds can read it."""
+
+    def test_a_tlog_the_render_script_wrote_has_no_problem(self):
+        self.assertIsNone(qc_audit.tlog_problem(self.tlog({'h1': {'text': 'A', 'start': 0, 'full': 5, 'last': 9}})))   # 'gone' is optional
+
+    def test_each_kind_of_wrong_file_gets_its_own_reason(self):
+        for text, said in (('{bad', 'not valid JSON in UTF-8'), ('{"h1": 5}', 'not an object of headline entries'),
+                           ('{"h1": {"text": "A", "start": 0, "last": 9}}', "an entry has no 'full'"),
+                           ('{"h1": {"text": "A", "start": 0, "full": "x", "last": 9}}', 'not an object of headline entries')):
+            with self.subTest(text=text):
+                self.assertIn(said, qc_audit.tlog_problem(self.write(text, '.tlog.json')))
+
+    def test_a_file_that_is_not_utf8_is_a_reason_not_a_crash(self):
+        fd, path = tempfile.mkstemp(suffix='.tlog.json'); self.addCleanup(os.remove, path)
+        with os.fdopen(fd, 'wb') as f: f.write(b'\xff\xfe{}')
+        self.assertIn('not valid JSON in UTF-8', qc_audit.tlog_problem(path))
+
+
 class TlogHolds(TempFiles):
     """A tlog entry is {text, start, full, last, gone} in 30-fps frames (render_day4_60.py's word_on)."""
 
@@ -252,6 +271,7 @@ class PostProblems(unittest.TestCase):
         self.assertEqual(post_problems(self.edited(thumb_title=None, thumb_sub=None)), [])
         self.assertEqual(post_problems(self.edited(thumb_title='Gemini 4', thumb_sub='')), [])
         self.assertEqual(post_problems(self.edited(thumb_title=4, thumb_sub=['x'])), ['"thumb_title" must be text', '"thumb_sub" must be text'])
+        self.assertEqual(post_problems(self.edited(thumb_title=0, thumb_sub=False)), ['"thumb_title" must be text', '"thumb_sub" must be text'])   # falsy is not null
 
     def test_the_dm_document_title_must_be_text(self):
         doc = dict(self.post['dm_doc'], title=7)
@@ -295,6 +315,36 @@ class MainInputs(TempFiles):
         code, err = self.run_main('--cover', os.path.join(tempfile.gettempdir(), 'no_such_cover_for_qc_audit.png'))
         self.assertEqual(code, 2)
         self.assertIn('file not found: --cover', err)
+
+    GOOD_TLOG = {'h1': {'text': 'ANDROID', 'start': 0, 'full': 10, 'last': 40, 'gone': 30}}
+
+    def test_a_tlog_that_is_not_a_tlog_stops_before_any_check_and_is_named(self):
+        for text, said in (('{"a": 1}', 'not an object of headline entries'), ('[]', 'not an object of headline entries'),
+                           ('{"segments": []}', "an entry has no 'start'"), ('not json', 'not valid JSON in UTF-8'),
+                           ('{"h1": {"text": "A", "full": 3, "last": 4}}', "an entry has no 'start'")):
+            with self.subTest(text=text):
+                path = self.write(text, '.tlog.json'); code, err = self.run_main('--tlog', path)
+                self.assertEqual(code, 2); self.assertIn(f'--tlog {path}: {said}', err)
+
+    def test_the_bad_one_of_several_tlogs_is_the_one_named(self):
+        good, bad = self.tlog(self.GOOD_TLOG), self.write('{"a": 1}', '.tlog.json')
+        code, err = self.run_main('--tlog', good, bad)
+        self.assertEqual(code, 2); self.assertIn(f'--tlog {bad}:', err); self.assertNotIn(good, err)
+
+    def test_good_tlogs_get_past_the_input_checks(self):
+        with self.assertRaises(self.Reached):
+            self.run_main('--tlog', self.tlog(self.GOOD_TLOG), self.tlog(self.GOOD_TLOG))
+
+    def test_an_srt_that_is_not_utf8_text_stops_before_any_check(self):
+        fd, path = tempfile.mkstemp(suffix='.srt'); self.addCleanup(os.remove, path)
+        with os.fdopen(fd, 'wb') as f: f.write('1\n00:00:00,000 --> 00:00:01,000\nHello\n'.encode('utf-16'))
+        code, err = self.run_main('--srt', path)
+        self.assertEqual(code, 2); self.assertIn(f'--srt {path} is not UTF-8 text', err)
+
+    def test_a_utf8_srt_with_kannada_gets_past_the_input_checks(self):
+        path = self.write('1\n00:00:00,000 --> 00:00:01,000\nಹಲೋ Android\n', '.srt')
+        with self.assertRaises(self.Reached):
+            self.run_main('--srt', path)
 
     def test_a_real_image_cover_gets_past_the_input_checks(self):
         from PIL import Image
