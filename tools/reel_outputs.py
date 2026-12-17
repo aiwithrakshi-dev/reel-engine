@@ -103,6 +103,12 @@ def post_problems(post: Any, need: Iterable[str] = POST_KEYS) -> list[str]:
     if 'hashtags' in post and not (strings(post['hashtags']) and post['hashtags']): probs.append('"hashtags" must be a list of strings')
     if 'seo_keywords' in post and not strings(post['seo_keywords']): probs.append('"seo_keywords" must be a list of strings')
     if 'dm_doc' in post and not (isinstance(post['dm_doc'], dict) and 'title' in post['dm_doc']): probs.append('"dm_doc" needs a "title"')
+    # these are joined, searched, measured and used in file names later: a number or a list in one of them was a TypeError after the
+    # thumbnail (and the 4K master) were made, and a slug such as "../x" wrote the files outside --out
+    probs += [f'"{k}" must be text' for k in ('slug', 'keyword', 'alt_text', 'pinned_comment', 'dm_message') if k in post and not isinstance(post[k], str)]
+    probs += [f'"{k}" must be text' for k in ('thumb_title', 'thumb_sub') if post.get(k) is not None and not isinstance(post[k], str)]
+    if isinstance(post.get('dm_doc'), dict) and not isinstance(post['dm_doc'].get('title', ''), str): probs.append('"dm_doc" title must be text')
+    if isinstance(post.get('slug'), str) and (not post['slug'].strip() or re.search(r'[/\\]', post['slug'])): probs.append('"slug" names the output files: it cannot be empty or contain / or \\')
     return probs
 
 
