@@ -512,7 +512,7 @@ class StylesB:
         c = self._cache('t14dark', lambda: blob_page('#14161C', [(540, 1100, 500, '#1C2030', 0.9)]))
         p = T.ease_out((a - 0.25) / 0.5); base_y = 1060
         if p > 0:
-            beams = np.zeros((H, W), np.float32); layer = np.zeros((H, W, 3), np.float32)
+            layer = np.zeros((H, W, 3), np.float32)
             for k, (dx, col) in enumerate([(-230, '#6C7BFF'), (0, '#FF5FD2'), (230, '#8E6BFF')]):
                 topy = base_y - 760 * p; pts = np.array([[540 - 30, base_y], [540 + 30, base_y], [540 + dx * p + 110, topy], [540 + dx * p - 110, topy]], np.int32)
                 m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [pts], 1.0); m = cv2.GaussianBlur(m, (0, 0), 14)
@@ -540,7 +540,7 @@ class StylesB:
         """/temp-15 Clean White Split, talking head: the dark icon dock at y 360 while job['dock'] has items to show (to 1.6 s after
         the last), else the headline's big word for 1.2 s as a navy label (with '?' on the first headline); the caption line under
         the face has headline words in white Playfair italic."""
-        T = _tr(); c = self.base(t); hh = self.head_at(t)
+        c = self.base(t); hh = self.head_at(t)
         if self.job.get('dock') and self.dock(c, t, self.job['dock'], 360, dark=True) and t <= self.job['dock'][-1]['t'] + 1.6: pass
         elif hh and t >= hh[1]['big_t'] and t - hh[1]['big_t'] < 1.2:
             self._navy_label(c, t, hh[1]['big'].lower() + ('?' if hh[0] == 0 else ''), 370, self.face, start=hh[1]['big_t'])
