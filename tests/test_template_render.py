@@ -1,7 +1,7 @@
 """Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
-200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state (on a stand-in object), and what
-build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
+200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at and the safe-zone check
+(on a stand-in object), and what build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -461,6 +461,99 @@ class ReelLookups(unittest.TestCase):
             s = self.stand_in(n=n, hook_until=1.5)
             self.assertEqual(tr.Reel.state(s, 1.49), want, n)
             self.assertEqual(tr.Reel.state(s, 1.5), ('talk', 0), n)
+
+
+class ReelCheck(unittest.TestCase):
+    """Reel.check on a stand-in whose face zone only records the calls it gets, so the safe-zone rule and the hand-over to the face check
+    are tested apart. One test at the end uses a real FaceZone."""
+    class Zone:
+        def __init__(self): self.calls = []
+        def check(self, box, what, t): self.calls.append((box, what, t))
+
+    def stand_in(self, n=3):
+        return types.SimpleNamespace(n=n, face=self.Zone())
+
+    def test_a_box_inside_the_safe_zone_passes_and_is_handed_to_the_face_check(self):
+        s = self.stand_in(); box = (100, 300, 400, 400)
+        self.assertIsNone(tr.Reel.check(s, box, 'headline', 1.5))
+        self.assertEqual(s.face.calls, [(box, 'temp-3 headline', 1.5)])
+
+    def test_a_box_that_is_none_is_ignored_and_never_reaches_the_face_check(self):
+        s = self.stand_in()
+        self.assertIsNone(tr.Reel.check(s, None, 'headline', 1.5))
+        self.assertEqual(s.face.calls, [])
+
+    def test_a_box_may_overhang_the_safe_zone_by_2_px_but_not_by_more(self):
+        x0, y0, x1, y1 = tr.SAFE
+        edges = {'left': ((x0 - 2, 300, x0 + 50, 400), (x0 - 2.5, 300, x0 + 50, 400)),
+                 'right': ((x1 - 50, 300, x1 + 2, 400), (x1 - 50, 300, x1 + 2.5, 400)),
+                 'top': ((100, y0 - 2, 200, y0 + 30), (100, y0 - 2.5, 200, y0 + 30)),
+                 'bottom': ((100, y1 - 30, 200, y1 + 2), (100, y1 - 30, 200, y1 + 2.5))}
+        for name, (inside, outside) in edges.items():
+            with self.subTest(edge=name):
+                s = self.stand_in(); tr.Reel.check(s, inside, 'label', 0.0)
+                self.assertEqual(len(s.face.calls), 1)
+                with self.assertRaises(ValueError): tr.Reel.check(s, outside, 'label', 0.0)
+                self.assertEqual(len(s.face.calls), 1)        # the safe-zone error comes first: the face check is not reached
+
+    def test_the_error_names_the_template_the_box_and_the_time(self):
+        s = self.stand_in(n=12)
+        with self.assertRaises(ValueError) as cm: tr.Reel.check(s, (60, 300, 200, 400), 'headline', 1.234)
+        self.assertEqual(str(cm.exception), 'temp-12: headline (60, 300, 200, 400) leaves the safe zone at 1.23s')
+
+    def test_face_decides_which_zone_is_checked_if_any(self):
+        box = (100, 300, 400, 400); other = self.Zone()
+        s = self.stand_in(); tr.Reel.check(s, box, 'pill', 2.0, face=other)
+        self.assertEqual(other.calls, [(box, 'temp-3 pill', 2.0)]); self.assertEqual(s.face.calls, [])
+        s = self.stand_in(); tr.Reel.check(s, box, 'pill', 2.0, face=False)
+        self.assertEqual(s.face.calls, [])
+        s = self.stand_in(); tr.Reel.check(s, box, 'pill', 2.0, face=True)
+        self.assertEqual(s.face.calls, [(box, 'temp-3 pill', 2.0)])
+
+    def test_a_box_on_a_real_face_zone_is_refused_unless_face_is_false(self):
+        s = types.SimpleNamespace(n=3, face=tr.FaceZone.from_head(505, 1100, 330, 750))
+        on_face, beside = (400, 600, 700, 700), (65, 600, 250, 700)
+        with self.assertRaises(ValueError) as cm: tr.Reel.check(s, on_face, 'caption', 2.0)
+        self.assertIn('temp-3 caption', str(cm.exception)); self.assertIn('sits on the face zone', str(cm.exception))
+        self.assertIsNone(tr.Reel.check(s, on_face, 'caption', 2.0, face=False))
+        self.assertIsNone(tr.Reel.check(s, beside, 'caption', 2.0))
+
+
+class ReelChunkAt(unittest.TestCase):
+    """Reel.chunk_at on a stand-in that has only `words`. captions.chunk_words builds the chunks: four words 0.2 s each, one after the
+    other, which max_words=2 turns into 'one two' (0.0 to 0.4 s) and 'three four' (0.4 to 0.8 s)."""
+    WORDS = [('one', 0.0, 0.2), ('two', 0.2, 0.4), ('three', 0.4, 0.6), ('four', 0.6, 0.8)]
+
+    def stand_in(self, words=None):
+        return types.SimpleNamespace(words=list(self.WORDS if words is None else words))
+
+    def test_the_chunk_on_screen_is_found_by_time_with_start_in_and_end_out(self):
+        s = self.stand_in()
+        self.assertEqual(tr.Reel.chunk_at(s, 0.1, 2, 30)['text'], 'one two')
+        self.assertEqual(tr.Reel.chunk_at(s, 0.399, 2, 30)['text'], 'one two')
+        self.assertEqual(tr.Reel.chunk_at(s, 0.4, 2, 30)['text'], 'three four')
+        self.assertEqual(tr.Reel.chunk_at(s, 0.0, 2, 30)['text'], 'one two')
+
+    def test_before_the_first_word_after_the_last_and_with_no_words_it_is_none(self):
+        s = self.stand_in()
+        self.assertIsNone(tr.Reel.chunk_at(s, -0.1, 2, 30))
+        self.assertIsNone(tr.Reel.chunk_at(s, 0.8, 2, 30))
+        self.assertIsNone(tr.Reel.chunk_at(self.stand_in(words=[]), 0.1, 2, 30))
+
+    def test_the_chunks_are_built_once_from_the_first_call_and_later_limits_are_ignored(self):
+        s = self.stand_in()
+        self.assertFalse(hasattr(s, '_chunks'))
+        tr.Reel.chunk_at(s, 0.1, 2, 30)
+        chunks = s._chunks
+        self.assertEqual([c['text'] for c in chunks], ['one two', 'three four'])
+        self.assertEqual(tr.Reel.chunk_at(s, 0.1, 4, 99)['text'], 'one two')      # fresh chunks with max_words=4 would give one chunk of four
+        self.assertIs(s._chunks, chunks)
+
+    def test_max_words_and_max_chars_of_the_first_call_shape_the_chunks(self):
+        by_words = self.stand_in(); tr.Reel.chunk_at(by_words, 0.1, 4, 99)
+        self.assertEqual([c['text'] for c in by_words._chunks], ['one two three four'])
+        by_chars = self.stand_in(); tr.Reel.chunk_at(by_chars, 0.1, 4, 8)         # 'one two' is 7 characters, 'one two three' is 13
+        self.assertEqual([c['text'] for c in by_chars._chunks], ['one two', 'three', 'four'])
 
 
 class BuildAudioScratchFile(unittest.TestCase):
