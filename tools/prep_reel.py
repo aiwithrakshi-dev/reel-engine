@@ -56,7 +56,10 @@ def load_words(path: str) -> list[tuple[str, float, float]]:
             if not (isinstance(w, dict) and {'w', 's', 'e'} <= set(w)):
                 got = ', '.join(sorted(w)) if isinstance(w, dict) else type(w).__name__
                 sys.exit(f'{path}: segment {i} has a word with keys {got}; every word needs w (text), s and e (start, end in seconds)')
-            if w['w'].strip(): out.append((w['w'].strip(), float(w['s']), float(w['e'])))
+            if not isinstance(w['w'], str): sys.exit(f'{path}: segment {i} has a word that is not text ({w["w"]!r}); w is the spoken word, s and e its start and end in seconds')   # was an AttributeError on .strip()
+            if w['w'].strip():
+                try: out.append((w['w'].strip(), float(w['s']), float(w['e'])))
+                except (TypeError, ValueError): sys.exit(f'{path}: segment {i}, word {w["w"].strip()!r}: s and e must be numbers of seconds (got s={w["s"]!r}, e={w["e"]!r})')   # was a ValueError / TypeError from float()
     if not out: sys.exit(f'{path} has no words: transcribe the raw file with word timestamps (faster-whisper word_timestamps=True)')
     return out
 
