@@ -3,7 +3,8 @@ grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas),
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
 the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them, Reel.img (picture files and library
 references; all on a stand-in object), what render_range and full hand to ffmpeg and to the two half renders (all replaced by fakes),
-and what build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
+what _sample decodes and caches (ffmpeg and soundfile replaced by fakes), and what build_audio does with its scratch file (with
+soundfile, pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -990,6 +991,47 @@ class ReelImg(unittest.TestCase):
             if not os.path.exists(path): self.skipTest('this file system does not allow a colon in a file name')
             with mock.patch.object(assets, 'pick', side_effect=AssertionError('must not be called')):
                 self.assertEqual(tr.Reel.img(self.stand_in(), path).shape, (4, 6, 3))
+
+
+class SampleLoader(unittest.TestCase):
+    """_sample() with ffmpeg and soundfile replaced by fakes: ffmpeg only records its command, soundfile hands back the numbers the test
+    gives it. The module's cache of decoded files is emptied for each test and put back afterwards."""
+    def sample(self, path='/music/hit.mp3', data=(0.1, -0.25, 0.05), fail=False, **kw):
+        calls, reads = [], []
+        fake_sf = types.ModuleType('soundfile')
+        fake_sf.read = lambda p, dtype=None: (reads.append((p, dtype)), (np.array(data, np.float32), 48000))[1]
+        def fake_run(cmd, check=False, **k):
+            calls.append((cmd, check))
+            if fail: raise subprocess.CalledProcessError(1, cmd)
+        with mock.patch.dict(sys.modules, {'soundfile': fake_sf}), mock.patch.object(tr.subprocess, 'run', fake_run), mock.patch.dict(tr._smp, clear=True):
+            try: y = tr._sample(path, **kw); error = None
+            except subprocess.CalledProcessError as e: y, error = None, e
+            again = None if error else tr._sample(path, **kw); cached = list(tr._smp)
+        return dict(y=y, again=again, calls=calls, reads=reads, error=error, cached=cached)
+
+    def test_the_sound_is_scaled_to_a_peak_of_1_keeping_its_shape_and_sign(self):
+        r = self.sample(data=(0.1, -0.25, 0.05))
+        np.testing.assert_allclose(r['y'], [0.4, -1.0, 0.2], atol=1e-6); self.assertEqual(r['y'].dtype, np.float32)
+
+    def test_a_silent_file_stays_silent(self):
+        np.testing.assert_array_equal(self.sample(data=(0.0, 0.0, 0.0))['y'], [0, 0, 0])
+
+    def test_ffmpeg_makes_a_mono_wav_at_the_sample_rate_and_soundfile_reads_that_file_as_float32(self):
+        r = self.sample('/music/hit.mp3', sr=44100)
+        (cmd, check), = r['calls']
+        self.assertTrue(check); self.assertEqual(cmd[0], 'ffmpeg'); self.assertEqual(cmd[cmd.index('-i') + 1], '/music/hit.mp3')
+        self.assertEqual((cmd[cmd.index('-ac') + 1], cmd[cmd.index('-ar') + 1]), ('1', '44100'))
+        self.assertTrue(os.path.basename(cmd[-1]) == '_sfx_hit.mp3.wav'); self.assertEqual(r['reads'], [(cmd[-1], 'float32')])
+        cmd = self.sample()['calls'][0][0]; self.assertEqual(cmd[cmd.index('-ar') + 1], '48000')      # the default rate
+
+    def test_a_file_is_decoded_once_and_the_same_array_comes_back(self):
+        r = self.sample()
+        self.assertEqual(len(r['calls']), 1); self.assertEqual(len(r['reads']), 1)
+        self.assertIs(r['again'], r['y']); self.assertEqual(r['cached'], ['/music/hit.mp3'])
+
+    def test_a_failed_decode_raises_the_ffmpeg_error_and_caches_nothing(self):
+        r = self.sample(fail=True)
+        self.assertIsInstance(r['error'], subprocess.CalledProcessError); self.assertEqual(r['reads'], []); self.assertEqual(r['cached'], [])
 
 
 class BuildAudioScratchFile(unittest.TestCase):
