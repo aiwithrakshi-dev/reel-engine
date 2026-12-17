@@ -2,9 +2,9 @@
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
 the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them, Reel.img (picture files and library
-references; all on a stand-in object), what render_range and full hand to ffmpeg and to the two half renders (all replaced by fakes),
-what _sample decodes and caches (ffmpeg and soundfile replaced by fakes), and what build_audio does with its scratch file (with
-soundfile, pyloudnorm and ffmpeg replaced by fakes).
+references) and Reel.__init__ (all on a stand-in object or with Source replaced), what render_range and full hand to ffmpeg and to
+the two half renders, what _sample decodes and caches, and what build_audio does with its scratch file (these with ffmpeg, soundfile
+and pyloudnorm replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -1032,6 +1032,60 @@ class SampleLoader(unittest.TestCase):
     def test_a_failed_decode_raises_the_ffmpeg_error_and_caches_nothing(self):
         r = self.sample(fail=True)
         self.assertIsInstance(r['error'], subprocess.CalledProcessError); self.assertEqual(r['reads'], []); self.assertEqual(r['cached'], [])
+
+
+class ReelInit(unittest.TestCase):
+    """Reel.__init__ sets the renderer up from a job dict. It reads no frame and loads no font, so Source is replaced by a function that
+    just remembers its arguments."""
+    FACE = dict(cap_top=500, chin=1100, x0=330, x1=750)
+
+    def reel(self, **kw):
+        job = dict(template=4, aroll='aroll.mp4', duration=5.0, face=dict(self.FACE), words=[]); job.update(kw)
+        with mock.patch.object(tr, 'Source', lambda path, fps: ('source', path, fps)):
+            return tr.Reel(job)
+
+    def test_it_takes_the_template_spec_and_palette_the_duration_and_the_face_zone_from_the_job(self):
+        r = self.reel(template='4')                                         # the number may come as text
+        self.assertEqual(r.n, 4); self.assertIs(r.spec, tr.TEMPLATES[4]); self.assertIs(r.pal, tr.TEMPLATES[4]['palette']); self.assertEqual(r.dur, 5.0)
+        self.assertEqual((r.face.cx, r.face.cy), (540.0, 800.0))            # the middle of the measured head: x 330..750, y 500..1100
+        self.assertEqual((r.face.rx, r.face.ry), (210 + 24, 300 + 24))
+
+    def test_the_a_roll_is_opened_at_30_fps_unless_the_job_has_src_fps(self):
+        self.assertEqual(self.reel().src, ('source', 'aroll.mp4', 30)); self.assertEqual(self.reel(src_fps=25).src, ('source', 'aroll.mp4', 25))
+
+    def test_words_come_as_tuples_from_a_list_or_from_a_json_file_and_are_cleaned_up(self):
+        words = [['Anti', 0.0, 0.2], ['-Gravity.', 0.2, 0.5], ['Juni', 0.5, 0.9]]
+        want = [('Anti-Gravity.', 0.0, 0.5), ('Junie', 0.5, 0.9)]
+        self.assertEqual(self.reel(words=words, glossary={'Juni': 'Junie'}).words, want)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'words.json')
+            with open(path, 'w', encoding='utf-8') as f: json.dump(words, f)
+            self.assertEqual(self.reel(words=path, glossary={'Juni': 'Junie'}).words, want)
+        self.assertEqual(self.reel(words=[]).words, [])
+
+    def test_headlines_and_scenes_default_to_none_and_the_big_words_are_lower_case_tokens(self):
+        r = self.reel(); self.assertEqual((r.heads, r.scenes, r.bigset), ([], [], set()))
+        r = self.reel(headlines=[{'big': 'Hello, World+ AI'}, {'big': 'hello again'}], scenes=[{'t0': 1.0, 't1': 2.0}])
+        self.assertEqual(r.bigset, {'hello', 'world+', 'ai', 'again'}); self.assertEqual(len(r.heads), 2); self.assertEqual(r.scenes, [{'t0': 1.0, 't1': 2.0}])
+        self.assertEqual((r.imgs, r.boxes), ({}, []))
+
+    def test_every_template_has_a_transition_the_renderer_can_draw_and_a_length_in_frames(self):
+        drawn = {'leak', 'glitch', 'bend', 'negswoosh', 'cut', 'blur', 'wash', 'whip', 'zoom', 'swoosh', 'scale'}     # an unknown name would silently cut
+        for n in sorted(tr.TEMPLATES):
+            with self.subTest(template=n):
+                kind, frames = self.reel(template=n).trans
+                self.assertIn(kind, drawn); self.assertIsInstance(frames, int); self.assertGreaterEqual(frames, 2)
+
+    def test_template_7_moves_the_face_zone_to_its_split_layout_and_no_other_template_does(self):
+        r = self.reel(template=7)
+        oy = 650 - 500 * 0.92; ox = 540 - 540 * 0.92
+        self.assertEqual(r.t7, dict(s=0.92, oy=oy, ox=ox, y0=610))
+        self.assertAlmostEqual(r.face.cx, (330 * 0.92 + ox + 750 * 0.92 + ox) / 2); self.assertAlmostEqual(r.face.cy, (650 + 1100 * 0.92 + oy) / 2)
+        self.assertFalse(hasattr(self.reel(template=6), 't7'))
+        self.assertEqual((self.reel(template=6).face.cx, self.reel(template=6).face.cy), (540.0, 800.0))
+
+    def test_an_unknown_template_number_is_a_keyerror(self):
+        with self.assertRaises(KeyError): self.reel(template=99)
 
 
 class BuildAudioScratchFile(unittest.TestCase):
