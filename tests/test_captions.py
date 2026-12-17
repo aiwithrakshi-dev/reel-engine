@@ -1,17 +1,19 @@
 """Tests for the pure caption helpers in engine/captions.py: chunking, Kannada phrase timing, glossary fixes, SRT export,
-which chunk is on screen at a time, and where a caption layer lands on the canvas.
+which chunk is on screen at a time, the two layer builders (karaoke and chip text) and where a caption layer lands on the canvas.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need only what captions.py already imports (NumPy + Pillow): no fonts, media, models or ffmpeg, and nothing is
-rendered. The rules they pin down are the caption rules in AGENTS.md / SKILL.md: one line of at most 5 words and
-30 characters, never on screen before the word is spoken, ASR spellings fixed from the reel's glossary.
+They need only what captions.py already imports (NumPy + Pillow): no fonts, media, models or ffmpeg. The layer builders are run
+with Pillow's built-in font at the size asked for (Pillow 10.1 or newer; those tests are skipped on older versions). The rules they
+pin down are the caption rules in AGENTS.md / SKILL.md: one line of at most 5 words and 30 characters, never on screen before the
+word is spoken, ASR spellings fixed from the reel's glossary.
 """
 import json, os, sys, tempfile, unittest
 from unittest import mock
 
 import numpy as np
+from PIL import ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -293,6 +295,112 @@ class CaptionTrackDraw(unittest.TestCase):
         self.assertEqual(self.calls[-1][2], 2)
         CaptionTrack([self.CHUNK], mode='chip').draw(self.canvas, 1.5)
         self.assertEqual(self.calls[-1][2], pick_key(['SAVE', 'THIS', 'NOW']))
+
+
+class LayerBuilders(unittest.TestCase):
+    """_layer_karaoke() and _layer_chip(), with captions.font replaced by Pillow's built-in font at the size asked for (Pillow 10.1 or
+    newer; the tests are skipped on older versions). The layouts are the real ones, so the expected sizes and word positions are worked
+    out here from the font's own getlength()."""
+    def setUp(self):
+        try: ImageFont.load_default(size=20)
+        except TypeError: self.skipTest('Pillow older than 10.1 cannot size its built-in font')
+        p = mock.patch.object(captions, 'font', lambda weight, size, italic: ImageFont.load_default(size=int(size))); p.start(); self.addCleanup(p.stop)
+
+    @staticmethod
+    def solid(lay, rgb):
+        """Mask of the fully opaque pixels of `lay` (floats 0..1) that are exactly `rgb` (0..255)."""
+        return np.isclose(lay[..., :3], np.array(rgb) / 255, atol=1e-6).all(-1) & (lay[..., 3] > 0.999)
+
+    def karaoke_geometry(self, words, size=44):
+        """(layer shape, x of each word's left edge, each word's width) of _layer_karaoke by the layout rules: 3 px stroke, the first
+        word at x 12 + 3 + 8, a space between words, 12 px of blur padding all round."""
+        f = ImageFont.load_default(size=size); sp = f.getlength(' '); widths = [f.getlength(w) for w in words]
+        tw = int(sum(widths) + sp * (len(words) - 1)) + 2 * 3 + 16; th = int(size * 1.45) + 2 * 3
+        xs = [23 + sum(widths[:i]) + sp * i for i in range(len(words))]
+        return (th + 24, tw + 24, 4), xs, widths
+
+    def test_karaoke_layer_is_float32_rgba_between_0_and_1_of_the_size_the_layout_gives(self):
+        for words, size in ((['HELLO', 'BIG', 'WORLD'], 44), (['ONE'], 44), (['HELLO', 'BIG'], 60)):
+            with self.subTest(words=words, size=size):
+                lay = captions._layer_karaoke(words, 0, size)
+                self.assertEqual(lay.shape, self.karaoke_geometry(words, size)[0]); self.assertEqual(lay.dtype, np.float32)
+                self.assertTrue(0.0 <= lay.min() and lay.max() <= 1.0)
+
+    def test_the_default_size_is_44(self):
+        self.assertEqual(captions._layer_karaoke(['HI', 'YOU'], 0).shape, self.karaoke_geometry(['HI', 'YOU'], 44)[0])
+
+    def test_only_the_active_word_is_red_and_the_rest_are_white(self):
+        words = ['HELLO', 'BIG', 'WORLD']; _, xs, widths = self.karaoke_geometry(words)
+        for active in range(3):
+            with self.subTest(active=active):
+                lay = captions._layer_karaoke(words, active); cols = np.where(self.solid(lay, captions.RED).any(0))[0]
+                self.assertTrue(len(cols))
+                self.assertGreaterEqual(cols.min(), xs[active] - 3); self.assertLessEqual(cols.max(), xs[active] + widths[active] + 3)
+                white = np.where(self.solid(lay, (255, 255, 255)).any(0))[0]
+                self.assertTrue(len(white))
+                inside = (white >= xs[active] - 3) & (white <= xs[active] + widths[active] + 3)
+                self.assertFalse(inside.any(), 'white text inside the red word')
+
+    def test_no_word_is_red_when_none_is_active(self):
+        for active in (-1, 3):
+            lay = captions._layer_karaoke(['HELLO', 'BIG', 'WORLD'], active)
+            self.assertFalse(self.solid(lay, captions.RED).any()); self.assertTrue(self.solid(lay, (255, 255, 255)).any())
+
+    def test_the_letters_have_a_dark_3_px_outline_and_a_soft_shadow_under_them(self):
+        lay = captions._layer_karaoke(['HELLO'], 0)
+        self.assertTrue(self.solid(lay, (10, 8, 10)).any())                    # the outline colour
+        soft = (lay[..., 3] > 0.02) & (lay[..., 3] < 0.9); self.assertGreater(int(soft.sum()), 200)       # blurred shadow edge
+        self.assertEqual(float(lay[:3, :3, 3].max()), 0.0)                      # nothing in the padding corner
+
+    def test_more_words_make_a_wider_layer_of_the_same_height(self):
+        a, b = captions._layer_karaoke(['HELLO'], 0), captions._layer_karaoke(['HELLO', 'WORLD'], 0)
+        self.assertGreater(b.shape[1], a.shape[1]); self.assertEqual(b.shape[0], a.shape[0])
+
+    def chip_geometry(self, words, size=50, track=3):
+        """(layer shape, x of each word's left edge, each word's width) of _layer_chip: letters set one by one with `track` px between,
+        16 px of side padding for each word's box, a space 1.2 times the font's."""
+        f = ImageFont.load_default(size=size); sp = f.getlength(' ') * 1.2
+        widths = [sum(f.getlength(ch) for ch in w) + track * (len(w) - 1) for w in words]
+        tw = int(sum(widths) + sp * (len(words) - 1) + 2 * 16) + 20; th = int(size * 1.25 + 2 * 10)
+        xs = [12 + 16 + sum(widths[:i]) + sp * i for i in range(len(words))]
+        return (th + 28, tw + 24, 4), xs, widths
+
+    def test_chip_layer_is_float32_rgba_between_0_and_1_of_the_size_the_layout_gives(self):
+        for words, size, track in ((['NEW', 'FREE', 'TOOL'], 50, 3), (['NEW'], 50, 3), (['NEW', 'FREE'], 70, 3), (['NEW', 'FREE'], 50, 9)):
+            with self.subTest(words=words, size=size, track=track):
+                lay = captions._layer_chip(words, 0, size, track)
+                self.assertEqual(lay.shape, self.chip_geometry(words, size, track)[0]); self.assertEqual(lay.dtype, np.float32)
+                self.assertTrue(0.0 <= lay.min() and lay.max() <= 1.0)
+
+    def test_the_chip_defaults_are_50_px_and_3_px_between_letters(self):
+        self.assertEqual(captions._layer_chip(['NEW', 'FREE'], 1).shape, self.chip_geometry(['NEW', 'FREE'])[0])
+
+    def test_wider_letter_spacing_makes_a_wider_layer(self):
+        self.assertGreater(captions._layer_chip(['NEW', 'FREE'], 0, 50, 9).shape[1], captions._layer_chip(['NEW', 'FREE'], 0, 50, 3).shape[1])
+
+    def test_the_key_word_sits_on_a_red_box_0_6_paddings_wider_than_it_and_the_other_words_have_no_box(self):
+        words = ['NEW', 'FREE', 'TOOL']; _, xs, widths = self.chip_geometry(words)
+        for key in range(3):
+            with self.subTest(key=key):
+                lay = captions._layer_chip(words, key); red = self.solid(lay, captions.RED); ys, cols = np.where(red)
+                self.assertAlmostEqual(cols.min(), xs[key] - 16 * 0.6, delta=1.5); self.assertAlmostEqual(cols.max(), xs[key] + widths[key] + 16 * 0.6, delta=1.5)
+                self.assertAlmostEqual(ys.min(), 14 + 10 - 10 * 0.6, delta=1.5); self.assertAlmostEqual(ys.max(), 14 + 10 + 50 * 1.02 + 10 * 0.6, delta=1.5)
+
+    def test_no_box_is_drawn_when_the_key_is_not_one_of_the_words(self):
+        for key in (-1, 3):
+            lay = captions._layer_chip(['NEW', 'FREE', 'TOOL'], key)
+            self.assertFalse(self.solid(lay, captions.RED).any()); self.assertTrue(self.solid(lay, (255, 255, 255)).any())
+
+    def test_the_letters_are_white_on_the_red_box_and_on_the_clear_background(self):
+        words = ['NEW', 'FREE', 'TOOL']; _, xs, widths = self.chip_geometry(words)
+        lay = captions._layer_chip(words, 1); white = self.solid(lay, (255, 255, 255)); ys, cols = np.where(white)
+        for i in range(3):                                                     # white letters in every word, the key word's included
+            self.assertTrue(((cols >= xs[i]) & (cols <= xs[i] + widths[i])).any(), i)
+
+    def test_the_box_has_a_soft_dark_shadow_down_and_to_the_right(self):
+        lay = captions._layer_chip(['NEW', 'FREE'], 1); red = self.solid(lay, captions.RED); ys, xs = np.where(red)
+        below = lay[ys.max() + 4, int(xs.mean()), 3]; above = lay[ys.min() - 8, int(xs.mean()), 3]
+        self.assertGreater(float(below), 0.05); self.assertLess(float(above), float(below))
 
 
 class Over(unittest.TestCase):
