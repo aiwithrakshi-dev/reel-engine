@@ -545,7 +545,7 @@ class Reel(StylesB, StyleT1):
         """/temp-2, scene: a plain page (palette 'bg') with sc['title'] at y 690, an optional sc['sub'] and either a tree of up to 3 sc['items'] that
         grows over about 1.2 s or an sc['image'] card."""
         c = np.full((H, W, 3), rgb(self.pal['bg']), np.float32); a = t - sc['t0']
-        words = sc['title'].split(); y = 690          # block centred in the safe box (title 690 -> branch labels ~1040)
+        y = 690          # block centred in the safe box (title 690 -> branch labels ~1040)
         x_tot = text(sc['title'], 'inter:700', 84, fill=self.pal['ink'], maxw=860)
         box = comp(c, x_tot, 512, y, alpha=ease_out(a / 0.25), blur=int(max(0, 1 - a / 0.25) * 8)); self.check(box, 'title', t, face=False)
         if sc.get('sub'):
@@ -618,7 +618,7 @@ class Reel(StylesB, StyleT1):
         if bn and bn[0] <= t < bn[1] + 0.25: self._t4_banner(c, t, bn)
         ch = self.chunk_at(t, 5, 30)
         if ch:
-            f = font('montserrat:700', 36); parts = []; x = 0
+            parts = []; x = 0
             for w, s, e in ch['words']:
                 lay = text(w, 'montserrat:700', 36, fill='#111111' if t >= s else '#BDBDBD'); parts.append(lay)
             gw = [p.shape[1] - 2 * int(36 * 0.45) for p in parts]; tot = sum(gw) + 12 * (len(gw) - 1)
@@ -677,7 +677,7 @@ class Reel(StylesB, StyleT1):
             i, h = hh; a = t - h['label_t']
             box = comp(c, text(h['label'].upper(), 'anton', 36, fill='#F3EFD6', tracking=2, shadow=(0, 2, 6, 0.6), maxw=820), 512, 288, alpha=ease_out(a / 0.15)); self.check(box, 'label', t)
             if t >= h['big_t']:
-                b = t - h['big_t']; big = h['big'].upper(); f = font('anton', 160)
+                b = t - h['big_t']; big = h['big'].upper()
                 full = text(big, 'anton', 146, fill=self.pal['accent'], glow=(self.pal['accent'], 10, 0.5), shadow=(0, 6, 12, 0.5), maxw=860)
                 k = min(len(big), int(b * 30) + 1); frac = k / len(big)
                 cut = full.copy(); cut[:, int(full.shape[1] * frac) + (0 if k < len(big) else 999):, 3] = 0
