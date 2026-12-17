@@ -1,15 +1,18 @@
-"""Tests for the pure helpers at the top of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the
-colour grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card and Source (the A-roll
-reader, on a 200-frame test video that the tests write themselves).
+"""Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
+grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
+200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state (on a stand-in object), and what
+build_audio does with its scratch file (with soundfile, pyloudnorm and ffmpeg replaced by fakes).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: text(), font() and everything on the Reel class need the
-fonts and a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary JSON and
-the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests are skipped where it cannot).
+They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: text(), font() and the drawing methods of the Reel class
+need the fonts and a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary
+JSON, the build_audio scratch file and the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests
+are skipped where it cannot).
 """
-import json, os, sys, tempfile, types, unittest
+import io, json, os, subprocess, sys, tempfile, types, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -458,6 +461,51 @@ class ReelLookups(unittest.TestCase):
             s = self.stand_in(n=n, hook_until=1.5)
             self.assertEqual(tr.Reel.state(s, 1.49), want, n)
             self.assertEqual(tr.Reel.state(s, 1.5), ('talk', 0), n)
+
+
+class BuildAudioScratchFile(unittest.TestCase):
+    """build_audio with soundfile, pyloudnorm and ffmpeg replaced by stand-ins: only what becomes of its scratch file <out>.sfx.wav is
+    looked at, not the mix. The fake soundfile writes a dummy SFX bed; the fake subprocess.run records the ffmpeg calls and raises
+    CalledProcessError on the one named in `fail_on` (0 = the mix, 1 = the stems)."""
+    SPEC = {'energy': 'calm'}
+
+    def run_build(self, fail_on=None, stems=False):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, 'mix.wav'); calls = []
+        fake_sf = types.ModuleType('soundfile')
+        fake_sf.write = lambda path, data, sr: open(path, 'wb').write(b'sfx')
+        fake_sf.read = lambda *a, **k: (np.zeros((480, 2), np.float32), 48000)
+        fake_pyln = types.ModuleType('pyloudnorm')
+        fake_pyln.Meter = lambda sr: types.SimpleNamespace(integrated_loudness=lambda y: -14.0)       # already on target: no second pass
+        def fake_run(cmd, check=False, **k):
+            calls.append(cmd)
+            if fail_on is not None and len(calls) == fail_on + 1: raise subprocess.CalledProcessError(1, cmd)
+        job = dict(template=2, duration=0.1, vo='vo.wav', music='music.wav')
+        with mock.patch.dict(sys.modules, {'soundfile': fake_sf, 'pyloudnorm': fake_pyln}), mock.patch.object(tr.subprocess, 'run', fake_run), \
+             mock.patch('sys.stderr', new=io.StringIO()):
+            try: tr.build_audio(job, self.SPEC, out, stems_dir=os.path.join(tmp.name, 'stems') if stems else None); error = None
+            except subprocess.CalledProcessError as e: error = e
+        return error, sorted(os.listdir(tmp.name)), calls
+
+    def test_a_good_run_leaves_no_scratch_file(self):
+        error, left, calls = self.run_build()
+        self.assertIsNone(error); self.assertEqual(left, []); self.assertEqual(len(calls), 1)         # the fake ffmpeg wrote no mix.wav
+
+    def test_a_failed_mix_still_removes_the_sfx_bed_and_raises_the_same_error(self):
+        error, left, calls = self.run_build(fail_on=0)
+        self.assertIsInstance(error, subprocess.CalledProcessError); self.assertEqual(left, []); self.assertEqual(len(calls), 1)
+
+    def test_a_failed_stems_step_removes_it_too(self):
+        error, left, calls = self.run_build(fail_on=1, stems=True)
+        self.assertIsInstance(error, subprocess.CalledProcessError); self.assertEqual(left, ['stems']); self.assertEqual(len(calls), 2)
+
+    def test_with_stems_dir_the_stems_are_made_after_the_mix_from_the_same_sfx_bed(self):
+        error, left, calls = self.run_build(stems=True)
+        self.assertIsNone(error); self.assertEqual(left, ['stems']); self.assertEqual(len(calls), 2)
+        inputs = [[c[i + 1] for i, a in enumerate(c) if a == '-i'] for c in calls]
+        self.assertEqual(inputs[0], inputs[1]); self.assertTrue(inputs[0][2].endswith('mix.wav.sfx.wav'))   # vo, music, then the SFX bed, in both
+        self.assertTrue(calls[0][-1].endswith('mix.wav'))
+        self.assertEqual([os.path.basename(x) for x in calls[1] if os.path.basename(os.path.dirname(x)) == 'stems'], ['vo.wav', 'music.wav', 'sfx.wav'])
 
 
 if __name__ == '__main__':
