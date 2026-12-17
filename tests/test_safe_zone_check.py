@@ -141,6 +141,22 @@ class Frames(unittest.TestCase):
         self.assertEqual([int(f[0, 0, 0]) for f in got], [10, 20])
         proc.wait.assert_called_once()                                       # ffmpeg is waited for once the pipe is drained
 
+    def test_the_pipe_is_closed_when_the_frames_run_out_and_also_when_there_are_none(self):
+        # an unclosed pipe is a ResourceWarning on every run (python3 -W error::ResourceWarning turns it into a failure)
+        for data in (bytes(self.FRAME) * 2, b''):
+            patch, proc = self.popen(data)
+            with patch:
+                list(sz.frames('reel.mp4', 12))
+            self.assertTrue(proc.stdout.closed, len(data))
+
+    def test_a_caller_that_stops_reading_early_still_closes_the_pipe_and_waits_for_ffmpeg(self):
+        patch, proc = self.popen(bytes(self.FRAME) * 3)
+        with patch:
+            gen = sz.frames('reel.mp4', 12)
+            next(gen); gen.close()
+        self.assertTrue(proc.stdout.closed)
+        proc.wait.assert_called_once()
+
     def test_a_short_read_at_the_end_is_dropped_not_padded(self):
         patch, _ = self.popen(bytes(self.FRAME) + bytes(1000))
         with patch:
