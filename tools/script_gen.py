@@ -370,10 +370,13 @@ def main() -> None:
         try: return read_json(path)
         except OSError as e: ap.error(f'{flag} {path}: cannot read it ({e.strerror})')
         except ValueError as e: ap.error(f'{flag} {path} is not valid JSON ({e})')
-    def read_rows(flag: str, path: str, shape: str, width: int) -> list[list[Any]]:
-        """The JSON list in `path` whose every row is a list of exactly `width` values, or an argparse error that says what `shape` it must have."""
+    def read_rows(flag: str, path: str, shape: str, kinds: str) -> list[list[Any]]:
+        """The JSON list in `path` whose every row is a list with one value for each letter of `kinds` ('t' text, 'n' a number of seconds,
+        not true / false), or an argparse error that says what `shape` it must have. A time given as a string, a number given as the word
+        or a null used to end in a TypeError / AttributeError deep in the planner, or in "no words to plan from"."""
         rows = read_input(flag, path)
-        if not (isinstance(rows, list) and all(isinstance(r, list) and len(r) == width for r in rows)): ap.error(f'{flag} {path} must be {shape}')
+        def fits(v: Any, k: str) -> bool: return isinstance(v, str) if k == 't' else isinstance(v, (int, float)) and not isinstance(v, bool)
+        if not (isinstance(rows, list) and all(isinstance(r, list) and len(r) == len(kinds) and all(map(fits, r, kinds)) for r in rows)): ap.error(f'{flag} {path} must be {shape}')
         return rows
     try: isl = load_islands(a.islands)
     except OSError as e: ap.error(f'--islands {a.islands}: cannot read it ({e.strerror})')
@@ -382,7 +385,7 @@ def main() -> None:
     gl = read_input('--glossary', a.glossary) if a.glossary else {}
     if not isinstance(gl, dict): ap.error(f'--glossary {a.glossary} must be one JSON object of verified spellings, like {{"Juni": "Junie"}}')
     if a.lang == 'kn':
-        ph = read_rows('--phrases', a.phrases, '[[kannada, english, start, end], ...]', 4); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
+        ph = read_rows('--phrases', a.phrases, '[[kannada, english, start, end], ...] (kannada and english are text, start and end are seconds)', 'ttnn'); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
         chunks, words = [], []
         for p_ in ph:                                             # one sentence per Kannada phrase
             cs = phrases_to_chunks([p_]); chunks += cs
@@ -390,7 +393,7 @@ def main() -> None:
             if ws: ws[-1] = (ws[-1][0].rstrip('.,') + '.', ws[-1][1], ws[-1][2])
             words += ws
     else:
-        src = read_rows('--words', a.words, '[[word, start, end], ...]', 3)
+        src = read_rows('--words', a.words, '[[word, start, end], ...] (word is text, start and end are seconds)', 'tnn')
         words = [(w, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.2) for w, s, e in src if to_reel(s, isl) is not None]
         chunks = chunk_words(words)
     if gl:

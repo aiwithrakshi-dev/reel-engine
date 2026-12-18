@@ -574,6 +574,24 @@ class Main(TempDir):
                 code, _, err = self.run_main('--words', path)
                 self.assertEqual(code, 2); self.assertIn(f'--words {path} must be [[word, start, end], ...]', err)
 
+    def test_words_with_a_time_that_is_not_a_number_or_a_word_that_is_not_text_say_the_shape(self):
+        # each of these used to be a TypeError or AttributeError traceback, or a misleading "no words to plan from"
+        for name, text in (('times as strings', '[["hello", "0.5", "1.0"]]'), ('a number as the word', '[[1, 0.5, 1.0]]'),
+                           ('true as a time', '[["hi", true, 1.0]]'), ('null as a time', '[["hi", null, 1.0]]')):
+            with self.subTest(name):
+                path = self.path('words.json', text)
+                code, _, err = self.run_main('--words', path)
+                self.assertEqual(code, 2); self.assertIn(f'--words {path} must be [[word, start, end], ...] (word is text, start and end are seconds)', err)
+
+    def test_whole_second_times_are_numbers_too(self):
+        code, _, _ = self.run_main('--words', self.path('words.json', '[["hello", 1, 2], ["world.", 2, 3]]'))
+        self.assertIsNone(code)
+
+    def test_phrases_with_a_time_that_is_not_a_number_say_the_shape(self):
+        path = self.path('phrases.json', '[["ಕನ್ನಡ", "Kannada", "1.0", 2.0]]')
+        code, _, err = self.run_main('--lang', 'kn', '--phrases', path)
+        self.assertEqual(code, 2); self.assertIn(f'--phrases {path} must be [[kannada, english, start, end], ...] (kannada and english are text', err)
+
     def test_phrases_that_are_not_rows_of_four_say_the_shape(self):
         path = self.path('phrases.json', '[["a", "b", 1]]')
         code, _, err = self.run_main('--lang', 'kn', '--phrases', path)
