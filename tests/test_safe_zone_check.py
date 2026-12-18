@@ -1,14 +1,14 @@
-"""Tests for the helpers in tools/safe_zone_check.py: the positive-number argument check, the overlay drawn on each frame
-of the contact sheet, and probe() and frames(), the two places that run ffprobe / ffmpeg.
+"""Tests for tools/safe_zone_check.py: the positive-number argument check, the overlay drawn on each frame of the contact sheet,
+probe() and frames(), the two places that run ffprobe / ffmpeg, and how main() pages the frames into sheets.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need only NumPy and Pillow (what safe_zone_check.py already imports): no video, ffmpeg or ffprobe (probe and frames get
-fake subprocess calls), and nothing is written. The overlay is what Rakshith checks every frame against, so its boxes must be where the rulebook puts them
+fake subprocess calls; main() gets fake probe and frames), and nothing is written outside a temporary folder. The overlay is what Rakshith checks every frame against, so its boxes must be where the rulebook puts them
 (safe zone x 65-960, y 270-1250) and must agree with the safe zone the caption engine uses.
 """
-import argparse, io, json, os, subprocess, sys, unittest
+import argparse, contextlib, io, json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 import numpy as np
@@ -187,6 +187,65 @@ class Frames(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('-i') + 1], 'reel.mp4')
         self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=12.5,scale=1080:1920')
         self.assertEqual(cmd[cmd.index('-pix_fmt') + 1], 'rgb24')
+
+
+class MainSheets(unittest.TestCase):
+    """main() with fake probe and frames (each frame is a 20 x 10 black array: overlay() draws on any size): how many sheet PNGs are written
+    for N frames, the size of a sheet, and the messages for a video of the wrong size or with nothing to read."""
+
+    def run_main(self, tmp, n_frames, *extra, size=(1080, 1920)):
+        """(exit code or None, what was printed) of main() on n_frames frames; the sheets go to <tmp>/sheets."""
+        info = {'streams': [{'width': size[0], 'height': size[1]}]}
+        out = io.StringIO()
+        argv = ['safe_zone_check.py', 'reel.mp4', '--out', os.path.join(tmp, 'sheets'), *extra]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(sz, 'probe', return_value=info), \
+             mock.patch.object(sz, 'frames', lambda path, fps: iter([np.zeros((20, 10, 3), np.uint8)] * n_frames)), \
+             contextlib.redirect_stdout(out):
+            try:
+                sz.main()
+            except SystemExit as e:
+                return e.code, out.getvalue()
+        return None, out.getvalue()
+
+    def sheets(self, tmp):
+        """The sheet file names written to <tmp>/sheets, sorted."""
+        return sorted(os.listdir(os.path.join(tmp, 'sheets')))
+
+    def test_frames_fill_sheets_of_cols_by_rows_and_the_last_one_may_be_partly_empty(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = self.run_main(tmp, 5, '--cols', '2', '--rows', '2')
+            self.assertIsNone(code)
+            self.assertEqual(self.sheets(tmp), ['safe_zone_sheet_00.png', 'safe_zone_sheet_01.png'])
+            self.assertIn('2 sheet(s) written to', out)
+            for name in self.sheets(tmp):   # 180 x 320 thumbnails with a 20 px caption row under each, so every sheet is the same size
+                with Image.open(os.path.join(tmp, 'sheets', name)) as im: self.assertEqual(im.size, (2 * 180, 2 * 340))
+
+    def test_a_last_sheet_that_is_exactly_full_is_not_followed_by_an_empty_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_main(tmp, 4, '--cols', '2', '--rows', '2')
+            self.assertEqual(self.sheets(tmp), ['safe_zone_sheet_00.png'])
+            self.run_main(tmp, 8, '--cols', '2', '--rows', '2')   # two full sheets, the first one overwritten
+            self.assertEqual(self.sheets(tmp), ['safe_zone_sheet_00.png', 'safe_zone_sheet_01.png'])
+
+    def test_one_frame_is_one_sheet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_main(tmp, 1)
+            self.assertEqual(self.sheets(tmp), ['safe_zone_sheet_00.png'])
+
+    def test_a_video_with_no_readable_frame_is_an_error_and_writes_no_sheet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = self.run_main(tmp, 0)
+            self.assertEqual(code, 'no frames could be read from reel.mp4, so no sheet was written')
+            self.assertEqual(self.sheets(tmp), [])
+
+    def test_a_video_that_is_not_1080_by_1920_is_warned_about_but_still_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = self.run_main(tmp, 1, size=(720, 1280))
+            self.assertIsNone(code)
+            self.assertIn('WARNING: video is 720x1280, expected 1080x1920', out)
+            self.assertEqual(self.sheets(tmp), ['safe_zone_sheet_00.png'])
+            self.assertNotIn('WARNING', self.run_main(tmp, 1)[1])
 
 
 if __name__ == '__main__':
