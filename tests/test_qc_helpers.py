@@ -150,6 +150,12 @@ class Loudness(unittest.TestCase):
         self.assertEqual(self.loud('Summary:\n  I:         -14.2 LUFS\n')[0], (-14.2, None))
         self.assertEqual(self.loud('ffmpeg: no such file\n')[0], (None, None))
 
+    def test_a_missing_ffmpeg_is_one_line_naming_the_tool_not_a_traceback(self):
+        with mock.patch.object(qc_audit.subprocess, 'run', side_effect=FileNotFoundError(2, 'No such file', 'ffmpeg')), \
+                self.assertRaises(SystemExit) as cm:
+            qc_audit.loudness('reel.mp4')
+        self.assertIn('ffmpeg is not installed', str(cm.exception))
+
 
 class Probe(unittest.TestCase):
     def run_probe(self, returncode=0, stdout='', stderr=''):
@@ -168,6 +174,12 @@ class Probe(unittest.TestCase):
         with self.run_probe(returncode=9), self.assertRaises(SystemExit) as cm:
             qc_audit.probe('x.mp4')
         self.assertEqual(str(cm.exception), 'cannot read x.mp4: ffprobe exit 9')
+
+    def test_a_missing_ffprobe_is_one_line_naming_the_tool_not_a_traceback(self):
+        with mock.patch.object(qc_audit.subprocess, 'run', side_effect=FileNotFoundError(2, 'No such file', 'ffprobe')), \
+                self.assertRaises(SystemExit) as cm:
+            qc_audit.probe('x.mp4')
+        self.assertIn('ffprobe is not installed', str(cm.exception))
 
 
 class CaptionChecks(unittest.TestCase):

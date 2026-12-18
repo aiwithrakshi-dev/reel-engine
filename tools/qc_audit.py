@@ -20,18 +20,22 @@ HOOK_LOG = os.path.join(HERE, '..', 'skill', 'aiwithrakshith-kinetic-reel-editor
 
 def probe(path: str) -> dict[str, Any]:
     """ffprobe's JSON for the file (each stream's codec, size, frame rate and frame count; the format's duration and
-    size). Exits with ffprobe's own message when the file cannot be read."""
-    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames'
-                        ':format=duration,size', '-of', 'json', path], capture_output=True, text=True)
+    size). Exits with ffprobe's own message when the file cannot be read, and with one line when ffprobe is not installed."""
+    try:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames'
+                            ':format=duration,size', '-of', 'json', path], capture_output=True, text=True)
+    except FileNotFoundError: sys.exit('ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing')
     if r.returncode: sys.exit(f'cannot read {path}: {r.stderr.strip() or f"ffprobe exit {r.returncode}"}')
     return json.loads(r.stdout)
 
 
 def loudness(path: str) -> tuple[float | None, float | None]:
     """(integrated loudness in LUFS, true peak in dBFS) from ffmpeg's ebur128 summary; a value is None when ffmpeg
-    printed no figure for it, which the checks then report as a failure."""
-    err = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', path, '-af', 'ebur128=peak=true', '-f', 'null', '-'],
-                         capture_output=True, text=True).stderr
+    printed no figure for it, which the checks then report as a failure. Exits with one line when ffmpeg is not installed."""
+    try:
+        err = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', path, '-af', 'ebur128=peak=true', '-f', 'null', '-'],
+                             capture_output=True, text=True).stderr
+    except FileNotFoundError: sys.exit('ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing')
     summ = err[err.rfind('Summary'):]
     i = re.search(r'I:\s+(-?[\d.]+) LUFS', summ); p = re.search(r'Peak:\s+(-?[\d.]+) dBFS', summ)
     return (float(i.group(1)) if i else None, float(p.group(1)) if p else None)
