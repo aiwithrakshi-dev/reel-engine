@@ -14,7 +14,7 @@ Prints "QC PASS" only when 1, 2 and 4 pass, otherwise "QC FIX" (the exit status 
 (step 3) is done by eye on the sheets.
 """
 from __future__ import annotations
-import sys, os, json, re, subprocess
+import sys, os, json, re, subprocess, shutil
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 missing = [os.path.join(sys.argv[1], f) for f in ('job.json', 'reel.mp4') if not os.path.isfile(os.path.join(sys.argv[1], f))]
 if missing: sys.exit(f"{' and '.join(missing)} not found: <reel_dir> is the folder with the rendered reel.mp4 and its job.json")
@@ -25,6 +25,8 @@ if not isinstance(job, dict): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')}
 lack = [k for k in ('words', 'hook', 'face', 'scenes') if k not in job]
 if isinstance(job.get('face'), dict): lack += [f'face.{k}' for k in ('x0', 'x1', 'cap_top', 'chin') if k not in job['face']]
 if lack: sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} has no {', '.join(lack)}: nothing was audited")
+for tool in ('ffprobe', 'ffmpeg'):   # qc_audit.py runs both and the dialogue check runs ffmpeg: a missing one used to be a FileNotFoundError traceback, after the slow qc_audit step
+    if not shutil.which(tool): sys.exit(f'{tool} is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
 import numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 from captions import chunk_words

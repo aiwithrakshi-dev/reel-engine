@@ -8,7 +8,7 @@ batch_audit.py is a script: importing it would start an audit (it reads a reel f
 tests take only the definitions they need (ts, norm and the number-word table NUM) out of the file with `ast` and run those.
 Nothing but the standard library is needed.
 """
-import ast, os, re, unittest
+import ast, json, os, re, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -117,3 +117,20 @@ class Normalise(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MissingTools(unittest.TestCase):
+    """The script itself, run on a reel folder with a PATH that holds no ffprobe or ffmpeg: the audit stops before any slow step
+    (it used to be a FileNotFoundError traceback after qc_audit.py had run)."""
+
+    def test_a_path_without_ffprobe_or_ffmpeg_stops_the_audit_in_one_line(self):
+        job = {'words': [], 'hook': 'zoom_punch', 'scenes': [], 'face': {'x0': 0, 'x1': 1, 'cap_top': 0, 'chin': 1}}
+        with tempfile.TemporaryDirectory() as tmp:
+            reel = os.path.join(tmp, 'reel'); os.mkdir(reel); empty = os.path.join(tmp, 'empty'); os.mkdir(empty)
+            with open(os.path.join(reel, 'job.json'), 'w', encoding='utf-8') as f: json.dump(job, f)
+            with open(os.path.join(reel, 'reel.mp4'), 'wb') as f: f.write(b'x')
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), reel], capture_output=True, text=True,
+                               env={**os.environ, 'PATH': empty})
+            self.assertFalse(os.path.exists(os.path.join(reel, 'qc')))   # nothing was made
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stderr.strip(), 'ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
