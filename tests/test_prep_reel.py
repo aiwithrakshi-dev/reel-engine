@@ -7,7 +7,7 @@ Run from the repo root:
 prep_reel.py is a script: importing it parses the command line, looks for the face model and probes the raw video. So the
 test takes only load_words out of the file with `ast` and runs that. Nothing but the standard library is needed.
 """
-import ast, json, os, sys, tempfile, unittest
+import ast, importlib.util, json, os, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -86,3 +86,16 @@ class LoadWords(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ('numpy', 'cv2')), 'the script imports NumPy and OpenCV before it checks anything')
+class MissingTools(unittest.TestCase):
+    """The script itself, run with a PATH that holds no ffprobe or ffmpeg: one line naming the first one missing, before the face
+    model is looked for or any file is read (it used to be a FileNotFoundError traceback)."""
+
+    def test_a_path_without_ffprobe_or_ffmpeg_stops_with_one_line_naming_the_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'prep_reel.py'), 'raw.mp4', 'asr.json', os.path.join(tmp, 'out')],
+                               capture_output=True, text=True, env={**os.environ, 'PATH': tmp})   # tmp is an empty folder
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stderr.strip(), 'ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing')

@@ -12,7 +12,7 @@ render can hide it (punch-in alternation / transition). Face: OpenCV Haar on 9 f
 to the cap and chin (verify on the contact sheet before rendering).
 """
 from __future__ import annotations
-import sys, os, json, subprocess, argparse
+import sys, os, json, subprocess, argparse, shutil
 import numpy as np, cv2
 
 ap = argparse.ArgumentParser(); ap.add_argument('raw', help='the raw talking-head video'); ap.add_argument('asr', help='faster-whisper output on the raw file: {"segments": [{"words": [{"w", "s", "e"}]}]}')
@@ -20,6 +20,8 @@ ap.add_argument('out', help='folder for aroll_tight.mp4, vo.wav, words.json and 
 ap.add_argument('--gap', type=float, default=0.32, help='words stay in one speech island while the silence between their padded edges is at most this many seconds; a longer pause is cut (default 0.32)')
 ap.add_argument('--pad', type=float, default=0.10, help='seconds of silence kept before and after each word (default 0.10)')
 a = ap.parse_args()
+for tool in ('ffprobe', 'ffmpeg'):   # first, so a machine without them stops here: it used to be a FileNotFoundError traceback, at the probe below or the ffmpeg pass
+    if not shutil.which(tool): sys.exit(f'{tool} is not installed or not on PATH: run tools/doctor.py to see what is missing')
 # face model for the measurement at the end: find it now, before the ffmpeg pass, so a missing one costs nothing
 CASCADE = 'haarcascade_frontalface_default.xml'   # models/ first, else the copy in OpenCV's own data folder
 if not hasattr(cv2, 'CascadeClassifier'):
