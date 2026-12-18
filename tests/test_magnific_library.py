@@ -345,6 +345,17 @@ class Build(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.run_build([self.job()])
 
 
+class PullNeedsGoogleLibraries(unittest.TestCase):
+    """pull() reads the Drive library, so a machine without the Google client libraries gets drive_publish's pip line, not a traceback."""
+
+    def test_a_machine_without_the_google_client_libraries_gets_the_pip_line(self):
+        # None in sys.modules makes `import googleapiclient...` raise ImportError, as on a machine that never installed it
+        blocked = {name: None for name in ('googleapiclient', 'googleapiclient.http', 'googleapiclient.discovery')}
+        with mock.patch.dict(sys.modules, blocked), self.assertRaises(SystemExit) as cm:
+            ml.pull(argparse.Namespace(root=None))
+        self.assertIn('needs the Google client libraries', str(cm.exception)); self.assertIn('pip install google-api-python-client', str(cm.exception))
+
+
 class Png512(unittest.TestCase):
     """png512(): the optional 512 px PNG of a downloaded SVG icon. cairosvg and rsvg-convert are fakes, so the tests do not depend on what is installed."""
     def setUp(self):

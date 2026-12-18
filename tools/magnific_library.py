@@ -204,9 +204,10 @@ def upload(a: argparse.Namespace) -> None:
 def pull(a: argparse.Namespace) -> None:
     """Download the Drive library (ZIPs) into work/assets and unpack — run on any new machine before rendering."""
     sys.path.insert(0, os.path.dirname(__file__)); import drive_publish as dp
-    from googleapiclient.http import MediaIoBaseDownload
     import io
-    svc = dp.service(); di = _load_json(os.path.join(ROOT, 'memory', 'drive_index.json')); root = di['asset_library']['id']
+    svc = dp.service()   # first: without the Google client libraries it exits with the pip line, where the import below was a ModuleNotFoundError
+    from googleapiclient.http import MediaIoBaseDownload
+    di = _load_json(os.path.join(ROOT, 'memory', 'drive_index.json')); root = di['asset_library']['id']
     def walk(fid: str) -> Iterator[dict[str, Any]]:
         """Yield every non-folder file below Drive folder `fid` ({id, name, mimeType}), going into sub-folders."""
         for f in svc.files().list(q=f"'{fid}' in parents and trashed=false", fields='files(id,name,mimeType)').execute().get('files', []):
