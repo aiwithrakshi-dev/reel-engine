@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that this machine can render every template: Python, ffmpeg (libx264, loudnorm, sidechaincompress), the Python
+"""Checks that this machine can render every template: Python, ffmpeg (libx264, loudnorm, sidechaincompress) and ffprobe, the Python
 modules, Pillow's RAQM shaping for Kannada, the text-layer guard lint, every font file, the templates and hooks, and
 the optional extras (matte model, transcription, Drive API, asset library, DM documents).
 
@@ -16,6 +16,7 @@ def line(good: bool, msg: str) -> None:
 print('reel-engine doctor')
 line(sys.version_info >= (3, 9), f'python {sys.version.split()[0]} (>= 3.9)')
 ff = shutil.which('ffmpeg'); line(bool(ff), f'ffmpeg {ff}')
+fp = shutil.which('ffprobe'); line(bool(fp), f'ffprobe {fp} (the QC and package tools read the reel with it)')   # a separate program from ffmpeg in some packages
 if ff:
     enc = subprocess.run([ff, '-hide_banner', '-encoders'], capture_output=True, text=True).stdout
     line('libx264' in enc, 'ffmpeg has libx264'); filt = subprocess.run([ff, '-hide_banner', '-filters'], capture_output=True, text=True).stdout
@@ -46,6 +47,6 @@ try:
     import assets; av = assets.available()
     print('  OK  asset library: ' + ', '.join(f"{k} {sum(v.values())}" for k, v in av.items()) if av else '  --  asset library empty: python3 tools/magnific_library.py pull (Drive) — templates still render without it')
 except Exception as e: print(f'  --  asset library: {e}')
-print('  OK  DM documents: node + docx + soffice' if shutil.which('node') and shutil.which('soffice') and subprocess.run(['node','-e',"require('docx')"],capture_output=True).returncode==0
-      else '  --  DM documents need Node + docx + LibreOffice (./setup.sh)')
+print('  OK  DM documents: node + docx + soffice + zip' if shutil.which('node') and shutil.which('soffice') and shutil.which('zip') and subprocess.run(['node','-e',"require('docx')"],capture_output=True).returncode==0
+      else '  --  DM documents need Node + docx + LibreOffice + zip (./setup.sh)')
 print('READY' if ok else 'NOT READY: fix the !! lines (./setup.sh installs fonts + modules)'); sys.exit(0 if ok else 1)
