@@ -1,11 +1,11 @@
-"""Tests for the pure helpers in tools/hook_preview.py: the --face and --seg argument checks, the corner label and how
-read_frames reports an ffmpeg that is missing, fails or finds nothing.
+"""Tests for tools/hook_preview.py: the --face and --seg argument checks, the corner label, how read_frames reports an ffmpeg
+that is missing, fails or finds nothing, and what main() sends to ffmpeg and writes as the strip PNG (ffmpeg and the hooks faked).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need what hook_preview.py imports (NumPy, Pillow and OpenCV, plus engine/hooks.py): no media, models or ffmpeg
-(read_frames gets a fake subprocess.run), and nothing is written. The argument checks matter because a bad value used to surface only after ffmpeg had started
+(read_frames gets a fake subprocess.run, main() a fake Popen), and nothing is written outside a temporary folder. The argument checks matter because a bad value used to surface only after ffmpeg had started
 writing --out; they must fail at parse time, with a message that names the value.
 """
 import argparse, contextlib, io, os, subprocess, sys, tempfile, unittest
@@ -183,6 +183,69 @@ class OutFolder(unittest.TestCase):
             for out in (os.path.join(tmp, 'x.mp4'), 'x.mp4'):
                 with self.subTest(out=out):
                     self.assertEqual(self.run_main(out), (None, '', True))
+
+
+class MainRun(unittest.TestCase):
+    """What main() does once the frames are read: one labelled frame per hook and segment frame goes to ffmpeg's stdin, each hook is
+    applied with the --face centre, and the strip PNG is written next to --out. read_frames, ffmpeg (a fake Popen that keeps what is
+    written to it) and apply_hook (it records its calls and draws nothing) are faked, so there is no media or ffmpeg and each frame is 6 MB at most."""
+
+    class FakeFfmpeg:
+        """Stands in for the ffmpeg process: keeps the command line and every byte written to its stdin."""
+        def __init__(self, cmd, stdin=None):
+            self.cmd, self.written, self.stdin, self.waited = cmd, [], self, False
+        def write(self, data): self.written.append(len(data))
+        def close(self): pass
+        def wait(self): self.waited = True
+
+    def run_main(self, tmp, *extra, frames=2):
+        """Run main() with `frames` source frames, frame i a flat grey of 10 * (i + 1); return (the fake ffmpeg, the apply_hook calls as (name, g, face))."""
+        procs, calls = [], []
+        def popen(cmd, stdin=None):
+            procs.append(self.FakeFfmpeg(cmd, stdin)); return procs[0]
+        def apply_hook(name, canvas, g, face=None):
+            calls.append((name, g, face))
+        out = os.path.join(tmp, 'prev.mp4')
+        with mock.patch.object(sys, 'argv', ['hook_preview.py', 'reel.mp4', '--out', out, *extra]), \
+             mock.patch.object(hp, 'read_frames', return_value=np.stack([np.full((hp.H, hp.W, 3), 10 * (i + 1), np.uint8) for i in range(frames)])), \
+             mock.patch.object(hp.subprocess, 'Popen', popen), mock.patch.object(hp, 'apply_hook', apply_hook), \
+             contextlib.redirect_stdout(io.StringIO()):
+            hp.main()
+        return procs[0], calls
+
+    def test_every_hook_gets_one_frame_per_segment_frame_and_the_strip_is_written(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            ff, calls = self.run_main(tmp, '--seg', '3', frames=3)
+            self.assertEqual(ff.written, [hp.W * hp.H * 3] * (3 * len(hp.HOOKS)))   # whole RGB frames, 3 per hook
+            self.assertTrue(ff.waited)
+            self.assertEqual(ff.cmd[-1], os.path.join(tmp, 'prev.mp4'))
+            with Image.open(os.path.join(tmp, 'prev_strip.png')) as strip:
+                # one 135 x 240 thumbnail per hook for frames 0 and 2 of the segment (every second frame, up to the 20th), one row per hook
+                self.assertEqual(strip.size, (2 * 135, 240 * len(hp.HOOKS)))
+                rgb = strip.convert('RGB')
+                # the thumbnails are frames 0 and 2 (greys 10 and 30), not 0 and 1; read away from the hook name and the corner label
+                self.assertEqual((rgb.getpixel((67, 120)), rgb.getpixel((135 + 67, 120))), ((10, 10, 10), (30, 30, 30)))
+        self.assertEqual([c[0] for c in calls], [n for n in hp.HOOKS for _ in range(3)])
+        self.assertEqual([c[1] for c in calls], [0, 1, 2] * len(hp.HOOKS))
+
+    def test_the_face_centre_is_given_to_every_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual({c[2] for c in self.run_main(tmp, '--seg', '1')[1]}, {(540, 760)})   # the default
+            self.assertEqual({c[2] for c in self.run_main(tmp, '--seg', '1', '--face', '530,840')[1]}, {(530, 840)})
+
+    def test_ffmpeg_is_started_for_raw_1080_by_1920_rgb_at_60_fps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd = self.run_main(tmp, '--seg', '1')[0].cmd
+        self.assertEqual(cmd[cmd.index('-s') + 1], f'{hp.W}x{hp.H}')
+        self.assertEqual(cmd[cmd.index('-r') + 1], '60')
+        self.assertEqual(cmd[cmd.index('-pix_fmt') + 1], 'rgb24')
+        self.assertEqual(cmd[cmd.index('-i') + 1], '-')   # frames come in on stdin
+
+    def test_a_video_shorter_than_the_segment_repeats_its_last_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ff, calls = self.run_main(tmp, '--seg', '4', frames=1)
+            self.assertEqual(len(ff.written), 4 * len(hp.HOOKS))   # still 4 frames for every hook, not 1
 
 
 if __name__ == '__main__':
