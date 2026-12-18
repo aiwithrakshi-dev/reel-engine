@@ -906,7 +906,10 @@ class RenderFull(unittest.TestCase):
             try: tr.full(job, out)
             except SystemExit as e: error = e
         parts = out + '.parts'
-        files = {name: open(os.path.join(parts, name), encoding='utf-8').read() for name in sorted(os.listdir(parts)) if name in ('job.json', 'parts.txt')}
+        files = {}
+        for name in sorted(os.listdir(parts)):
+            if name in ('job.json', 'parts.txt'):
+                with open(os.path.join(parts, name), encoding='utf-8') as f: files[name] = f.read()
         return dict(out=out, parts=parts, popens=popens, runs=runs, audio=audio, error=error, files=files, stdout=stdout.getvalue())
 
     def test_the_two_halves_cover_every_frame_once_whether_the_count_is_even_or_odd(self):
@@ -1098,7 +1101,9 @@ class BuildAudioScratchFile(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         out = os.path.join(tmp.name, 'mix.wav'); calls = []
         fake_sf = types.ModuleType('soundfile')
-        fake_sf.write = lambda path, data, sr: open(path, 'wb').write(b'sfx')
+        def fake_write(path, data, sr):
+            with open(path, 'wb') as f: f.write(b'sfx')
+        fake_sf.write = fake_write
         fake_sf.read = lambda *a, **k: (np.zeros((480, 2), np.float32), 48000)
         fake_pyln = types.ModuleType('pyloudnorm')
         fake_pyln.Meter = lambda sr: types.SimpleNamespace(integrated_loudness=lambda y: -14.0)       # already on target: no second pass
