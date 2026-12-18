@@ -21,10 +21,13 @@ GRID = (0, 240, 1080, 1680)      # 3:4 profile-grid centre crop
 
 def probe(path: str) -> dict[str, Any]:
     """ffprobe's JSON for the first video stream of `path` (width, height, r_frame_rate, nb_frames, format duration).
-    Exits with a one-line message when ffprobe cannot read the file or the file has no video stream."""
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path],
-                       capture_output=True, text=True)
+    Exits with a one-line message when ffprobe is not installed, cannot read the file, or the file has no video stream."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path],
+                           capture_output=True, text=True)
+    except FileNotFoundError:
+        sys.exit("ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing")
     if r.returncode:
         sys.exit(f"cannot read {path}: {r.stderr.strip() or f'ffprobe exit {r.returncode}'}")
     info = json.loads(r.stdout)
@@ -35,10 +38,14 @@ def probe(path: str) -> dict[str, Any]:
 
 def frames(path: str, fps: float) -> Iterator[np.ndarray]:
     """Yield the frames of `path` at `fps`, scaled to 1080x1920, as (1920, 1080, 3) uint8 RGB arrays. The generator
-    ends at the first short read, so a file ffmpeg cannot decode yields nothing."""
+    ends at the first short read, so a file ffmpeg cannot decode yields nothing. Exits with a one-line message when ffmpeg
+    is not installed."""
     cmd = ["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={fps},scale={W}:{H}",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    except FileNotFoundError:
+        sys.exit("ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing")
     n = W * H * 3
     try:
         while True:

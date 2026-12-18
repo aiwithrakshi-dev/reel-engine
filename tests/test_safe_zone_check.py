@@ -118,6 +118,12 @@ class Probe(unittest.TestCase):
             sz.probe('reel.mp4')
         self.assertEqual(str(cm.exception), 'cannot read reel.mp4: ffprobe exit 7')
 
+    def test_a_missing_ffprobe_is_one_line_naming_the_tool_not_a_traceback(self):
+        with mock.patch.object(sz.subprocess, 'run', side_effect=FileNotFoundError(2, 'No such file', 'ffprobe')), \
+                self.assertRaises(SystemExit) as cm:
+            sz.probe('reel.mp4')
+        self.assertIn('ffprobe is not installed', str(cm.exception))
+
     def test_a_file_without_a_video_stream_is_reported(self):
         with self.run_probe(stdout='{"streams": [], "format": {}}'), self.assertRaises(SystemExit) as cm:
             sz.probe('song.mp3')
@@ -156,6 +162,12 @@ class Frames(unittest.TestCase):
             next(gen); gen.close()
         self.assertTrue(proc.stdout.closed)
         proc.wait.assert_called_once()
+
+    def test_a_missing_ffmpeg_is_one_line_naming_the_tool_not_a_traceback(self):
+        with mock.patch.object(sz.subprocess, 'Popen', side_effect=FileNotFoundError(2, 'No such file', 'ffmpeg')), \
+                self.assertRaises(SystemExit) as cm:
+            list(sz.frames('reel.mp4', 12))
+        self.assertIn('ffmpeg is not installed', str(cm.exception))
 
     def test_a_short_read_at_the_end_is_dropped_not_padded(self):
         patch, _ = self.popen(bytes(self.FRAME) + bytes(1000))
