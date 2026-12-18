@@ -138,8 +138,8 @@ class Image_(LibraryCase):
 
     def test_n_wraps_round_the_pictures_and_only_jpg_and_png_count(self):
         self.png('vectors/t/a.png', (1, 0, 0, 255)); self.png('vectors/t/b.png', (2, 0, 0, 255))
-        open(os.path.join(self.lib, 'vectors', 't', 'a_notes.txt'), 'w').write('not a picture')
-        open(os.path.join(self.lib, 'vectors', 't', 'c.svg'), 'w').write('<svg/>')
+        for name, text in (('a_notes.txt', 'not a picture'), ('c.svg', '<svg/>')):   # closed again: an open handle is a ResourceWarning
+            with open(os.path.join(self.lib, 'vectors', 't', name), 'w') as f: f.write(text)
         first = lambda n: float(assets.image('vectors/t', n)[0, 0, 0])
         self.assertEqual([first(n) for n in range(5)], [1.0, 2.0, 1.0, 2.0, 1.0])
 
