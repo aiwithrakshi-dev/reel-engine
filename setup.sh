@@ -13,6 +13,8 @@ cd "$(dirname "$0")"
 ROOT=$(pwd); FONTS=${REEL_FONTS:-$ROOT/work/fonts}; MODELS=${REEL_MODELS:-$ROOT/work/models}
 mkdir -p "$FONTS" "$MODELS" work memory
 command -v ffmpeg >/dev/null || { echo "!! install ffmpeg first (apt install ffmpeg / brew install ffmpeg)"; exit 1; }
+# the QC and package tools read the reel with ffprobe, which some packages ship apart from ffmpeg
+command -v ffprobe >/dev/null || { echo "!! ffmpeg is here but ffprobe is not: install it too (apt install ffmpeg usually brings both)"; exit 1; }
 PIP="python3 -m pip install -q -r requirements.txt"
 $PIP 2>/dev/null || $PIP --break-system-packages
 G=https://raw.githubusercontent.com/google/fonts/main/ofl
@@ -33,5 +35,6 @@ fi
 if command -v node >/dev/null; then node -e "require('docx')" 2>/dev/null || npm install --no-save --silent docx || echo "!! npm install docx failed"
 else echo "!! install Node.js for DM documents (tools/dm_doc.js)"; fi
 command -v soffice >/dev/null || echo "!! install LibreOffice (soffice) for the DM document PDF"
+command -v zip >/dev/null || echo "!! install zip: tools/reel_outputs.py runs it on the DM document (.docx) after Node writes it"
 [ -f memory/content_log.json ] || echo '{"reels": []}' > memory/content_log.json
 python3 tools/doctor.py
