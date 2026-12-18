@@ -7,7 +7,7 @@ Reads <reel_dir>/job.json (title, template, hook, duration, music, headlines). R
 so the next reel's qc_audit sees this hook as used.
 """
 from __future__ import annotations
-import sys, os, json, argparse, datetime, subprocess
+import sys, os, re, json, argparse, datetime, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import memory
 
@@ -15,6 +15,13 @@ def iso_date(s: str) -> str:   # the logs are sorted by this string, so it must 
     """argparse type for --date: `s` as a YYYY-MM-DD string (2026-1-5 is accepted and comes back as 2026-01-05), else ArgumentTypeError."""
     try: return datetime.datetime.strptime(s, '%Y-%m-%d').date().isoformat()
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
+
+
+def cell(text: object) -> str:
+    """`text` as the content of one hook_log.md table cell: on a single line, with `|` shown as `/` and backticks as `'`. A title or note
+    with a pipe split the row into extra cells, a newline broke the table, and a backticked word in the title was read by qc_audit.py's
+    recent_hooks() as the reel's hook (the first `name` in a row is taken as the hook)."""
+    return re.sub(r'\s*[\r\n]+\s*', ' ', str(text)).replace('|', '/').replace('`', "'")
 
 
 ap = argparse.ArgumentParser(); ap.add_argument('reel_dir', help="folder with the reel's job.json")
@@ -32,12 +39,15 @@ if not isinstance(job, dict): sys.exit(f'{jp} must hold one JSON object with tem
 # both logs need these: a job.json without one used to add the hook_log.md row, then stop before content_log.json
 missing = [k for k in ('template', 'hook', 'duration') if k not in job]
 if missing: sys.exit(f"{jp} has no {', '.join(missing)}: nothing was logged")
+# qc_audit.py reads the hook back from the row as a `name` of letters, digits and underscores; the music name goes through os.path
+if not isinstance(job['hook'], str) or not re.fullmatch(r'\w+', job['hook']): sys.exit(f"{jp}: hook must be a hook name (letters, digits and _, as in engine/hooks.py), not {job['hook']!r}: nothing was logged")
+if not isinstance(job.get('music', ''), str): sys.exit(f"{jp}: music must be the music file's name, not {job['music']!r}: nothing was logged")   # was a TypeError from os.path.basename
 try: headlines = [h['big'] for h in job.get('headlines', [])]
 except (KeyError, TypeError): sys.exit(f"{jp}: every entry of headlines needs a 'big' text: nothing was logged")   # was a KeyError after the hook_log.md row
 music = os.path.splitext(os.path.basename(job.get('music', '')))[0]
 title = job.get('title') or os.path.basename(os.path.abspath(a.reel_dir))
-row = (f"| {a.date} | {title} (/temp-{job['template']}) | {a.brand} / English | {a.energy} | `{job['hook']}` | "
-       f"music {music}, ~20 dB under the voice{('; ' + a.notes) if a.notes else ''} |\n")
+row = (f"| {a.date} | {cell(title)} (/temp-{cell(job['template'])}) | {cell(a.brand)} / English | {a.energy} | `{job['hook']}` | "
+       f"music {cell(music)}, ~20 dB under the voice{('; ' + cell(a.notes)) if a.notes else ''} |\n")
 p = os.path.join(HERE, '..', 'skill', 'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md')
 # UTF-8, as qc_audit.py and script_gen.py read it: titles can hold Kannada and dashes
 if not os.path.isfile(p): sys.exit(f'{p} not found: nothing was logged')

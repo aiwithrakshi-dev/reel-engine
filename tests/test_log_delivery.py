@@ -1,0 +1,73 @@
+"""Tests for tools/log_delivery.py: the hook_log.md row it writes, and the job.json values it refuses before it writes anything.
+
+Run from the repo root:
+    python3 -m unittest discover -s tests -v
+
+log_delivery.py is a script that logs into the repo it sits in (hook_log.md, memory/), so each test copies tools/ and engine/ and
+the hook log into a temporary repo-shaped folder and runs the script there as a program. The real logs are never touched. Nothing
+but the standard library is needed.
+"""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+REFS = os.path.join('skill', 'aiwithrakshith-kinetic-reel-editor', 'references')
+LOG_HEAD = ('# Hook log\n\n| Date | Reel | Brand / language | Topic energy | Hook | Notes |\n|---|---|---|---|---|---|\n'
+            '| 2026-11-25 | Older reel (/temp-1) | aiwithrakshith.global / English | high | `red_wipe` | music X, ~20 dB under the voice |\n')
+JOB = {'title': 'Gemini 4 is here', 'template': 2, 'hook': 'zoom_punch', 'duration': 31.5, 'music': 'Cold_Pursuit.mp3', 'headlines': [{'big': 'GEMINI'}]}
+
+
+class LogDelivery(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.repo = tmp.name
+        for d in ('tools', 'engine'):
+            shutil.copytree(os.path.join(ROOT, d), os.path.join(self.repo, d), ignore=shutil.ignore_patterns('__pycache__'))
+        os.makedirs(os.path.join(self.repo, REFS)); os.makedirs(os.path.join(self.repo, 'memory')); os.makedirs(os.path.join(self.repo, 'reel'))
+        self.log = os.path.join(self.repo, REFS, 'hook_log.md')
+        with open(self.log, 'w', encoding='utf-8') as f: f.write(LOG_HEAD)
+
+    def run_script(self, job, *args):
+        with open(os.path.join(self.repo, 'reel', 'job.json'), 'w', encoding='utf-8') as f: json.dump(job, f, ensure_ascii=False)
+        return subprocess.run([sys.executable, os.path.join(self.repo, 'tools', 'log_delivery.py'), os.path.join(self.repo, 'reel'), '--date', '2026-12-18', *args],
+                              capture_output=True, text=True, encoding='utf-8')
+
+    def rows(self):
+        with open(self.log, encoding='utf-8') as f: return [l for l in f.read().splitlines() if l.startswith('| 2026')]
+
+    def test_a_plain_job_adds_one_row_under_the_table_header_and_logs_the_reel(self):
+        r = self.run_script(JOB, '--notes', 'v2'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[0], '| 2026-12-18 | Gemini 4 is here (/temp-2) | aiwithrakshith.global / English | high | `zoom_punch` | music Cold_Pursuit, ~20 dB under the voice; v2 |')
+        self.assertEqual(len(self.rows()), 2)
+        with open(os.path.join(self.repo, 'memory', 'content_log.json'), encoding='utf-8') as f: self.assertEqual(json.load(f)['reels'][0]['hook'], 'zoom_punch')
+
+    def test_a_title_with_a_pipe_a_backtick_or_a_newline_stays_one_row_with_one_hook(self):
+        r = self.run_script(dict(JOB, title='Claude `code` vs Gemini | which wins'), '--notes', 'line one\nline two')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        row = self.rows()[0]
+        self.assertEqual(len(self.rows()), 2)                                      # the note's newline did not start a second line
+        self.assertEqual(row.count('|'), 7)                                        # the title's pipe did not add a cell
+        self.assertEqual(re.findall(r'`(\w+)`', row), ['zoom_punch'])              # what qc_audit.recent_hooks reads: the hook, not a word of the title
+        self.assertIn("Claude 'code' vs Gemini / which wins", row); self.assertIn('line one line two', row)
+
+    def test_the_content_log_keeps_the_title_as_it_was_typed(self):
+        self.run_script(dict(JOB, title='A | B'))
+        with open(os.path.join(self.repo, 'memory', 'content_log.json'), encoding='utf-8') as f: self.assertEqual(json.load(f)['reels'][0]['title'], 'A | B')
+
+    def test_a_hook_that_is_not_a_hook_name_is_refused_and_nothing_is_logged(self):
+        for hook in ('zoom punch', 'a|b', '', 7, ['zoom_punch']):
+            with self.subTest(hook=hook):
+                r = self.run_script(dict(JOB, hook=hook))
+                self.assertEqual(r.returncode, 1); self.assertIn('hook must be a hook name', r.stderr); self.assertIn('nothing was logged', r.stderr)
+        self.assertEqual(len(self.rows()), 1); self.assertFalse(os.path.exists(os.path.join(self.repo, 'memory', 'content_log.json')))
+
+    def test_a_music_that_is_not_a_file_name_is_a_message_not_a_traceback(self):
+        r = self.run_script(dict(JOB, music=['a.mp3']))
+        self.assertEqual(r.returncode, 1); self.assertIn('music must be the music file', r.stderr); self.assertNotIn('Traceback', r.stderr)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_a_job_without_music_is_logged(self):
+        job = {k: v for k, v in JOB.items() if k != 'music'}
+        self.assertEqual(self.run_script(job).returncode, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
