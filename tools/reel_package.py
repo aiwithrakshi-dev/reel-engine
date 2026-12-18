@@ -188,6 +188,10 @@ def main() -> None:
     missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
                                          ('thumb', a.thumb)] if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
+    # ffprobe reads the duration just below and ffmpeg makes the thumbnails: a missing one used to be a FileNotFoundError traceback,
+    # from the thumbnail step after the video had already been copied into --out
+    for tool in ('ffprobe', 'ffmpeg'):
+        if not shutil.which(tool): ap.error(f'{tool} is not installed or not on PATH: run tools/doctor.py to see what is missing')
     # the reel is probed before anything is copied: a file that is not a video used to be copied into --out and then end in
     # "ValueError: could not convert string to float: ''", leaving a half-built package
     pr = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.video], capture_output=True, text=True)
