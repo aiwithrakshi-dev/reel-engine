@@ -147,6 +147,33 @@ class PublishChecks(unittest.TestCase):
         self.assertIn('manifest.json not found', str(cm.exception))
         self.assertIn('reel_package.py', str(cm.exception))
 
+    def write_raw(self, text):
+        with open(os.path.join(self.pkg, 'manifest.json'), 'w', encoding='utf-8') as f: f.write(text)
+
+    def refused(self, said):
+        with self.assertRaises(SystemExit) as cm: dp.publish(self.pkg, dry=True)
+        self.assertIn(said, str(cm.exception)); self.assertIn('reel_package.py', str(cm.exception))
+
+    def test_a_manifest_that_is_not_json_is_named_not_a_traceback(self):
+        self.write_raw('<<<<<<< HEAD\n{}')      # what a merge conflict leaves behind
+        self.refused('is not valid JSON')
+
+    def test_a_manifest_that_is_not_an_object_is_refused(self):
+        self.write_raw('[1, 2]')
+        self.refused('must hold one JSON object')
+
+    def test_a_manifest_without_its_lists_says_which_are_missing(self):
+        self.write_raw('{"title": "T"}')
+        self.refused('needs drive_path (a list of folder names) and files (a list of {path, kind, mime})')
+        self.manifest([], drive_path=('Social Media',))      # an empty files list uploads nothing
+        self.refused('needs files (a list of {path, kind, mime})')
+
+    def test_a_file_entry_without_its_keys_is_refused_before_anything_is_touched(self):
+        self.manifest([{'path': 'a.mp4', 'kind': 'video'}])      # no mime
+        self.refused('needs files (a list of {path, kind, mime})')
+        self.manifest(['a.mp4'])
+        self.refused('needs files')
+
     def test_files_the_manifest_lists_but_the_package_lacks_are_named(self):
         self.manifest([{'path': 'a.mp4', 'kind': 'video', 'mime': 'video/mp4'},
                        {'path': 'b.jpg', 'kind': 'thumbnail', 'mime': 'image/jpeg'}])

@@ -90,15 +90,31 @@ def upload(svc: Any, path: str, name: str, parent: str, mime: str, as_doc: bool 
     return svc.files().create(body=body, media_body=media, fields='id,name,webViewLink').execute()
 
 
+def read_manifest(mp: str) -> dict[str, Any]:
+    """The parsed manifest.json at `mp`, or a one-line exit saying what is wrong with it: not valid JSON, not a JSON object, or
+    without the two lists publish() reads before anything is uploaded (drive_path: folder names; files: {path, kind, mime})."""
+    try:
+        with open(mp, encoding='utf-8') as f: man = json.load(f)
+    except ValueError as e: sys.exit(f'{mp} is not valid JSON ({e}): rebuild it with tools/reel_package.py')
+    if not isinstance(man, dict): sys.exit(f'{mp} must hold one JSON object: rebuild it with tools/reel_package.py')
+    path, files = man.get('drive_path'), man.get('files')
+    bad = []
+    if not (isinstance(path, list) and path and all(isinstance(n, str) and n for n in path)): bad.append('drive_path (a list of folder names)')
+    if not (isinstance(files, list) and files and all(isinstance(f, dict) and all(isinstance(f.get(k), str) for k in ('path', 'kind', 'mime')) for f in files)):
+        bad.append('files (a list of {path, kind, mime})')
+    if bad: sys.exit(f"{mp} needs {' and '.join(bad)}: rebuild it with tools/reel_package.py")
+    return man
+
+
 def publish(pkg: str, dry: bool = False) -> dict[str, str | None] | None:
     """Upload the package folder `pkg` as its manifest.json says, and return the Drive links ({kind: url, 'folder': url}).
-    It refuses, before signing in or creating any Drive folder, when manifest.json is missing or lists a file the
-    package does not have. With dry=True it only prints the Drive path and the files, and returns None. Otherwise it
+    It refuses, before signing in or creating any Drive folder, when manifest.json is missing, unusable (see
+    read_manifest) or lists a file the package does not have. With dry=True it only prints the Drive path and the files, and returns None. Otherwise it
     creates or reuses the folders in the manifest's drive_path, uploads each file, saves the links into manifest.json
     under 'drive', and logs the reel to memory (content_log.json and CONTEXT.md)."""
     mp = os.path.join(pkg, 'manifest.json')
     if not os.path.isfile(mp): sys.exit(f'{mp} not found: build the package first with tools/reel_package.py ... --out {pkg}')
-    with open(mp) as f: man = json.load(f)
+    man = read_manifest(mp)
     # checked before sign-in and before any Drive folder is made: a missing file used to stop the upload half-way
     missing = [f['path'] for f in man['files'] if not os.path.isfile(os.path.join(pkg, f['path']))]
     if missing: sys.exit(f"{mp} lists files that are not in {pkg}: {', '.join(missing)} (rebuild it with tools/reel_package.py)")
