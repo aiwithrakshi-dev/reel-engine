@@ -122,6 +122,9 @@ if __name__ == '__main__':
         except OSError as e: ap.error(f'{a.arg}: cannot read it ({e.strerror})')
         except ValueError as e: ap.error(f'{a.arg} is not valid JSON ({e})')
         if not isinstance(manifest, dict): ap.error(f'{a.arg} must hold one JSON object: the manifest.json tools/reel_package.py wrote')
+        # any other JSON object (an asr.json, a job.json) used to be logged as a reel with no date and no title
+        lack = [k for k in ('date', 'title') if not (isinstance(manifest.get(k), str) and manifest[k].strip())]
+        if lack: ap.error(f"{a.arg} has no {', '.join(lack)}: it is not the manifest.json tools/reel_package.py wrote")
         log_reel(manifest); print(write_context())
     else:
         with open(LESSONS, 'a', encoding='utf-8') as f: f.write(f'- {datetime.date.today()}: {a.arg}\n')

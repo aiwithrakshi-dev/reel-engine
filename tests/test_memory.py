@@ -269,6 +269,17 @@ class LogCommand(unittest.TestCase):
                 self.assertIn(f'error: {path}', r.stderr); self.assertIn(said, r.stderr)
                 self.assertNotIn('Traceback', r.stderr)
 
+    def test_a_json_object_that_is_not_a_manifest_is_refused_not_logged_as_an_empty_reel(self):
+        # an asr.json or a job.json has no date / title; log_reel used to store it as a reel with both null, and rewrite CONTEXT.md
+        for what, text, said in (('an asr.json', '{"segments": []}', 'has no date, title'), ('only a title', '{"title": "T"}', 'has no date'),
+                                 ('only a date', '{"date": "2026-12-01"}', 'has no title'), ('a blank title', '{"date": "2026-12-01", "title": "  "}', 'has no title'),
+                                 ('a date that is a number', '{"date": 20261201, "title": "T"}', 'has no date')):
+            with self.subTest(what):
+                path, r = self.run_log(text)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(f'error: {path} {said}', r.stderr); self.assertIn('not the manifest.json', r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
