@@ -8,7 +8,7 @@ Run from the repo root:
 They need only the standard library and Pillow (imported by reel_outputs.py): no fonts, media, ffmpeg or Node (the ffmpeg and
 ffprobe answers are fakes), and nothing is rendered or written outside a temporary folder.
 """
-import contextlib, copy, io, json, os, subprocess, sys, tempfile, unittest
+import contextlib, copy, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -384,6 +384,127 @@ class MainInputs(TempFiles):
             for out in (os.path.join(d, 'new.md'), old, 'qc_report.md'):   # a new file, one that is overwritten, a bare name (the current folder)
                 with self.subTest(out=out), self.assertRaises(self.Reached):
                     self.run_main('--out', out)
+
+
+class MainReport(TempFiles):
+    """What qc_audit.main decides once the inputs are accepted: which checks FIX, the PASS / FIX NEEDED line, the exit code and the
+    report file. `probe`, `loudness` and `recent_hooks` are faked, so no ffmpeg, ffprobe or video is needed."""
+
+    def info(self, width=1080, height=1920, fps='60/1', frames=3000, vcodec='h264', acodec='aac', duration=50.0, size=40e6, video=True):
+        """ffprobe's JSON for a reel that passes every check, with any one value changed (acodec=None: no audio stream)."""
+        streams = [{'codec_type': 'video', 'width': width, 'height': height, 'r_frame_rate': fps, 'nb_frames': str(frames), 'codec_name': vcodec}] if video else []
+        if acodec: streams.append({'codec_type': 'audio', 'codec_name': acodec})
+        return {'streams': streams, 'format': {'duration': str(duration), 'size': str(int(size))}}
+
+    def run_main(self, info=None, loud=(-14.0, -1.5), hooks=(), extra=()):
+        """(exit code, the report file's text or None when none was written, what was printed) of main() on the faked reel."""
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out, printed = os.path.join(d, 'qc.md'), io.StringIO()
+        argv = ['qc_audit.py', 'reel.mp4', '--out', out, *extra]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(qc_audit, 'probe', lambda path: info or self.info()), \
+                mock.patch.object(qc_audit, 'loudness', lambda path: loud), mock.patch.object(qc_audit, 'recent_hooks', lambda n=5: list(hooks)), \
+                contextlib.redirect_stdout(printed):
+            try:
+                qc_audit.main()
+            except SystemExit as e:
+                code = e.code
+            else:
+                self.fail('main returned without exiting')
+        if not os.path.exists(out): return code, None, printed.getvalue()
+        with open(out, encoding='utf-8') as f: return code, f.read(), printed.getvalue()
+
+    def rows(self, report):
+        """{check name: (PASS or FIX, detail)} from the report's table."""
+        cells = [[c.strip() for c in line.strip('|').split('|')] for line in report.splitlines() if line.startswith('| ') and not line.startswith('| Check')]
+        return {c[0]: (c[1], c[2]) for c in cells}
+
+    def failed(self, report):
+        """The names of the checks marked FIX."""
+        return sorted(n for n, (r, _) in self.rows(report).items() if r == 'FIX')
+
+    def test_a_reel_that_meets_every_requirement_passes_and_exits_0(self):
+        code, report, printed = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn('**Result: PASS** (7/7 checks)', report)
+        self.assertEqual(self.failed(report), [])
+        self.assertTrue(report.startswith('# QC report: reel.mp4\n'))
+        self.assertIn('Manual checks still required', report)
+        self.assertIn('Result: PASS', printed)
+
+    def test_one_failed_check_makes_the_result_fix_needed_and_exits_1(self):
+        code, report, printed = self.run_main(self.info(width=1080, height=1080))
+        self.assertEqual(code, 1)
+        self.assertIn('**Result: FIX NEEDED** (6/7 checks)', report)
+        self.assertEqual(self.failed(report), ['Resolution 1080×1920'])
+        self.assertEqual(self.rows(report)['Resolution 1080×1920'], ('FIX', '1080×1080'))
+        self.assertIn('FIX NEEDED', printed)
+
+    def test_the_frame_rate_must_be_60_and_the_frame_count_must_match_the_length(self):
+        for kw in ({'fps': '30/1', 'frames': 1500}, {'fps': '60000/1001'}, {'frames': 2000}):
+            with self.subTest(kw=kw):
+                self.assertEqual(self.failed(self.run_main(self.info(**kw))[1]), ['60 fps (constant)'])
+        self.assertEqual(self.failed(self.run_main(self.info(frames=2997))[1]), [])   # three frames either way are allowed
+        self.assertEqual(self.failed(self.run_main(self.info(frames=3003))[1]), [])
+        self.assertEqual(self.failed(self.run_main(self.info(frames=3004))[1]), ['60 fps (constant)'])
+
+    def test_both_codecs_are_needed_and_a_missing_audio_stream_is_named(self):
+        for kw, detail in (({'vcodec': 'hevc'}, 'hevc + aac'), ({'acodec': 'mp3'}, 'h264 + mp3'), ({'acodec': None}, 'h264 + no audio')):
+            with self.subTest(kw=kw):
+                rows = self.rows(self.run_main(self.info(**kw))[1])
+                self.assertEqual(rows['H.264 video + AAC audio'], ('FIX', detail))
+
+    def test_the_length_must_be_15_to_90_seconds(self):
+        for dur, ok in ((14.9, False), (15, True), (50, True), (90, True), (91, False), (200, False)):
+            with self.subTest(duration=dur):
+                self.assertEqual(self.failed(self.run_main(self.info(duration=dur, frames=round(60 * dur)))[1]) == [], ok)
+
+    def test_the_file_size_check_shows_the_size_in_megabytes(self):
+        self.assertEqual(self.rows(self.run_main(self.info(size=40e6))[1])['File size < 4 GB (warn > 300 MB)'], ('PASS', '40 MB'))
+
+    def test_loudness_must_be_within_one_lufs_of_minus_14(self):
+        for loud, ok in ((-14.0, True), (-13.0, True), (-15.0, True), (-12.9, False), (-15.1, False), (None, False)):
+            with self.subTest(lufs=loud):
+                code, report, _ = self.run_main(loud=(loud, -1.5))
+                self.assertEqual(self.failed(report), [] if ok else ['Loudness −14 LUFS ±1'])
+                self.assertEqual(code, 0 if ok else 1)
+
+    def test_the_true_peak_must_not_be_above_minus_1_dbtp(self):
+        for peak, ok in ((-1.0, True), (-3.2, True), (-0.9, False), (0.4, False), (None, False)):
+            with self.subTest(peak=peak):
+                self.assertEqual(self.failed(self.run_main(loud=(-14.0, peak))[1]) == [], ok)
+
+    def test_a_loudness_that_ffmpeg_did_not_print_is_a_fix_not_a_crash(self):
+        report = self.run_main(loud=(None, None))[1]
+        self.assertEqual(self.failed(report), ['Loudness −14 LUFS ±1', 'True peak ≤ −1 dBTP'])
+        self.assertEqual(self.rows(report)['Loudness −14 LUFS ±1'], ('FIX', 'None LUFS'))
+
+    def test_a_file_without_a_video_stream_stops_with_one_line_and_writes_no_report(self):
+        code, report, _ = self.run_main(self.info(video=False))
+        self.assertEqual(code, 'reel.mp4 has no video stream')
+        self.assertIsNone(report)
+
+    def test_the_hook_check_counts_the_newest_row_unless_the_reel_is_new(self):
+        # The reel being checked has usually been logged already (log_delivery.py), so its own row is the newest and is skipped,
+        # unless --new-reel says it has not been logged yet.
+        for hook, new, ok in (('A', False, True), ('B', False, False), ('E', False, False), ('F', False, True), ('A', True, False), ('F', True, True)):
+            with self.subTest(hook=hook, new_reel=new):
+                extra = ['--hook', hook] + (['--new-reel'] if new else [])
+                code, report, _ = self.run_main(hooks=['A', 'B', 'C', 'D', 'E'], extra=extra)
+                row = self.rows(report)['Hook `%s` unique in the last 5 reels' % hook]
+                self.assertEqual(row[0], 'PASS' if ok else 'FIX')
+                self.assertIn('log: A, B, C, D, E', row[1])
+
+    def test_an_empty_hook_log_is_shown_as_empty_and_passes(self):
+        row = self.rows(self.run_main(hooks=[], extra=['--hook', 'A'])[1])['Hook `A` unique in the last 5 reels']
+        self.assertEqual(row, ('PASS', 'log: empty'))
+
+    def test_the_captions_check_wants_cues_and_no_line_over_30_characters(self):
+        cue = '1\n00:00:00,000 --> 00:00:01,000\n%s\n'
+        for text, ok, detail in (('Short line', True, '1 cues, 0 long lines'), ('x' * 31, False, '1 cues, 1 long lines'), ('', False, '0 cues, 0 long lines')):
+            with self.subTest(text=text[:8]):
+                srt = self.write(cue % text if text else '', '.srt')
+                row = self.rows(self.run_main(extra=['--srt', srt])[1])['Captions: present, one line ≤ 30 chars']
+                self.assertEqual(row, ('PASS' if ok else 'FIX', detail))
 
 
 class DmDocName(unittest.TestCase):
