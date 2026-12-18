@@ -1,5 +1,5 @@
 """Tests for the parts of tools/reel_outputs.py that test_qc_helpers.py does not cover: read_post (how a bad post.json
-is reported), dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind) and the file
+is reported), master_4k (what it asks ffmpeg for and what it says when the file is not 2160x3840 at 60 fps), dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind) and the file
 check main makes before it writes anything.
 
 Run from the repo root:
@@ -160,6 +160,37 @@ class MissingTools(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
         self.assertIn('ffmpeg, ffprobe not installed or not on PATH', err.getvalue())
         self.assertFalse(os.path.exists(out))
+
+
+class Master4k(unittest.TestCase):
+    """master_4k runs ffmpeg for the 2160x3840 file and then asks ffprobe what came out; both are faked here (no ffmpeg or media needed)."""
+
+    def run_master(self, probed):
+        """master_4k('in.mp4', 'out.mp4') with ffprobe answering `probed`; returns (its result, the commands it ran)."""
+        cmds = []
+        def sh(cmd): cmds.append(cmd)
+        def run(cmd, **kw):
+            cmds.append(cmd); return mock.Mock(stdout=probed)
+        with mock.patch.object(ro, 'sh', sh), mock.patch.object(ro.subprocess, 'run', run):
+            return ro.master_4k('in.mp4', 'out.mp4'), cmds
+
+    def test_a_master_that_probes_as_2160_by_3840_at_60_fps_is_returned_as_probed(self):
+        res, cmds = self.run_master('2160,3840,60/1\n')
+        self.assertEqual(res, '2160,3840,60/1')
+        ffmpeg, ffprobe = cmds
+        self.assertEqual((ffmpeg[0], ffmpeg[ffmpeg.index('-i') + 1], ffmpeg[-1]), ('ffmpeg', 'in.mp4', 'out.mp4'))
+        self.assertEqual(ffmpeg[ffmpeg.index('-vf') + 1], 'scale=2160:3840:flags=lanczos,unsharp=5:5:0.6:5:5:0.0,fps=60')
+        self.assertEqual((ffprobe[0], ffprobe[-1]), ('ffprobe', 'out.mp4'))   # it is the new file that is probed
+
+    def test_a_master_of_the_wrong_size_or_rate_is_one_line_naming_the_file_and_what_it_is(self):
+        for probed in ('1080,1920,60/1', '2160,3840,30/1', '2160,3840,2997/100'):
+            with self.subTest(probed=probed):
+                with self.assertRaises(SystemExit) as cm: self.run_master(probed)
+                self.assertEqual(str(cm.exception), f'the 4K master out.mp4 is {probed} (width,height,frame rate); it should be 2160,3840,60/1')
+
+    def test_a_master_ffprobe_cannot_read_says_so(self):
+        with self.assertRaises(SystemExit) as cm: self.run_master('')
+        self.assertIn('out.mp4 is not readable by ffprobe', str(cm.exception))
 
 
 class DmDoc(unittest.TestCase):

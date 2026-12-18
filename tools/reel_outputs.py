@@ -71,7 +71,8 @@ def master_4k(video: str, out: str) -> str:
         '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-movflags', '+faststart', out])
     p = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate',
                         '-of', 'csv=p=0', out], capture_output=True, text=True).stdout.strip()
-    assert p.startswith('2160,3840,60/1'), p
+    if not p.startswith('2160,3840,60/1'):   # not an assert: python -O drops those, and a bare assert names no file
+        sys.exit(f'the 4K master {out} is {p or "not readable by ffprobe"} (width,height,frame rate); it should be 2160,3840,60/1')
     return p
 
 
