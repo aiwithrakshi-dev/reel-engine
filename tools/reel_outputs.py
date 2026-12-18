@@ -158,6 +158,13 @@ def dm_doc(spec: dict[str, Any], out_base: str, workdir: str) -> tuple[str, str]
     return out_base + '.docx', out_base + '.pdf'
 
 
+def missing_tools(post: dict[str, Any], no_4k: bool = False) -> list[str]:
+    """Names of the programs this run needs that are not on the PATH: ffmpeg always, ffprobe unless the 4K master is skipped
+    (it checks the file it wrote), and node, zip and soffice when the post has a DM document."""
+    need = ['ffmpeg'] + ([] if no_4k else ['ffprobe']) + (['node', 'zip', 'soffice'] if post.get('dm_doc') else [])
+    return [t for t in need if not shutil.which(t)]
+
+
 def main() -> None:
     """Make the Instagram outputs for one reel from post.json into --out: the cover (+ grid crop, with the title overlay when the post has one), the
     1080p copy and the 4K master (unless --no-4k), caption.txt, dm_message.txt, the DM document, and outputs_report.md. Exits 1 when a caption
@@ -171,7 +178,10 @@ def main() -> None:
     # a mistyped path used to make --out and then end in a CalledProcessError traceback from ffmpeg
     missing = [f'--{k} {p}' for k, p in (('video', a.video), ('post', a.post), ('thumb', a.thumb)) if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
-    post = read_post(a.post, ('slug',) + POST_KEYS, ap.error); os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
+    post = read_post(a.post, ('slug',) + POST_KEYS, ap.error)
+    gone = missing_tools(post, a.no_4k)   # before --out is made: a missing ffmpeg / node / soffice used to be a traceback that left a half-built folder
+    if gone: ap.error(f"{', '.join(gone)} not installed or not on PATH: run tools/doctor.py to see what is missing")
+    os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
     th, tg = (os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg'))
     thumbnail(a.video, th, tg, a.thumb_t, a.thumb); res['thumbnail'] = th
     if post.get('thumb_title'): title_overlay(th, post['thumb_title'], post.get('thumb_sub'), tg)

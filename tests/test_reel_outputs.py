@@ -81,7 +81,8 @@ class MainFiles(unittest.TestCase):
     def run_main(self, video=None, *extra):
         err = io.StringIO()
         argv = ['reel_outputs.py', '--video', video or self.video, '--post', self.post, '--out', self.out, *extra]
-        with mock.patch.object(sys, 'argv', argv), mock.patch.object(ro, 'thumbnail', side_effect=Stop), contextlib.redirect_stderr(err):
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(ro, 'thumbnail', side_effect=Stop), contextlib.redirect_stderr(err), \
+                mock.patch.object(ro.shutil, 'which', lambda tool: '/usr/bin/' + tool):   # every tool found, whatever this machine has
             try: ro.main()
             except SystemExit as e: return e.code, err.getvalue()
         self.fail('main returned without stopping')
@@ -125,6 +126,40 @@ class MainFiles(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaises(Stop):
                 self.run_main(None, *extra)
         self.assertTrue(os.path.isdir(self.out))   # the folder is made only after the checks pass
+
+
+class MissingTools(unittest.TestCase):
+    """missing_tools(): the programs a run needs that shutil.which cannot find, so main can stop before it makes --out."""
+
+    def missing(self, post, installed, **kw):
+        with mock.patch.object(ro.shutil, 'which', lambda tool: tool if tool in installed else None):
+            return ro.missing_tools(post, **kw)
+
+    def test_a_post_without_a_dm_document_needs_only_ffmpeg_and_ffprobe(self):
+        self.assertEqual(self.missing(POST, ()), ['ffmpeg', 'ffprobe'])
+        self.assertEqual(self.missing(POST, ('ffmpeg', 'ffprobe')), [])
+
+    def test_ffprobe_is_not_needed_when_the_4k_master_is_skipped(self):
+        self.assertEqual(self.missing(POST, (), no_4k=True), ['ffmpeg'])
+
+    def test_a_dm_document_also_needs_node_zip_and_soffice(self):
+        post = dict(POST, dm_doc={'title': 'Guide'})
+        self.assertEqual(self.missing(post, ('ffmpeg', 'ffprobe')), ['node', 'zip', 'soffice'])
+        self.assertEqual(self.missing(post, ('ffmpeg', 'ffprobe', 'node', 'zip', 'soffice')), [])
+
+    def test_main_names_every_missing_program_and_makes_nothing(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        video, post, out = (os.path.join(tmp.name, n) for n in ('reel.mp4', 'post.json', 'out'))
+        with open(video, 'w') as f: f.write('x')
+        with open(post, 'w', encoding='utf-8') as f: json.dump(POST, f)
+        err = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['reel_outputs.py', '--video', video, '--post', post, '--out', out]), \
+                mock.patch.object(ro.shutil, 'which', lambda tool: None), mock.patch.object(ro, 'thumbnail', side_effect=Stop), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            ro.main()
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('ffmpeg, ffprobe not installed or not on PATH', err.getvalue())
+        self.assertFalse(os.path.exists(out))
 
 
 class DmDoc(unittest.TestCase):
