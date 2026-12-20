@@ -1,13 +1,16 @@
-"""Tests for get() in tools/fetch_media.py: what counts as a finished download, what is left on disk after a failed one, and the
-reason it records (WHY) for the "could not fetch <url>: <reason>" line.
+"""Tests for tools/fetch_media.py: get() (what counts as a finished download, what is left on disk after a failed one, and the
+reason it records (WHY) for the "could not fetch <url>: <reason>" line) and the script's whole run (which images it takes from a page,
+which it skips, --max / --minw / --videos / --start, sources.csv and the contact sheet), against a fake curl.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-fetch_media.py is a script: importing it parses the command line and starts fetching. So the test takes only get() (and the
-WHY variable it sets) out of the file with `ast` and runs it against a fake curl. Nothing but the standard library is needed.
+fetch_media.py is a script: importing it parses the command line and starts fetching. So the get() tests take only get() (and the
+WHY variable it sets) out of the file with `ast` and run it against a fake curl; they need nothing but the standard library. The run
+tests start the whole script as a program, with a fake `curl` first on the PATH that serves local files for made-up URLs (no network),
+and need NumPy and OpenCV, as the script does; they are skipped on Windows, where the fake curl cannot be run.
 """
-import ast, os, sys, tempfile, types, unittest
+import ast, csv, json, os, stat, subprocess, sys, tempfile, types, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -55,6 +58,131 @@ class Get(unittest.TestCase):
         self.ns['subprocess'] = types.SimpleNamespace(run=gone)
         with self.assertRaises(SystemExit) as cm: self.ns['get']('https://example.com/a.jpg', self.path)
         self.assertIn('needs curl', str(cm.exception))
+
+
+FETCH = os.path.join(ROOT, 'tools', 'fetch_media.py')
+PAGE_URL = 'https://shop.test/blog/post'
+FAKE_CURL = """#!%s
+import json, os, shutil, sys
+args = sys.argv[1:]; out = args[args.index('-o') + 1]; url = args[-1]
+with open(os.environ['FAKE_CURL_LOG'], 'a', encoding='utf-8') as f: f.write(url + '\\n')
+with open(os.environ['FAKE_CURL_ROUTES'], encoding='utf-8') as f: src = json.load(f).get(url)
+if src is None:
+    with open(out, 'wb') as f: f.write(b'not found')
+    print('404', end='')
+else:
+    shutil.copy(src, out); print('200', end='')
+"""
+try: import cv2, numpy as np
+except ImportError: cv2 = np = None
+
+
+@unittest.skipIf(cv2 is None, 'needs NumPy and OpenCV, as fetch_media.py does')
+@unittest.skipIf(os.name == 'nt', 'the fake curl is an executable script')
+class Run(unittest.TestCase):
+    """The whole script against a made-up shop: PAGE_URL serves PAGE, every image URL in `routes` serves a local file, any other URL is a 404."""
+
+    PAGE = """<html><head><meta property="og:image" content="https://shop.test/img/hero.jpg"></head><body>
+<img src="/img/shot-a.jpg"> <img src="/img/logo-big.jpg"> <img src="https://shop.test/img/hero.jpg?w=2000">
+<img srcset="/img/s-400.jpg 400w, /img/shot-b.jpg 1600w"> <img src="/img/tiny.jpg">
+<!-- %s -->
+</body></html>"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+        self.bin = os.path.join(self.dir, 'bin'); os.makedirs(self.bin)
+        curl = os.path.join(self.bin, 'curl')
+        with open(curl, 'w', encoding='utf-8') as f: f.write(FAKE_CURL % sys.executable)
+        os.chmod(curl, os.stat(curl).st_mode | stat.S_IXUSR)
+        self.routes, self.log, self.out = {}, os.path.join(self.dir, 'curl.log'), os.path.join(self.dir, 'media')
+        self.serve(PAGE_URL, 'page.html', (self.PAGE % ('x' * 3000)).encode('utf-8'))
+        for name, w, h in (('hero', 800, 500), ('shot-a', 760, 480), ('shot-b', 900, 600), ('tiny', 300, 200)):
+            rng = np.random.default_rng(w)           # noise: a JPEG of it is far over the 2000 bytes get() asks for
+            path = os.path.join(self.dir, name + '.jpg'); cv2.imwrite(path, rng.integers(0, 256, (h, w, 3), dtype=np.uint8))
+            self.routes[f'https://shop.test/img/{name}.jpg'] = path
+
+    def serve(self, url, name, data):
+        path = os.path.join(self.dir, name)
+        with open(path, 'wb') as f: f.write(data)
+        self.routes[url] = path
+
+    def run_fetch(self, *args):
+        """Run the script on PAGE_URL into self.out with `args`; (exit code, stdout, stderr)."""
+        with open(os.path.join(self.dir, 'routes.json'), 'w', encoding='utf-8') as f: json.dump(self.routes, f)
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ['PATH'], FAKE_CURL_LOG=self.log, FAKE_CURL_ROUTES=os.path.join(self.dir, 'routes.json'))
+        cmd = [sys.executable, FETCH, PAGE_URL, self.out, *args]
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        return r.returncode, r.stdout, r.stderr
+
+    def fetched(self):
+        """The URLs curl was asked for, in order (the page first)."""
+        with open(self.log, encoding='utf-8') as f: return f.read().split()
+
+    def sources(self):
+        with open(os.path.join(self.out, 'sources.csv'), encoding='utf-8', newline='') as f: return list(csv.reader(f))
+
+    def media(self):
+        return sorted(n for n in os.listdir(self.out) if n.startswith('m'))
+
+    def test_it_keeps_the_wide_images_and_records_where_each_came_from(self):
+        code, out, _ = self.run_fetch()
+        # the name is the candidate's place in the page's list (og:image, then src= links, then each srcset's largest rendition): tiny.jpg was
+        # m02 and was dropped, so shot-b is m03. A rerun then fetches each URL under the same name and skips the files it already has.
+        self.assertEqual(code, 0); self.assertEqual(self.media(), ['m00.jpg', 'm01.jpg', 'm03.jpg'])
+        self.assertEqual(self.sources(), [['m00.jpg', 'https://shop.test/img/hero.jpg', PAGE_URL, '800', '500'],
+                                          ['m01.jpg', 'https://shop.test/img/shot-a.jpg', PAGE_URL, '760', '480'],
+                                          ['m03.jpg', 'https://shop.test/img/shot-b.jpg', PAGE_URL, '900', '600']])
+        self.assertTrue(out.startswith('3 files ->')); self.assertIn('m03.jpg 900 x 600 https://shop.test/img/shot-b.jpg', out)
+        self.assertTrue(os.path.getsize(os.path.join(self.out, 'sheet.jpg')) > 0)
+
+    def test_a_logo_is_never_fetched_a_repeat_with_a_query_is_fetched_once_and_a_srcset_gives_its_largest_rendition(self):
+        self.run_fetch(); urls = self.fetched()
+        self.assertNotIn('https://shop.test/img/logo-big.jpg', urls); self.assertNotIn('https://shop.test/img/s-400.jpg', urls)
+        self.assertEqual(len([u for u in urls if 'hero' in u]), 1); self.assertIn('https://shop.test/img/shot-b.jpg', urls)
+
+    def test_an_image_narrower_than_minw_is_fetched_then_removed_and_not_recorded(self):
+        self.run_fetch()
+        self.assertIn('https://shop.test/img/tiny.jpg', self.fetched()); self.assertNotIn('tiny', ' '.join(r[1] for r in self.sources()))
+        self.assertEqual(len(self.media()), 3)
+        self.run_fetch('--minw', '1000')
+        self.assertEqual(len(self.sources()), 3)             # nothing new: the three are already there and the others are under 1000 px
+        self.assertEqual(self.media(), ['m00.jpg', 'm01.jpg', 'm03.jpg'])
+
+    def test_max_stops_after_that_many_kept_files(self):
+        code, out, _ = self.run_fetch('--max', '2')
+        self.assertEqual(code, 0); self.assertEqual(self.media(), ['m00.jpg', 'm01.jpg']); self.assertTrue(out.startswith('2 files ->'))
+        self.assertNotIn('https://shop.test/img/shot-b.jpg', self.fetched())
+
+    def test_start_numbers_from_that_file_adds_to_sources_csv_and_leaves_the_sheet_alone(self):
+        os.makedirs(self.out); old = ['m00.jpg', 'https://old.test/a.jpg', 'https://old.test/', '1000', '700']
+        with open(os.path.join(self.out, 'sources.csv'), 'w', encoding='utf-8', newline='') as f: csv.writer(f).writerow(old)
+        code, _, _ = self.run_fetch('--start', '5')
+        self.assertEqual(code, 0); self.assertEqual(self.media(), ['m05.jpg', 'm06.jpg', 'm08.jpg'])
+        self.assertEqual(self.sources()[0], old); self.assertEqual([r[0] for r in self.sources()[1:]], ['m05.jpg', 'm06.jpg', 'm08.jpg'])
+        self.assertFalse(os.path.exists(os.path.join(self.out, 'sheet.jpg')))
+
+    def test_a_second_run_skips_the_files_it_already_has_and_adds_no_rows(self):
+        self.run_fetch(); before = self.sources()
+        code, out, _ = self.run_fetch()
+        self.assertEqual(code, 0); self.assertTrue(out.startswith('0 files ->')); self.assertEqual(self.sources(), before)
+        self.assertEqual(len([u for u in self.fetched() if 'shot-a' in u]), 1)
+
+    def test_videos_only_finds_nothing_on_a_page_with_no_video_links_and_fetches_no_image(self):
+        code, out, _ = self.run_fetch('--videos')
+        self.assertEqual(code, 0); self.assertTrue(out.startswith('0 files ->')); self.assertEqual(self.fetched(), [PAGE_URL])
+
+    def test_a_page_that_cannot_be_fetched_stops_with_the_reason(self):
+        del self.routes[PAGE_URL]
+        code, _, err = self.run_fetch()
+        self.assertEqual(code, 1); self.assertIn(f'could not fetch {PAGE_URL}: HTTP 404', err)
+        self.assertFalse(os.path.exists(os.path.join(self.out, 'sources.csv')))
+
+    def test_a_non_ascii_image_url_is_recorded_in_sources_csv_as_utf_8(self):   # (on a platform whose default is UTF-8 this cannot show a missing encoding=)
+        url = 'https://shop.test/img/caf\u00e9-shot.jpg'; self.routes[url] = self.routes.pop('https://shop.test/img/shot-b.jpg')
+        self.serve(PAGE_URL, 'page2.html', (self.PAGE.replace('/img/shot-b.jpg', '/img/caf\u00e9-shot.jpg') % ('x' * 3000)).encode('utf-8'))
+        code, _, _ = self.run_fetch('--max', '3')
+        self.assertEqual(code, 0); self.assertIn(url, [r[1] for r in self.sources()])
+        with open(os.path.join(self.out, 'sources.csv'), 'rb') as f: self.assertIn('caf\u00e9'.encode('utf-8'), f.read())
 
 
 if __name__ == '__main__':
