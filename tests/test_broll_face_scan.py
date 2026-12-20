@@ -1,5 +1,6 @@
-"""Tests for the two pure helpers in tools/broll_face_scan.py: shape_problem() (which plan.json files cannot be scanned at all)
-and faces() (the crop + 960 px scaling in front of the face cascade).
+"""Tests for tools/broll_face_scan.py: the two pure helpers shape_problem() (which plan.json files cannot be scanned at all) and faces()
+(the crop + 960 px scaling in front of the face cascade), and the whole script (what it flags, what it prints and its exit code) on
+made-up reel folders, with a stand-in face detector that "finds a face" in any frame brighter than mid-grey.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -8,7 +9,7 @@ broll_face_scan.py is a script: importing it needs OpenCV's face model and start
 line. So the tests take only the two definitions they need out of the file with `ast` and run those, with a stand-in
 for the cascade (`casc`) that records the frame it was asked about. They need NumPy and OpenCV, but no models and no media.
 """
-import ast, os, unittest
+import ast, json, os, subprocess, sys, tempfile, unittest
 
 import cv2, numpy as np
 
@@ -74,6 +75,115 @@ class Faces(unittest.TestCase):
     def test_the_crop_is_cut_out_first_as_fractions_of_the_frame(self):
         self.faces(np.zeros((1000, 2000, 3), np.uint8), [0.0, 0.0, 1.0, 0.5])     # the top half: 2000 x 500
         self.assertEqual(self.casc.seen[0][0], (240, 960))               # 4:1 scaled to 960 wide (the whole frame, 2:1, would be 480)
+
+
+SCAN = os.path.join(ROOT, 'tools', 'broll_face_scan.py')
+# Runs the script with OpenCV's face model and cascade replaced: the model "file" is an empty file in a folder of the test's making, and a frame
+# whose mean grey is above 128 holds a face. The script's own checks, loops, printing and exit code are the real ones.
+LAUNCH = """import os, runpy, sys, types, cv2
+cv2.data = types.SimpleNamespace(haarcascades=os.environ['FAKE_CASCADE_DIR'])
+class Cascade:
+    def __init__(self, path): pass
+    def detectMultiScale(self, g, scale, neighbours, minSize): return [(0, 0, 60, 60)] if g.mean() > 128 else []
+cv2.CascadeClassifier = Cascade
+sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"""
+
+
+class Run(unittest.TestCase):
+    """The whole script on reel folders in a temp folder: each test writes a plan.json and the images / clips it names."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+        self.model = os.path.join(self.dir, 'model'); os.makedirs(self.model)
+        open(os.path.join(self.model, 'haarcascade_frontalface_default.xml'), 'w', encoding='utf-8').close()
+        self.n = 0
+
+    def reel(self, scenes, name='reel1'):
+        """A reel folder `name` holding plan.json with `scenes`; returns its path."""
+        rd = os.path.join(self.dir, name); os.makedirs(rd, exist_ok=True)
+        with open(os.path.join(rd, 'plan.json'), 'w', encoding='utf-8') as f: json.dump({'scenes': scenes}, f)
+        return rd
+
+    def image(self, grey, name=None, left=None):
+        """A 320 x 180 PNG of one grey level (`left`: the left half has this level instead); returns its path."""
+        im = np.full((180, 320, 3), grey, np.uint8)
+        if left is not None: im[:, :160] = left
+        self.n += 1; path = os.path.join(self.dir, name or f'img{self.n}.png'); cv2.imwrite(path, im)
+        return path
+
+    def clip(self, greys, fps=10, name=None):
+        """An MP4 at `fps` with one 160 x 90 frame per grey level in `greys`; returns its path."""
+        self.n += 1; path = os.path.join(self.dir, name or f'clip{self.n}.mp4')
+        w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (160, 90))
+        for g in greys: w.write(np.full((90, 160, 3), g, np.uint8))
+        w.release(); return path
+
+    def scan(self, *reels):
+        """(exit code, stdout, stderr) of the script on the reel folders."""
+        env = dict(os.environ, FAKE_CASCADE_DIR=self.model)
+        r = subprocess.run([sys.executable, '-c', LAUNCH, SCAN, *reels], capture_output=True, text=True, env=env)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_a_reel_with_no_face_and_a_title_card_without_b_roll_is_clean(self):
+        rd = self.reel([{'t0': 0, 't1': 2, 'title': 'Intro'}, {'t0': 2, 't1': 5, 'image': self.image(40)}])
+        code, out, _ = self.scan(rd)
+        self.assertEqual((code, out), (0, 'FACE SCAN CLEAN\n'))
+
+    def test_a_face_in_an_image_is_named_and_the_exit_code_is_1(self):
+        img = self.image(220)
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 3, 'image': img}]))
+        self.assertEqual(code, 1); self.assertIn(f"reel1  {img}  in 0  -> faces at ['image']", out); self.assertTrue(out.endswith('FACE SCAN 1 window(s) to look at\n'))
+
+    def test_the_crop_decides_which_part_of_the_image_is_scanned(self):
+        img = self.image(40, left=220)                                    # bright (a "face") on the left half only
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 3, 'clips': [{'image': img, 'dur': 1.5, 'crop': [0.5, 0, 1, 1]},
+                                                                          {'image': img, 'dur': 1.5, 'crop': [0, 0, 0.5, 1]}]}]))
+        self.assertEqual(code, 1); self.assertEqual(out.count('-> faces at'), 1); self.assertIn('FACE SCAN 1 window(s)', out)
+
+    def test_an_image_that_is_not_there_or_not_readable_is_flagged_not_skipped(self):
+        junk = os.path.join(self.dir, 'junk.jpg')
+        with open(junk, 'wb') as f: f.write(b'not an image at all')
+        rd = self.reel([{'t0': 0, 't1': 2, 'image': os.path.join(self.dir, 'gone.png')}, {'t0': 2, 't1': 4, 'image': junk}])
+        code, out, _ = self.scan(rd)
+        self.assertEqual(code, 1)
+        self.assertIn('gone.png  -> not scanned: not found (as a file or in the asset library)', out)
+        self.assertIn(f'{junk}  -> not scanned: OpenCV cannot read this image', out); self.assertIn('FACE SCAN 2 window(s)', out)
+
+    def test_a_clip_with_a_face_and_black_frames_is_flagged_for_both(self):
+        clip = self.clip([200] * 20 + [0] * 10)                           # bright for 2 s, then black, 10 fps
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 3, 'image': clip}]))
+        self.assertEqual(code, 1); self.assertIn('-> black/ended frames at [2.0, 2.1', out); self.assertIn('-> faces at [0.0, 0.25, 0.5', out); self.assertNotIn('np.float64', out)
+        self.assertIn('FACE SCAN 2 window(s)', out)
+
+    def test_a_window_longer_than_the_clip_is_flagged_as_ended(self):
+        clip = self.clip([100] * 10)                                      # 1 s of mid-grey, no face
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 3, 'image': clip}]))
+        self.assertEqual(code, 1); self.assertIn("-> black/ended frames at [", out); self.assertIn("'END']", out); self.assertNotIn('faces at', out)
+
+    def test_a_clip_that_is_dark_all_the_way_is_not_flagged_for_its_black_frames(self):
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 2, 'image': self.clip([5] * 30)}]))      # a product on black
+        self.assertEqual((code, out), (0, 'FACE SCAN CLEAN\n'))
+
+    def test_in_moves_the_window_into_the_clip(self):
+        clip = self.clip([40] * 20 + [220] * 20)                          # dark for 2 s, then bright
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 4, 'clips': [{'image': clip, 'dur': 1.5, 'in': 0}, {'image': clip, 'dur': 1.5, 'in': 2.0}]}]))
+        self.assertEqual(code, 1); self.assertEqual(out.count('-> faces at'), 1); self.assertIn('in 2.0  -> faces at [2.0', out)
+
+    def test_a_plan_that_cannot_be_read_is_reported_and_the_other_reels_are_still_scanned(self):
+        broken = os.path.join(self.dir, 'broken'); os.makedirs(broken)
+        with open(os.path.join(broken, 'plan.json'), 'w', encoding='utf-8') as f: f.write('{not json')
+        nothing = os.path.join(self.dir, 'nothing'); os.makedirs(nothing)
+        wrong = self.reel([], name='wrong'); open(os.path.join(wrong, 'plan.json'), 'w', encoding='utf-8').write('["a"]')
+        ok = self.reel([{'t0': 0, 't1': 2, 'image': self.image(220)}], name='faces')
+        code, out, _ = self.scan(broken, nothing, wrong, ok)
+        self.assertEqual(code, 1)
+        self.assertIn(f'{broken}  -> not scanned: plan.json is missing or not valid JSON', out); self.assertIn(f'{nothing}  -> not scanned: plan.json is missing', out)
+        self.assertIn(f'{wrong}  -> not scanned: plan.json is not a JSON object', out); self.assertIn('faces  ', out)
+        self.assertTrue(out.endswith('FACE SCAN 4 window(s) to look at\n'))
+
+    def test_without_a_reel_folder_it_prints_the_usage_and_does_not_report_clean(self):
+        code, out, err = self.scan()
+        self.assertEqual(code, 1); self.assertIn('python3 tools/broll_face_scan.py <reel_dir>', err); self.assertNotIn('FACE SCAN', out + err)
 
 
 if __name__ == '__main__':
