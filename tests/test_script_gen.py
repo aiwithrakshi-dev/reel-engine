@@ -2,7 +2,8 @@
 source -> reel time, token cleaning, sentence splitting, topic energy, the hook log reader and headline labels, and the
 keyword picker (score_token, pick_keyword), the chest-row cards (chest_items), the draft Instagram caption (ig_caption), and the
 JSON reader and the plan files (read_json, write_outputs), which must be UTF-8 whatever the platform's default encoding is, and
-main's refusals of an unusable --words, --phrases or --glossary file with one good run.
+main's refusals of an unusable --words, --phrases or --glossary file with a good run in English and one in Kannada (--lang kn), and the
+terminal review of the headlines (interactive).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -17,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from script_gen import (read_json, load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
-                        chest_items, ig_caption, write_outputs, build_plan, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
+                        chest_items, ig_caption, write_outputs, build_plan, interactive, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
 
 DAY4_ISLANDS = os.path.join(ROOT, 'examples', 'day4_android_studio', 'islands_day4.py')
 
@@ -530,6 +531,49 @@ class BuildPlan(TempDir):
         self.assertEqual(build_plan(self.transcript(), None, self.args())['jump_cut_devices'], [])
 
 
+class Interactive(unittest.TestCase):
+    """interactive(): the --interactive review of the headlines, with what the person types faked."""
+
+    def plan(self):
+        return {'headlines': [{'label': 'open the', 'big': 'STUDIO', 'big_t': 1.5, 'sentence': 'Open the studio.'},
+                              {'label': 'then run', 'big': 'AGENT', 'big_t': 12.25, 'sentence': 'Then run the agent.'},
+                              {'label': 'save the', 'big': 'FILE', 'big_t': 20.0, 'sentence': 'Save the file.'}]}
+
+    def review(self, plan, *answers):
+        """The prompts shown while the `answers` are typed one headline after another; `plan` is reviewed in place."""
+        with mock.patch('builtins.input', side_effect=answers) as asked, contextlib.redirect_stdout(io.StringIO()):
+            interactive(plan)
+        return [c.args[0] for c in asked.call_args_list]
+
+    def test_enter_keeps_every_headline_as_it_is(self):
+        plan = self.plan(); before = json.loads(json.dumps(plan))
+        self.review(plan, '', '  ', '')
+        self.assertEqual(plan, before)
+
+    def test_a_typed_word_becomes_the_big_word_in_capitals_and_the_label_stays(self):
+        plan = self.plan(); self.review(plan, 'claude code', '', '')
+        self.assertEqual((plan['headlines'][0]['label'], plan['headlines'][0]['big']), ('open the', 'CLAUDE CODE'))
+        self.assertEqual(plan['headlines'][1]['big'], 'AGENT')
+
+    def test_label_bar_big_changes_both_and_only_the_big_word_is_capitalised(self):
+        plan = self.plan(); self.review(plan, '', ' now open | the Studio ', '')
+        self.assertEqual((plan['headlines'][1]['label'], plan['headlines'][1]['big']), ('now open', 'THE STUDIO'))
+
+    def test_a_dash_drops_the_headline_and_the_others_keep_their_order(self):
+        plan = self.plan(); self.review(plan, '', '-', '')
+        self.assertEqual([h['big'] for h in plan['headlines']], ['STUDIO', 'FILE'])
+
+    def test_the_plan_is_edited_in_place_and_every_headline_is_asked_once_with_its_time_label_big_word_and_sentence(self):
+        plan = self.plan(); same = plan; prompts = self.review(plan, '', '', '')
+        self.assertIs(plan, same); self.assertEqual(len(prompts), 3)
+        self.assertIn('[  1.5s] \'open the\' / \'STUDIO\'  (Open the studio.)', prompts[0])
+        self.assertIn('[12.25s]', prompts[1]); self.assertTrue(prompts[2].endswith('\n> '))
+
+    def test_dropping_all_of_them_leaves_an_empty_list_not_the_old_one(self):
+        plan = self.plan(); self.review(plan, '-', '-', '-')
+        self.assertEqual(plan['headlines'], [])
+
+
 class Main(TempDir):
     """script_gen.main end to end on files in a temp folder: what it refuses before it plans, and one good run."""
 
@@ -627,6 +671,29 @@ class Main(TempDir):
         outside, islands = self.path('words.json', '[["hello", 900.0, 901.0]]'), self.path('isl.json', '[[0, 5]]')
         code, _, _ = self.run_main('--words', outside, '--islands', islands)
         self.assertEqual(code, f'no words to plan from: {outside} has no entries inside the --islands')
+
+    PHRASES = [['ಇವತ್ತು ನಾವು ಕ್ಲಾಡ್ ನೋಡೋಣ', 'Today we look at Claude', 0.5, 2.5],
+               ['ಇದು ತುಂಬಾ ವೇಗ', 'It is very fast', 3.0, 4.2]]
+
+    def read_plan_file(self, name):
+        with open(os.path.join(self.dir, 'plan', name), encoding='utf-8') as f: return f.read()
+
+    def test_a_kannada_run_captions_the_english_and_keeps_the_kannada_as_the_headline_label(self):
+        code, out, _ = self.run_main('--lang', 'kn', '--brand', 'kannada', '--phrases', self.path('phrases.json', json.dumps(self.PHRASES)))
+        self.assertIsNone(code); self.assertIn('plan written to', out)
+        plan = json.loads(self.read_plan_file('edl.json')); srt = self.read_plan_file('captions.srt')
+        self.assertEqual((plan['lang'], plan['brand']), ('kn', 'kannada'))
+        self.assertEqual([h['kannada_phrase'] for h in plan['headlines']], [p[0] for p in self.PHRASES])
+        self.assertTrue(all(h['label'] in h['kannada_phrase'] for h in plan['headlines']))
+        self.assertIn('00:00:00,500 --> 00:00:02,500\nToday we look at Claude\n', srt); self.assertIn('00:00:03,000 --> 00:00:04,200\nIt is very fast\n', srt)
+        self.assertNotIn('ಇವತ್ತು', srt)
+
+    def test_a_kannada_phrase_in_a_cut_pause_is_dropped_and_one_that_ends_in_a_cut_ends_0_3_s_after_it_starts(self):
+        phrases = [['ಒಂದು', 'One', 0.5, 2.5], ['ಎರಡು', 'Two ends in a cut', 2.8, 9.0], ['ಮೂರು', 'Three is cut away', 6.0, 7.0]]
+        code, _, _ = self.run_main('--lang', 'kn', '--phrases', self.path('phrases.json', json.dumps(phrases)), '--islands', self.path('isl.json', '[[0, 3]]'))
+        self.assertIsNone(code); srt = self.read_plan_file('captions.srt')
+        self.assertIn('00:00:00,500 --> 00:00:02,500\nOne\n', srt); self.assertIn('00:00:02,800 --> 00:00:03,100\nTwo ends in a cut\n', srt)
+        self.assertNotIn('Three', srt)
 
 
 if __name__ == '__main__':
