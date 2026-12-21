@@ -45,6 +45,7 @@ def service() -> Any:
     except ImportError as e: sys.exit(f'the Drive upload needs the Google client libraries ({e}): pip install google-api-python-client google-auth-oauthlib')
     sa = os.environ.get('REEL_DRIVE_SA')
     if sa:
+        if not os.path.isfile(sa): sys.exit(f'REEL_DRIVE_SA is {sa}, which is not a file: point it at the service account key (.json), or unset it to sign in yourself')
         from google.oauth2 import service_account
         creds = service_account.Credentials.from_service_account_file(sa, scopes=SCOPES)
     else:
@@ -53,8 +54,14 @@ def service() -> Any:
         from google.auth.transport.requests import Request
         tok = os.path.join(CFG, 'token.json'); creds = Credentials.from_authorized_user_file(tok, SCOPES) if os.path.exists(tok) else None
         if not creds or not creds.valid:
-            if creds and creds.expired and creds.refresh_token: creds.refresh(Request())
-            else: creds = InstalledAppFlow.from_client_secrets_file(os.path.join(CFG, 'credentials.json'), SCOPES).run_local_server(port=0)
+            if creds and creds.expired and creds.refresh_token:
+                from google.auth.exceptions import RefreshError
+                try: creds.refresh(Request())
+                except RefreshError as e: sys.exit(f'Google no longer accepts the saved sign-in ({e}): delete {tok} and run again to sign in')
+            else:
+                secrets = os.path.join(CFG, 'credentials.json')
+                if not os.path.isfile(secrets): sys.exit(f'{secrets} not found: save your OAuth "Desktop app" client there (Google Cloud, Drive API enabled), or set REEL_DRIVE_SA')
+                creds = InstalledAppFlow.from_client_secrets_file(secrets, SCOPES).run_local_server(port=0)
             save_token(tok, creds.to_json())
     return build('drive', 'v3', credentials=creds, cache_discovery=False)
 

@@ -129,6 +129,47 @@ class ServiceNeedsGoogleLibraries(unittest.TestCase):
         self.assertIn('pip install google-api-python-client google-auth-oauthlib', str(cm.exception))
 
 
+class SignInFailures(unittest.TestCase):
+    """service() with stand-in Google libraries: what stops a sign-in is said in one line."""
+
+    class RefreshError(Exception):
+        pass
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.cfg = tmp.name
+        self.saved = None                       # what token.json loads as
+        refresh_error = self.RefreshError
+        def module(**names):
+            m = types.ModuleType('fake'); m.__dict__.update(names); return m
+        fakes = {'google': module(), 'google.auth': module(), 'google.oauth2': module(), 'google.auth.transport': module(),
+                 'google.auth.transport.requests': module(Request=object), 'google.auth.exceptions': module(RefreshError=refresh_error),
+                 'google.oauth2.credentials': module(Credentials=types.SimpleNamespace(from_authorized_user_file=lambda p, s: self.saved)),
+                 'google.oauth2.service_account': module(), 'google_auth_oauthlib': module(),
+                 'google_auth_oauthlib.flow': module(InstalledAppFlow=None),
+                 'googleapiclient': module(), 'googleapiclient.discovery': module(build=None)}
+        for patch in (mock.patch.dict(sys.modules, fakes), mock.patch.object(dp, 'CFG', self.cfg), mock.patch.dict(os.environ)):
+            patch.start(); self.addCleanup(patch.stop)
+        os.environ.pop('REEL_DRIVE_SA', None)
+
+    def stop(self):
+        with self.assertRaises(SystemExit) as cm: dp.service()
+        return str(cm.exception)
+
+    def test_no_token_and_no_oauth_client_file_says_where_to_put_one(self):
+        self.assertTrue(self.stop().startswith(os.path.join(self.cfg, 'credentials.json') + ' not found:'))
+
+    def test_a_service_account_path_that_is_not_a_file_is_named(self):
+        os.environ['REEL_DRIVE_SA'] = os.path.join(self.cfg, 'nope.json')
+        self.assertIn('nope.json, which is not a file', self.stop())
+
+    def test_a_refused_refresh_token_says_to_delete_token_json(self):
+        def refresh(request): raise self.RefreshError('invalid_grant')
+        self.saved = types.SimpleNamespace(valid=False, expired=True, refresh_token='r', refresh=refresh)
+        open(os.path.join(self.cfg, 'token.json'), 'w').close()
+        msg = self.stop()
+        self.assertIn('invalid_grant', msg); self.assertIn(f"delete {os.path.join(self.cfg, 'token.json')} and run again", msg)
+
+
 class PublishChecks(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.pkg = tmp.name
