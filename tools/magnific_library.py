@@ -109,6 +109,11 @@ def build(a: argparse.Namespace) -> None:
         sys.exit(f'{a.plan} must be {{"jobs": [{{"type": ..., "theme": ..., "query": ..., "count": ...}}, ...]}}: nothing was downloaded')
     lack = [f'jobs[{i}] has no {k}' for i, j in enumerate(jobs) for k in ('type', 'theme', 'query', 'count') if k not in j]
     if lack: sys.exit(f"{a.plan}: {'; '.join(lack)}: nothing was downloaded")
+    # "count": "60" used to be a TypeError traceback at its job, after the jobs before it had already spent downloads from the cap
+    bad = [f'jobs[{i}].{k} must be text' for i, j in enumerate(jobs) for k in ('type', 'theme', 'query') if not isinstance(j[k], str)]
+    bad += [f'jobs[{i}].count must be a whole number' for i, j in enumerate(jobs) if not isinstance(j['count'], int)]
+    bad += [f'jobs[{i}].params must be an object' for i, j in enumerate(jobs) if not isinstance(j.get('params', {}), dict)]
+    if bad: sys.exit(f"{a.plan}: {'; '.join(bad)}: nothing was downloaded")
     have = done_ids(); n = 0; failed = None
     try:
         for job in plan['jobs']:

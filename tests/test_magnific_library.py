@@ -235,6 +235,14 @@ class Build(unittest.TestCase):
                 self.assertEqual((self.searches, self.api_calls, self.fetched), ([], [], []))
                 self.assertFalse(os.path.exists(self.lib))
 
+    def test_a_job_value_of_the_wrong_type_stops_before_the_first_job_spends_a_download(self):
+        self.pages = {('icon', 1): [{'id': 1}]}
+        for bad, said in ((dict(count='60'), 'jobs[1].count must be a whole number'), (dict(theme=7), 'jobs[1].theme must be text'),
+                          (dict(params=['x']), 'jobs[1].params must be an object')):
+            with self.subTest(said):
+                with self.assertRaises(SystemExit) as cm: self.run_build([self.job(), dict(self.job(), **bad)])
+                self.assertIn(said, str(cm.exception)); self.assertEqual((self.searches, self.fetched), ([], []))
+
     def test_files_come_only_from_the_licensed_download_endpoints(self):
         self.pages = {('icon', 1): [{'id': 1}], ('video', 1): [{'id': 2}], ('photo', 1): [{'id': 3}], ('vector', 1): [{'id': 4}]}
         self.run_build([self.job(kind) for kind in ('icon', 'video', 'photo', 'vector')])
