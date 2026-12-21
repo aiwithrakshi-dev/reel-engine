@@ -106,6 +106,14 @@ class BrokenLog(unittest.TestCase):
             memory.suggest('high')
 
 
+    def test_json_of_the_wrong_shape_is_named_not_a_traceback(self):
+        for text in ('[]', '{}', '{"reels": {}}', '{"reels": ["a reel"]}'):
+            with self.subTest(text=text):
+                with open(memory.LOG, 'w', encoding='utf-8') as f: f.write(text)
+                with self.assertRaises(SystemExit) as cm: memory.suggest('high')
+                self.assertIn('must hold {"reels": [...]}', str(cm.exception))
+
+
 class LogReel(unittest.TestCase):
     """log_reel / save / recent_hooks on a log in a temporary memory folder that does not exist yet."""
     KEPT = ('date', 'title', 'brand', 'lang', 'template', 'hook', 'duration', 'drive', 'qc', 'notes', 'headlines')

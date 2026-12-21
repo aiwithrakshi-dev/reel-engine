@@ -21,13 +21,18 @@ LOG, LESSONS, CTX = (os.path.join(MEM, f) for f in ('content_log.json', 'lessons
 
 def load() -> dict[str, Any]:
     """The reel log, {'reels': [...]} newest first: empty when memory/content_log.json does not exist yet, and an exit
-    with a message when it exists but is not valid JSON."""
+    with a message when it exists but is not valid JSON or is not that shape."""
     # only a missing log is an empty one: a broken one (a merge conflict, a half-written file) used to read as empty too,
     # so the next log_reel saved one reel over the whole history and suggest() blocked no hooks
     if not os.path.exists(LOG): return {'reels': []}
     try:
-        with open(LOG, encoding='utf-8') as f: return json.load(f)
+        with open(LOG, encoding='utf-8') as f: d = json.load(f)
     except ValueError as e: sys.exit(f'{LOG} cannot be read ({e}): fix it first (nothing was changed)')
+    # [] or {} (a hand edit, a bad merge) used to end in a TypeError or KeyError traceback in whatever command came next
+    reels = d.get('reels') if isinstance(d, dict) else None
+    if not (isinstance(reels, list) and all(isinstance(r, dict) for r in reels)):
+        sys.exit(f'{LOG} must hold {{"reels": [...]}} with one object per reel: fix it first (nothing was changed)')
+    return d
 
 
 def save(d: dict[str, Any]) -> None:
