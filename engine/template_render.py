@@ -284,7 +284,6 @@ def build_audio(job: Job, spec: dict[str, Any], out_wav: str, stems_dir: str | N
     try:   # auto level (audio audit, 25 Nov 2026): set the bed and SFX relative to THIS voice, not fixed dB
         import soundfile as _sf, pyloudnorm as _pl
         _v, _sr = _sf.read(job['vo'], always_2d=True); _v = _v[:int(dur * _sr)]
-        _gate = np.abs(_v.mean(1)) > 1e-3
         _mtr = _pl.Meter(_sr); Lv = _mtr.integrated_loudness(_v)
         _m, _sr2 = _sf.read(job['music'], always_2d=True); _m = _m[:int(min(len(_m) / _sr2, dur + 8) * _sr2)]
         Lm = _pl.Meter(_sr2).integrated_loudness(_m)
