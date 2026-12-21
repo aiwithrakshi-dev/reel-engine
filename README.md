@@ -361,9 +361,10 @@ cd reel-engine
 Needs Python 3.9+ and ffmpeg with libx264 (`apt install ffmpeg` / `brew install ffmpeg`). Works on Linux, macOS and WSL.
 
 > **Paths:** every path comes from `engine/paths.py`. Defaults live inside the repo (`work/`, `work/fonts`,
-> `work/models`); override with `REEL_WORK`, `REEL_FONTS`, `REEL_MODELS`, `REEL_D4` (Day 4 example media) or
-> `REEL_REEL_DIR` (the current reel's folder for the house-style scripts). Media is never committed: put the raw video and
-> B-roll in `work/<reel>/` on each machine.
+> `work/models`); override with `REEL_WORK`, `REEL_FONTS`, `REEL_MODELS`, `REEL_ASSETS` (the pulled asset library,
+> `work/assets`), `REEL_D4` (Day 4 example media) or `REEL_REEL_DIR` (the current reel's folder for the house-style
+> scripts). `REEL_HOME` moves the repo root that the defaults are built from. Media is never committed: put the raw video
+> and B-roll in `work/<reel>/` on each machine.
 
 ### Render commands
 Every reel renders at 60 fps from the template `examples/day4_android_studio/render_day4_60.py`, with the hook set by `HOOK=<name>`. Its frame numbers are 60 fps frames. Every
