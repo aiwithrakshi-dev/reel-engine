@@ -12,6 +12,8 @@ Computes: face zone in reel px (incl. the punch-in growth), dy, punch cut list, 
 from __future__ import annotations
 import sys, os, json, math
 from typing import Any
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'engine'))
+from templates import TEMPLATES   # plain data, no third-party imports
 if len(sys.argv) < 3 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # needs <reel_dir> and plan.json: show the usage above
 
 rd, planp = sys.argv[1], sys.argv[2]
@@ -61,6 +63,10 @@ nums += [(f'scenes[{i}].{k}', s[k]) for i, s in enumerate(plan.get('scenes', [])
 bad += [f'{k} is not a number' for k, v in nums if not isnum(v)]
 bad += [f'headlines[{i}].{k} is not text' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big') if k in h and not isinstance(h[k], str)]
 bad += [f'word_fix "{k}" is not text' for k, v in plan.get('word_fix', {}).items() if not isinstance(v, str)]
+# the renderer does int(job['template']): a number that is no template, or "/temp-3", was written into job.json and failed at render time
+try: known = int(plan.get('template', 1)) in TEMPLATES
+except (TypeError, ValueError): known = False
+if not known: bad.append(f"template must be a number from {min(TEMPLATES)} to {max(TEMPLATES)} (got {plan['template']!r})")
 if bad: sys.exit(f'{planp}:\n  ' + '\n  '.join(bad) + '\n(plan.json format: run tools/make_job.py with no arguments)')
 for k, v in plan.get('word_fix', {}).items(): words[int(k)][0] = v
 words = [w for w in words if w[0].strip()]

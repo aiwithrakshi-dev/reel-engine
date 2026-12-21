@@ -155,6 +155,11 @@ class PlanProblems(Base):
         for key in ('punch_scale', 'music_db', 'caption_px'):
             with self.subTest(key=key): self.fails(f'{key} is not a number', plan=dict(PLAN, **{key: '1'}))
 
+    def test_a_template_the_renderer_would_not_take_is_refused(self):
+        for bad in (99, 0, '/temp-3', 'three', None):
+            with self.subTest(template=bad):
+                self.fails(f'template must be a number from 1 to 16 (got {bad!r})', plan=dict(PLAN, template=bad))
+
     def test_headline_text_must_be_text(self):
         self.fails('headlines[0].label is not text', 'headlines[0].big is not text', plan=dict(PLAN, headlines=[dict(PLAN['headlines'][0], label=1, big=None)]))
 
