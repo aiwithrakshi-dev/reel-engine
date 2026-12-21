@@ -1,5 +1,6 @@
 """Tests for the pure caption helpers in engine/captions.py: chunking, Kannada phrase timing, glossary fixes, SRT export,
-which chunk is on screen at a time, the two layer builders (karaoke and chip text) and where a caption layer lands on the canvas.
+font lookup and caching, which chunk is on screen at a time, the two layer builders (karaoke and chip text) and where a caption
+layer lands on the canvas.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -205,6 +206,37 @@ class FindFont(unittest.TestCase):
                     _find('Nope.ttf')
             self.assertIn('Nope.ttf', str(cm.exception))
             self.assertIn(a, str(cm.exception))
+
+
+class FontCache(unittest.TestCase):
+    """font(weight, size, italic): one Inter Tight file per style, the weight set on its variable axis, and each font loaded once."""
+
+    def setUp(self):
+        self.loaded, self.weights = [], []
+        def truetype(path, size):
+            self.loaded.append((path, size))
+            return mock.Mock(set_variation_by_axes=self.weights.append)
+        for target, name, value in ((captions, '_fc', {}), (captions, '_find', lambda name: name), (captions.ImageFont, 'truetype', truetype)):
+            patch = mock.patch.object(target, name, value)
+            patch.start(); self.addCleanup(patch.stop)
+
+    def test_italic_picks_the_italic_file_and_the_weight_goes_to_the_axis(self):
+        captions.font(700, 44, False); captions.font(800, 50, True)
+        self.assertEqual(self.loaded, [('InterTight%5Bwght%5D.ttf', 44), ('InterTight-Italic%5Bwght%5D.ttf', 50)])
+        self.assertEqual(self.weights, [[700], [800]])
+
+    def test_a_style_is_loaded_once_and_any_other_weight_size_or_slant_is_another_font(self):
+        first = captions.font(700, 44, False)
+        self.assertIs(captions.font(700, 44, False), first)
+        for other in ((800, 44, False), (700, 45, False), (700, 44, True)):
+            self.assertIsNot(captions.font(*other), first)
+        self.assertEqual(len(self.loaded), 4)
+
+    def test_a_file_without_a_weight_axis_is_used_as_it_is(self):
+        static = mock.Mock()
+        static.set_variation_by_axes.side_effect = OSError('invalid argument')
+        with mock.patch.object(captions.ImageFont, 'truetype', return_value=static):
+            self.assertIs(captions.font(700, 44, False), static)
 
 
 class CaptionTrackAt(unittest.TestCase):
