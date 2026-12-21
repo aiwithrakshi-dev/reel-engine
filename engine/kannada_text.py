@@ -27,7 +27,8 @@ RAQM = ImageFont.Layout.RAQM if features.check('raqm') else ImageFont.Layout.BAS
 
 
 def _find(name: str) -> str:
-    """Path of font file `name` in the first FONT_DIRS folder that has it; FileNotFoundError says which file to add."""
+    """Path of font file `name` in the first FONT_DIRS folder that has it, else FileNotFoundError. The name must match exactly: setup.sh
+    saves the fonts under URL-encoded names (NotoSansKannada%5Bwdth,wght%5D.ttf), while the error message spells them with [ ]."""
     for d in FONT_DIRS:
         if d and os.path.exists(os.path.join(d, name)): return os.path.join(d, name)
     raise FileNotFoundError(f'{name} not found; put NotoSansKannada[wdth,wght].ttf and InterTight in work/fonts')
@@ -57,7 +58,9 @@ def clusters(text: str) -> list[str]:
             if out and out[-1].endswith('\u0CCD') and not c.startswith('\u200C') and KN.match(c[0]): out[-1] += c
             else: out.append(c)
         return out
-    out = []                                          # fallback: attach combining marks / virama to the previous base
+    # Fallback without `regex`: attach U+0CBC..U+0CD6, ZWJ / ZWNJ and whatever follows a virama to the previous cluster. It does not
+    # cover anusvara ಂ or visarga ಃ (U+0C82 / U+0C83), which type on as clusters of their own; `regex` (requirements.txt) keeps them attached.
+    out = []
     for ch in text:
         if out and (0x0CBC <= ord(ch) <= 0x0CD6 or ch in '‌‍' or (out[-1].endswith('್'))): out[-1] += ch
         else: out.append(ch)
