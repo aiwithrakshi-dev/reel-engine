@@ -101,7 +101,7 @@ def red_wipe(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     c[:] = c * (1 - core) + 255 * core
 
 
-# ------------------------------------------------------------------ 5. zoom punch: smooth 135 % -> 98 % -> 100 % with RGB split
+# ------------------------------------------------------------------ 5. zoom punch: smooth 135 % -> 100 % with RGB split
 def zoom_punch(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 5, 14 frames, smooth (every 60-fps frame): a 135 % zoom about `face` eases out (cubic) to 100 %, drawn as a
     3-sample zoom blur with the red and blue channels pushed apart horizontally by up to 26 px, closing to 0. The first two
@@ -155,7 +155,8 @@ def halftone_iris(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> 
 def slice_glitch(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 8, 14 frames: the frame is cut into horizontal slices 24-140 px tall (random, seeded by the step) and each is
     shifted sideways by a random amount of up to 260, 180, 120, 70, 30, 10 and 0 px over the 2-frame steps. About 45 % of the
-    slices stay put and 18 % of the others are tinted cyan or red. The first three steps also draw three 4 px white lines.
+    slices stay put, and on every step but the last about 18 % of all slices (moved or not) are tinted cyan or red. The first
+    three steps also draw three 4 px white lines.
     `face` is not used."""
     k = g // 2; amp = [260, 180, 120, 70, 30, 10, 0]
     if k >= len(amp): return
