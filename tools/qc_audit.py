@@ -99,8 +99,9 @@ def main() -> None:
     folder that does not exist or an unreadable video stops with one line before any check runs."""
     ap = argparse.ArgumentParser(); ap.add_argument('video', help='the finished reel (MP4)')
     ap.add_argument('--tlog', nargs='*', default=[], help='the .tlog.json file(s) the render wrote, one per rendered part: checks that every headline is fully typed 0.25 s before its scene changes')
-    ap.add_argument('--hook', help="name of the reel's opening hook (engine/hooks.py): checked against the last 5 reels in hook_log.md")
-    ap.add_argument('--new-reel', action='store_true', help='hook must not be in the log yet')
+    ap.add_argument('--hook', help="name of the reel's opening hook (engine/hooks.py): checked against the newest rows of hook_log.md (see --new-reel)")
+    ap.add_argument('--new-reel', action='store_true', help="this reel is not logged yet: compare --hook with all 5 newest rows of hook_log.md "
+                                                           "(without it the newest row is taken to be this reel's own, leaving the 4 before it)")
     ap.add_argument('--srt', help='captions.srt to check: present, one line of at most 30 characters (the cue times are not checked)')
     ap.add_argument('--cover', help='cover PNG (1080x1920) to check against the 3:4 grid crop')
     ap.add_argument('--sheets', help='folder to write the 12 fps safe-zone contact sheets into (runs tools/safe_zone_check.py)')
