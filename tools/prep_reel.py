@@ -20,6 +20,9 @@ ap.add_argument('out', help='folder for aroll_tight.mp4, vo.wav, words.json and 
 ap.add_argument('--gap', type=float, default=0.32, help='words stay in one speech island while the silence between their padded edges is at most this many seconds; a longer pause is cut (default 0.32)')
 ap.add_argument('--pad', type=float, default=0.10, help='seconds of silence kept before and after each word (default 0.10)')
 a = ap.parse_args()
+# --pad -0.1 used to shrink every word, write a tightened clip of negative length and exit 0
+for flag, value in (('--pad', a.pad), ('--gap', a.gap)):
+    if not value >= 0: ap.error(f'{flag} must be 0 or more seconds (got {value:g})')
 for tool in ('ffprobe', 'ffmpeg'):   # first, so a machine without them stops here: it used to be a FileNotFoundError traceback, at the probe below or the ffmpeg pass
     if not shutil.which(tool): sys.exit(f'{tool} is not installed or not on PATH: run tools/doctor.py to see what is missing')
 # face model for the measurement at the end: find it now, before the ffmpeg pass, so a missing one costs nothing

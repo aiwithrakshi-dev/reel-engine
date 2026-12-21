@@ -199,6 +199,12 @@ class Run(unittest.TestCase):
         self.assertAlmostEqual(narrow[0], 0.86, places=3); self.assertAlmostEqual(wide[0], 0.62, places=3)   # start - pad (0.95, 0.7), down to a frame (0.92, 0.68), less the 0.06 lead-in
         self.assertGreater(wide[1] - wide[0], narrow[1] - narrow[0] + 0.4)
 
+    def test_a_negative_pad_or_gap_is_refused_before_anything_is_made(self):
+        for flag in ('--pad', '--gap'):
+            with self.subTest(flag=flag):
+                code, _, err = self.prep(*self.SPEECH, extra=[flag, '-0.1'])
+                self.assertEqual(code, 2); self.assertIn(f'{flag} must be 0 or more seconds (got -0.1)', err); self.assertFalse(os.path.exists(self.out))
+
     def test_a_word_that_ends_where_it_starts_still_lasts_at_least_0_05_s(self):
         self.assertEqual(self.prep(('blip', 1.0, 1.0))[0], 0); (_, s, e), = self.read('words.json'); self.assertAlmostEqual(e - s, 0.05, places=3)
 
