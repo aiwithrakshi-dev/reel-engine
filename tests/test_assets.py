@@ -5,10 +5,11 @@ Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need numpy and Pillow. Each test builds a small library of 8 x 8 px PNGs in a temporary folder and points assets.LIB at it, so
-the real library (work/assets, synced from Drive) is never touched and nothing is downloaded. SVG icons are not tested: turning them
-into PNGs needs cairosvg or rsvg-convert, which not every machine has.
+the real library (work/assets, synced from Drive) is never touched and nothing is downloaded. Turning an SVG icon into a PNG needs
+cairosvg or rsvg-convert, which not every machine has, so both are stubbed.
 """
 import csv, os, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -122,6 +123,45 @@ class Icon(LibraryCase):
         self.png('icons/ai/a.png', (255, 0, 0, 255))
         assets.icon('ai', 0, 16, '#FFFFFF')
         self.assertEqual(tuple(assets.icon('ai', 0, 16)[8, 8]), (255, 0, 0, 255))
+
+
+class SvgIcon(LibraryCase):
+    """icon() on an SVG: converted once to a PNG under icons_png512/. cairosvg and rsvg-convert are both stubbed, so neither
+    is needed to run these."""
+    def svg(self):
+        path = os.path.join(self.lib, 'icons', 'ai', 'a.svg'); os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as fh: fh.write('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        return path
+
+    def converter(self):
+        """A stand-in cairosvg module whose svg2png writes a blue PNG where it is asked to."""
+        fake = mock.Mock()
+        fake.svg2png.side_effect = lambda url, write_to, **kw: Image.new('RGBA', (8, 8), (0, 0, 255, 255)).save(write_to)
+        return fake
+
+    def test_it_is_converted_into_icons_png512_next_to_the_icons(self):
+        src, fake = self.svg(), self.converter()
+        with mock.patch.dict(sys.modules, {'cairosvg': fake}):
+            a = assets.icon('ai', 0, size=4)
+        self.assertEqual(tuple(a[0, 0]), (0, 0, 255, 255))
+        png = os.path.join(self.lib, 'icons_png512', 'ai', 'a.png')
+        fake.svg2png.assert_called_once_with(url=src, write_to=png, output_width=512, output_height=512)
+        self.assertTrue(os.path.exists(png))
+
+    def test_an_icon_that_was_converted_before_is_not_converted_again(self):
+        self.svg(); fake = self.converter()
+        with mock.patch.dict(sys.modules, {'cairosvg': fake}):
+            assets.icon('ai', 0, size=4)
+            assets.icon('ai', 0, size=6)
+        self.assertEqual(fake.svg2png.call_count, 1)
+
+    def test_when_neither_converter_works_the_error_says_what_to_install(self):
+        self.svg()
+        with mock.patch.dict(sys.modules, {'cairosvg': None}), mock.patch.object(assets.os, 'system', return_value=127) as run, \
+                self.assertRaises(FileNotFoundError) as cm:
+            assets.icon('ai', 0)
+        self.assertIn('rsvg-convert', run.call_args.args[0])
+        self.assertIn('pip install cairosvg', str(cm.exception))
 
 
 class Image_(LibraryCase):
