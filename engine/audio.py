@@ -61,8 +61,8 @@ def s_impact(big: float = 1.0) -> np.ndarray:
         x += lp(rng.normal(0, 1, n), 900) * env(n, 0.01, 0.45) * 0.18
     return np.tanh(x * 1.6) * 0.9
 def s_glitch(L: float = 0.2) -> np.ndarray:
-    """`L` seconds of data glitch: 8-30 ms bursts of square wave (300-3500 Hz) or 3-level stepped noise, high-passed at 200 Hz and
-    fading to 40 %."""
+    """`L` seconds of data glitch: 8-30 ms bursts, mostly square wave (300-3500 Hz, a random level each) and about 3 in 10 noise
+    rounded to steps of 1/6, with 0-12 ms gaps, high-passed at 200 Hz, fading to 40 % over the whole length and then halved."""
     n = int(SR * L); x = np.zeros(n); i = 0
     while i < n:
         seg = int(SR * rng.uniform(0.008, 0.03)); fq = rng.uniform(300, 3500)
