@@ -239,7 +239,9 @@ class StyleT1:
         return self.img(path).astype(np.float32)
 
     def _t1_shot(self, t: float, sc: dict[str, Any]) -> tuple[dict[str, Any], int, float]:
-        """Multi-shot scenes: sc['clips'] = [{image, in, dur, crop, fill, fx}] cut in order; else the scene itself."""
+        """The shot on screen at reel time t, as (shot, k, start): shot k of scene `sc`, which began at reel time `start`. In a multi-shot
+        scene, sc['clips'] = [{image, in, dur, crop, fill, fx}] cut in order and `shot` is the scene updated with the clip's keys; every
+        clip but the last needs 'dur', and the last one runs to sc['t1']. A scene without clips comes back as (a copy of sc, 0, sc['t0'])."""
         if not sc.get('clips'): return dict(sc), 0, sc['t0']
         acc = sc['t0']
         for k, c in enumerate(sc['clips']):
@@ -312,7 +314,9 @@ class StyleT1:
         """The frame for scene `sc` (number i) at reel time t. With sc['tiles'] it is the icon-tile stage (_t1_tiles); when the current
         shot has 'fill' it is the full-bleed picture (_t1_fill); otherwise a red-framed card of the B-roll (at most 800 x 680 px,
         centred at y 755, pushing in over the scene) on a blurred, darkened backdrop, with the title pill in the HEAD band, an
-        optional source credit under the card, and the caption at the bottom."""
+        optional source credit under the card, and the caption at the bottom. The card layout draws the credit only when the card is
+        at most 600 px tall: square and portrait media make a 680 px card, so their 'credit' is left out without a warning ('fill'
+        shots always show it)."""
         from template_render import comp, rounded_card
         if sc.get('tiles'): return self._t1_tiles(t, sc, i)
         sh, k, s0 = self._t1_shot(t, sc)
