@@ -257,6 +257,11 @@ class PostProblems(unittest.TestCase):
         for caption in (' '.join(self.post['caption']), []):
             self.assertEqual(post_problems(self.edited(caption=caption)), ['"caption" must be a list of lines (strings)'])
 
+    def test_a_blank_first_caption_line_is_refused(self):
+        for first in ('', '   '):
+            self.assertEqual(post_problems(self.edited(caption=[first, 'Comment MODEL'])),
+                             ['the first "caption" line is blank: it is what shows before "more"'])
+
     def test_hashtags_must_be_a_list_with_at_least_one_tag(self):
         for tags in ('#gemini4 #aiwithrakshith', []):
             self.assertEqual(post_problems(self.edited(hashtags=tags)), ['"hashtags" must be a list of strings'])

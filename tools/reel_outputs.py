@@ -101,6 +101,8 @@ def post_problems(post: Any, need: Iterable[str] = POST_KEYS) -> list[str]:
     probs = [f'no "{k}"' for k in need if k not in post]
     strings = lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)
     if 'caption' in post and not (strings(post['caption']) and post['caption']): probs.append('"caption" must be a list of lines (strings)')
+    # caption_checks splits the first line: a blank one was an IndexError there, after the thumbnail and the 4K master
+    elif 'caption' in post and not post['caption'][0].strip(): probs.append('the first "caption" line is blank: it is what shows before "more"')
     if 'hashtags' in post and not (strings(post['hashtags']) and post['hashtags']): probs.append('"hashtags" must be a list of strings')
     if 'seo_keywords' in post and not strings(post['seo_keywords']): probs.append('"seo_keywords" must be a list of strings')
     if 'dm_doc' in post and not (isinstance(post['dm_doc'], dict) and 'title' in post['dm_doc']): probs.append('"dm_doc" needs a "title"')
