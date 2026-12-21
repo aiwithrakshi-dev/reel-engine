@@ -154,7 +154,8 @@ class BigWord:
 
     def letter_boxes(self, cx: float, base: float, s: float = 1.0) -> list[Box | None]:
         """One (x0, y0, x1, y1) box per letter in canvas px, as draw() places them at cx, base and scale s: cap height above the
-        baseline, without the sprite padding. None for a letter whose glyph has no pixels. Spaces are not letters."""
+        baseline, without the sprite padding. The right edge keeps the sprite's extra 0.3 x size of room past the letter's advance,
+        so a box reaches into the next one. None for a letter whose glyph has no pixels. Spaces are not letters."""
         x0 = cx - self.width * s / 2; out: list[Box | None] = []
         for L in self.letters:
             if L is None: out.append(None); continue
@@ -324,7 +325,9 @@ def draw_blocks(canvas: np.ndarray, ev: Iterable[BlockEvent], f: int, op: float 
 # ------------------------------------------------------------------ neon squiggle streak
 def neon_streak(canvas: np.ndarray, j: int, n: int = 6, cx: float = 540, amp: float = 95, phase: float = 0.0, vertical: bool = True,
                 yc: float = 960, tail: float = 900) -> None:
-    """j = frame index within the device (0..n-1). Ribbon snakes bottom->top (or left->right)."""
+    """Frame j (0..n-1) of a glowing red squiggle with a white core, drawn on canvas in place; nothing for j outside 0..n-1. When
+    `vertical`, it snakes bottom->top around x = `cx`; otherwise left->right around y = `yc` (each of cx and yc is read in one mode
+    only). `amp` is the main wave's amplitude in px, `phase` shifts the wave and `tail` is the ribbon's length behind its head."""
     if j < 0 or j >= n: return
     lay = np.zeros((H // 2, W // 2), np.float32); core = np.zeros((H, W), np.uint8)
     prog = (j + 1) / n
@@ -344,7 +347,7 @@ def neon_streak(canvas: np.ndarray, j: int, n: int = 6, cx: float = 540, amp: fl
     glow = cv2.resize(np.clip(glow, 0, 1.4), (W, H))
     cv2.polylines(core, [pts.astype(np.int32).reshape(-1, 1, 2)], False, 255, 8, cv2.LINE_AA)
     coref = cv2.GaussianBlur(core.astype(np.float32) / 255, (0, 0), 1.2)
-    # taper alpha towards tail
+    # tint the frame towards NEON under the glow and brighten it, then paint the white core on top
     g3 = np.clip(glow, 0, 1)[..., None]
     canvas[:] = canvas * (1 - g3 * 0.85) + np.array(NEON, np.float32) * g3 * 0.85 + glow[..., None] * 40
     canvas[:] = canvas * (1 - coref[..., None]) + 255 * coref[..., None]
