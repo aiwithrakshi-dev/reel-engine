@@ -1,5 +1,6 @@
 """Devices from Rakshith's reference reel ("ChatGPT GIF update", Nov 2026), in the house palette.
-Each returns / draws onto a float32 canvas (H x W x 3, 0..255) and keeps inside the safe zone x 65-960, y 270-1250.
+Each returns / draws onto a float32 canvas (H x W x 3, 0..255). The default positions are meant for the safe zone x 65-960,
+y 270-1250, but nothing here checks it: a long news list, a wide badge or another box can leave it.
 
   slate(canvas)                                   dark slate full-frame background (for UI / card scenes)
   news_stack(canvas, items, f, f0, cx, y0)        stacked news cards popping in, red "NEW" sticker on the first
@@ -40,7 +41,8 @@ def _pop(f: int, f0: int) -> float:
 
 
 def slate(canvas: np.ndarray, seed: int = 0) -> None:
-    """Dark blue-grey slate (#171B21 → #0E1115 vignette) with fine noise: the reference reel's UI/card background."""
+    """Fill canvas with a dark blue-grey slate (#171B21 at (540, 820), darkening to about #090B0D in the bottom corners) with fine
+    noise from `seed`: the reference reel's UI/card background."""
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     d = np.sqrt(((xx - 540) / 900) ** 2 + ((yy - 820) / 1300) ** 2)
     base = np.clip(1 - d * 0.6, 0.35, 1)[..., None] * np.array((23, 27, 33), np.float32)
