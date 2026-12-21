@@ -1,7 +1,7 @@
 """Tests for the pure compositing helpers and whole-frame effects in engine/fx.py: how a layer is laid over or added to the
 canvas (and clipped at the edges), scaling and rotating, the pixel blocks, the colour split, the smear, the negative, the
-grain, which frames of a device draw at all, and the photo card, the icon badges and the text pill (those with text use Pillow's
-built-in font).
+grain, which frames of a device draw at all, the photo card, the icon badges and the text pill, and the letter and word layout of
+BigWord and Label (those with text use Pillow's built-in font).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -20,7 +20,7 @@ from PIL import ImageFont
 import paths
 try:
     import fx
-except FileNotFoundError:   # no fonts here: fx only needs their paths at import, and the one test that draws text patches fx.font
+except FileNotFoundError:   # no fonts here: fx only needs their paths at import, and the tests that draw text patch fx.font
     with mock.patch.object(paths, 'font_path', lambda name: os.path.join('no-fonts-here', name)):
         fx = importlib.import_module('fx')
 
@@ -321,6 +321,82 @@ class Pill(unittest.TestCase):
         first = fx.pill('FREE', 40)
         self.assertIs(fx.pill('FREE', 40, fg=(0, 0, 0)), first)
         self.assertIsNot(fx.pill('FREE', 40, bg=(0, 0, 255)), first)
+
+
+class BigWordLetters(unittest.TestCase):
+    """BigWord: the size it picks, one sprite per letter, the box of each letter and which letters a frame shows."""
+    def setUp(self):
+        patch = mock.patch.object(fx, 'font', lambda weight, size, italic=True: ImageFont.load_default(size))
+        patch.start(); self.addCleanup(patch.stop)
+
+    def test_the_size_gives_capitals_of_cap_px_and_shrinks_to_fit_maxw(self):
+        wide = fx.BigWord('FREE', 100, maxw=2000)
+        self.assertEqual((wide.size, wide.cap), (137, 99))              # int(100 / 0.727), then int(137 * 0.727)
+        narrow = fx.BigWord('FREE', 100, maxw=150)
+        self.assertLess(narrow.size, wide.size)
+        self.assertAlmostEqual(narrow.width, 150, delta=4)
+
+    def test_there_is_one_sprite_per_letter_and_none_for_a_space(self):
+        word = fx.BigWord('AI UP', 80)
+        self.assertEqual(word.n(), 4)
+        self.assertEqual([L['ch'] for L in word.letters], ['A', 'I', 'U', 'P'])
+
+    def test_letter_boxes_sit_on_the_baseline_cap_px_tall_from_left_to_right(self):
+        word = fx.BigWord('FREE', 100)
+        boxes = word.letter_boxes(540, 900)
+        self.assertEqual(len(boxes), 4)
+        self.assertAlmostEqual(boxes[0][0], 540 - word.width / 2)
+        for x0, y0, x1, y1 in boxes:
+            self.assertEqual((y0, y1), (900 - word.cap, 900)); self.assertGreater(x1, x0)
+        self.assertEqual([b[0] for b in boxes], sorted(b[0] for b in boxes))
+
+    def test_a_scale_shrinks_the_boxes_about_the_same_centre(self):
+        word = fx.BigWord('FREE', 100)
+        small = word.letter_boxes(540, 900, s=0.5)
+        self.assertAlmostEqual(small[0][0], 540 - word.width / 4)
+        self.assertEqual(small[0][1], 900 - word.cap * 0.5)
+
+    def test_letters_type_on_every_step_frames_and_gone_removes_one(self):
+        word = fx.BigWord('HH', 100)
+        first, second = word.letter_boxes(540, 900)
+        def red(box, f, **kw):   # is the face of the letter in `box` on the canvas at frame f?
+            c = blank(0); word.draw(c, 540, 900, 10, f, **kw)
+            x = int(box[0])
+            return bool((c[int(box[1]) + 5:int(box[3]) - 5, x + 10:x + 90, 0] > 60).any())
+        self.assertEqual((red(first, 9), red(second, 9)), (False, False))
+        self.assertEqual((red(first, 11), red(second, 11)), (True, False))      # step 2: the second starts at frame 12
+        self.assertEqual((red(first, 20), red(second, 20)), (True, True))
+        self.assertEqual((red(first, 20, gone={1}), red(second, 20, gone={1})), (True, False))
+
+
+class LabelWords(unittest.TestCase):
+    """Label: one layer per word, the boxes where the words come to rest, and the scatter-in."""
+    def setUp(self):
+        patch = mock.patch.object(fx, 'font', lambda weight, size, italic=True: ImageFont.load_default(size))
+        patch.start(); self.addCleanup(patch.stop)
+
+    def test_one_box_per_word_left_to_right_and_as_tall_as_the_line(self):
+        label = fx.Label('save this reel', size=60)
+        boxes = label.word_boxes(100, 400)
+        self.assertEqual(len(boxes), 3)
+        self.assertEqual(boxes[0][0], 100)
+        for x0, y0, x1, y1 in boxes: self.assertEqual((y0, y1), (400, 400 + int(60 * 1.45)))
+        self.assertTrue(boxes[0][2] <= boxes[1][0] and boxes[1][2] <= boxes[2][0])
+
+    def test_center_moves_the_line_left_by_half_its_width(self):
+        label = fx.Label('save this', size=60)
+        self.assertAlmostEqual(label.word_boxes(540, 0, center=True)[0][0], 540 - label.width / 2)
+
+    def test_nothing_is_drawn_before_start_f_and_words_arrive_word_step_frames_apart(self):
+        label = fx.Label('HHH HHH', size=60, shadow=False)
+        second = label.word_boxes(100, 400)[1]
+        def shown(f):
+            c = blank(0); label.draw(c, 100, 400, 10, f, word_step=20); return c
+        def in_second(c): return bool(c[400:400 + label.h, int(second[0]) + 16:int(second[2])].any())
+        self.assertFalse(shown(9).any())
+        self.assertTrue(shown(10).any())
+        self.assertFalse(in_second(shown(16)))          # the first word is home, the second has not started
+        self.assertTrue(in_second(shown(60)))
 
 
 class DeviceFrames(unittest.TestCase):
