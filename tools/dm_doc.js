@@ -19,6 +19,30 @@ function need(what, fn) {                     // run fn; on failure say which in
 }
 const d = need("the 'docx' package", () => require('docx'));
 const S = need(`spec ${specPath}`, () => JSON.parse(fs.readFileSync(specPath, 'utf8')));
+
+// what in the spec would end in a TypeError further down, or print wrongly ("checklist": "one" came out as three boxes, o n e)
+function specProblem(s) {
+  const isText = v => typeof v === 'string';
+  const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const listOf = (v, ok) => v === undefined || v === null || (Array.isArray(v) && v.every(ok));
+  if (!isObject(s)) return 'it is not a JSON object';
+  if (!isText(s.title)) return '"title" must be text';
+  if (s.intro && ![].concat(s.intro).every(isText)) return '"intro" must be text or a list of text';
+  if (!listOf(s.sections, isObject)) return '"sections" must be a list of objects';
+  for (const [i, sec] of (s.sections || []).entries()) {
+    const at = `sections[${i}]`;
+    if (!isText(sec.heading)) return `${at}.heading must be text`;
+    for (const k of ['paragraphs', 'checklist', 'bullets']) if (!listOf(sec[k], isText)) return `${at}.${k} must be a list of text`;
+    if (sec.note && !isText(sec.note)) return `${at}.note must be text`;
+    const t = sec.table;
+    if (t && !(Array.isArray(t.header) && t.header.length && Array.isArray(t.rows) && t.rows.every(r => Array.isArray(r) && r.length <= t.header.length)))
+      return `${at}.table needs "header" (a list) and "rows" (lists no longer than the header)`;
+  }
+  if (!listOf(s.sources, v => isObject(v) && isText(v.title) && isText(v.url))) return '"sources" must be a list of {title, url}';
+  return '';
+}
+const problem = specProblem(S);
+if (problem) { console.error(`dm_doc.js: spec ${specPath}: ${problem}`); process.exit(1); }
 const RED = 'E3121B', INK = '1A1A1F', GREY = '6B6B73', FONT = 'Arial';
 const W = 11906, H = 16838, M = 1134;          // A4, 2 cm margins
 const CW = W - 2 * M;
