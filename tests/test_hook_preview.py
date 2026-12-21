@@ -248,5 +248,13 @@ class MainRun(unittest.TestCase):
             self.assertEqual(len(ff.written), 4 * len(hp.HOOKS))   # still 4 frames for every hook, not 1
 
 
+    def test_an_ffmpeg_that_stops_early_is_reported_and_nothing_claims_success(self):
+        class Dead(self.FakeFfmpeg):
+            def write(self, data): raise BrokenPipeError
+            def wait(self): return 1
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self, 'FakeFfmpeg', Dead), self.assertRaises(SystemExit) as cm:
+            self.run_main(tmp, '--seg', '1')
+        self.assertIn('ffmpeg could not write', str(cm.exception)); self.assertIn('prev.mp4', str(cm.exception))
+
 if __name__ == '__main__':
     unittest.main()

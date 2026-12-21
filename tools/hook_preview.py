@@ -63,16 +63,21 @@ def main() -> None:
     ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', '60', '-i', '-',
                            '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', a.out], stdin=subprocess.PIPE)
     strip = []
-    for name, (fn, n, energy, sfx) in HOOKS.items():
-        row = []
-        for g in range(a.seg):
-            c = base[min(g, len(base) - 1)].astype(np.float32)
-            apply_hook(name, c, g, face=face)
-            out = np.clip(c, 0, 255).astype(np.uint8)
-            if g in (0, 2, 4, 6, 8, 10, 12, 14, 16, 20): row.append(cv2.resize(out, (135, 240), interpolation=cv2.INTER_AREA))
-            ff.stdin.write(label(out, f'{name}  ·  {energy}').tobytes())
-        strip.append(np.concatenate(row, 1))
-    ff.stdin.close(); ff.wait()
+    try:
+        for name, (fn, n, energy, sfx) in HOOKS.items():
+            row = []
+            for g in range(a.seg):
+                c = base[min(g, len(base) - 1)].astype(np.float32)
+                apply_hook(name, c, g, face=face)
+                out = np.clip(c, 0, 255).astype(np.uint8)
+                if g in (0, 2, 4, 6, 8, 10, 12, 14, 16, 20): row.append(cv2.resize(out, (135, 240), interpolation=cv2.INTER_AREA))
+                ff.stdin.write(label(out, f'{name}  ·  {energy}').tobytes())
+            strip.append(np.concatenate(row, 1))
+        ff.stdin.close()
+    except BrokenPipeError:   # ffmpeg stopped (an --out it cannot write); it used to end in this traceback
+        try: ff.stdin.close()
+        except BrokenPipeError: pass
+    if ff.wait(): sys.exit(f'ffmpeg could not write {a.out} (its message is above)')   # a failed encode also printed "wrote" before
     sheet = Image.fromarray(np.concatenate(strip, 0)); d = ImageDraw.Draw(sheet)
     for i, name in enumerate(HOOKS): d.text((4, i * 240 + 4), name, fill=(255, 255, 0))
     sheet.save(os.path.splitext(a.out)[0] + '_strip.png'); print('wrote', a.out, 'and strip PNG')
