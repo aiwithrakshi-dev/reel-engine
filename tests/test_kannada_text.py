@@ -1,9 +1,11 @@
-"""Tests for the text-splitting helpers in engine/kannada_text.py: clusters, reveal, runs and has_kannada.
+"""Tests for engine/kannada_text.py: the text-splitting helpers (clusters, reveal, runs, has_kannada), the font lookup and
+cache, and the layer render_text() builds.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need only NumPy and Pillow (what kannada_text.py already imports): no fonts are opened and nothing is rendered.
+They need only NumPy and Pillow (what kannada_text.py already imports): no font files are opened; render_text() draws with
+Pillow's built-in font.
 clusters() has two code paths, the `regex` package's \\X when it is installed and a plain fallback when it is not, so
 the cluster tests run once for each; a machine without `regex` simply runs the fallback twice.
 """
@@ -130,6 +132,52 @@ class FindFont(unittest.TestCase):
         self.assertIn('Nope.ttf', msg)
         self.assertIn('NotoSansKannada', msg)
         self.assertIn('InterTight', msg)
+
+
+class RenderText(unittest.TestCase):
+    """render_text(): the layer's size, colour, outline and slant. _font is replaced by Pillow's built-in font, so no font
+    file is read and only the layout is checked, not Kannada shaping."""
+    def setUp(self):
+        self.asked = []
+        def fake(kind, size, weight):
+            self.asked.append((kind, size, weight))
+            return kt.ImageFont.load_default(size)
+        patch = mock.patch.object(kt, '_font', fake); patch.start(); self.addCleanup(patch.stop)
+
+    def box(self, text, size, pad):
+        """(height, width) of an unsheared layer for `text`: the font's line height and the run widths, plus `pad` all round."""
+        f = kt.ImageFont.load_default(size)
+        asc, desc = f.getmetrics()
+        return asc + desc + 2 * pad, int(f.getlength(text)) + 2 * pad
+
+    def test_the_layer_is_the_text_plus_half_the_size_of_padding_on_every_side(self):
+        lay = kt.render_text('Codex', size=60, shear=0)
+        self.assertEqual(lay.dtype.name, 'float32')
+        self.assertEqual(lay.shape, self.box('Codex', 60, 30) + (4,))
+        self.assertTrue(0 <= lay.min() and lay.max() <= 1)
+
+    def test_an_outline_adds_its_width_to_the_padding(self):
+        self.assertEqual(kt.render_text('Codex', size=60, shear=0, stroke=4).shape[:2], self.box('Codex', 60, 34))
+
+    def test_the_slant_widens_the_layer_and_keeps_its_height(self):
+        upright, slanted = kt.render_text('Codex', shear=0), kt.render_text('Codex')
+        self.assertEqual(slanted.shape[0], upright.shape[0])
+        self.assertGreater(slanted.shape[1], upright.shape[1])
+
+    def test_without_a_shadow_every_painted_pixel_has_the_text_colour(self):
+        lay = kt.render_text('HH', color=(255, 0, 0), shadow=False, shear=0)
+        solid = lay[lay[..., 3] > 0.99]
+        self.assertTrue(len(solid))
+        self.assertTrue((solid[:, :3] == (1, 0, 0)).all())
+
+    def test_the_shadow_adds_dark_pixels_around_the_text(self):
+        plain = kt.render_text('HH', shadow=False, shear=0)
+        shaded = kt.render_text('HH', shear=0)
+        self.assertGreater(int((shaded[..., 3] > 0).sum()), int((plain[..., 3] > 0).sum()))
+
+    def test_a_kannada_run_is_asked_for_two_percent_larger_and_100_heavier(self):
+        kt.render_text('AI ' + NANNADA, size=100, weight=500)
+        self.assertEqual(self.asked, [('lat', 100, 500), ('kn', 102, 600)])
 
 
 class FontCache(unittest.TestCase):
