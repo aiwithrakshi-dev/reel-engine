@@ -64,6 +64,12 @@ class LogDelivery(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn('music must be the music file', r.stderr); self.assertNotIn('Traceback', r.stderr)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_a_context_md_that_cannot_be_rebuilt_is_said_and_the_reel_stays_logged(self):
+        with open(os.path.join(self.repo, 'engine', 'hooks.py'), 'w', encoding='utf-8') as f: f.write("raise ImportError('no cv2 here')\n")
+        r = self.run_script(JOB)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(len(self.rows()), 2)
+        self.assertIn('memory/CONTEXT.md was NOT rebuilt (ImportError: no cv2 here)', r.stderr)
+
     def test_a_job_without_music_is_logged(self):
         job = {k: v for k, v in JOB.items() if k != 'music'}
         self.assertEqual(self.run_script(job).returncode, 0)

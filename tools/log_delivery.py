@@ -60,5 +60,8 @@ with open(p, 'w', encoding='utf-8') as f: f.write(''.join(lines))
 memory.log_reel(dict(date=a.date, title=title, brand=a.brand, lang='en', template=job['template'], hook=job['hook'],
                      duration=job['duration'], notes=(f'music {music}. ' + a.notes).strip(),
                      headlines=headlines))
-subprocess.run([sys.executable, os.path.join(HERE, 'memory.py'), 'context'], check=False, capture_output=True)
+r = subprocess.run([sys.executable, os.path.join(HERE, 'memory.py'), 'context'], check=False, capture_output=True, text=True, errors='replace')
 print('logged', title, job['hook'])
+if r.returncode:   # this failure used to be swallowed, leaving the CONTEXT.md agents read first without this reel and nobody told
+    why = (r.stderr.strip().splitlines() or [f'exit {r.returncode}'])[-1]
+    print(f'memory/CONTEXT.md was NOT rebuilt ({why}): fix that, then run python3 tools/memory.py context', file=sys.stderr)
