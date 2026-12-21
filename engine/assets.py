@@ -40,7 +40,8 @@ def _hex(h: str) -> tuple[int, ...]:
 def icon(theme: str, n: int = 0, size: int = 128, tint: str | None = None) -> np.ndarray:
     """The n-th icon of `theme` (n wraps round the theme's icons) as a size x size RGBA uint8 array. An SVG icon is
     converted once to a 512 px PNG next to the icons (cairosvg, else rsvg-convert). `tint` ('#RRGGBB') recolours the
-    icon and keeps its alpha. Raises FileNotFoundError when the theme has no icons or an SVG cannot be converted."""
+    icon and keeps its alpha. Raises FileNotFoundError when the theme has no icons or an SVG cannot be converted.
+    Results are cached and every call with the same arguments gets the same array: copy it before drawing on it."""
     fs = files('icon', theme)
     if not fs: raise FileNotFoundError(f'no icons for theme "{theme}" in {LIB} - run tools/magnific_library.py pull')
     src = fs[n % len(fs)]; png = src.replace(os.sep + 'icons' + os.sep, os.sep + 'icons_png512' + os.sep)[:-4] + '.png'
@@ -60,7 +61,8 @@ def icon(theme: str, n: int = 0, size: int = 128, tint: str | None = None) -> np
 
 
 def image(kind_theme: str, n: int = 0) -> np.ndarray:
-    """The n-th jpg/png of a 'kind/theme' reference such as 'vectors/tech-bg' as an H x W x 3 float32 array (0..255)."""
+    """The n-th jpg/png of a 'kind/theme' reference such as 'vectors/tech-bg' as an H x W x 3 float32 array (0..255); n wraps
+    round, as in icon()."""
     kind, theme = kind_theme.split('/', 1); kind = kind.rstrip('s')
     fs = [f for f in files(kind, theme) if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
     if not fs: raise FileNotFoundError(f'no {kind_theme} images in {LIB}')
