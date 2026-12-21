@@ -1,11 +1,11 @@
 """Tests for the pure helpers in engine/template_styles_b.py (templates /temp-8 ... /temp-16): pop, squeeze, rrect, blob_page and the
-small StylesB methods that need no frames or fonts (_cache, zone_of, word_for, _t8_zoom).
+StylesB methods that need no video or fonts (_cache, zone_of, word_for, _t8_zoom, fit, crop_card, _t11_layout).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need numpy, OpenCV and Pillow, but no fonts, video or ffmpeg: outline_text() and the tN_talk / tN_scene methods draw text or
-read the A-roll, so they are not run. StylesB is tried on a small stand-in object that has only the job, words and headlines a method
+read the A-roll, so they are not run. fit(), crop_card() and _t11_layout() get a made-up frame instead of the A-roll. StylesB is tried on a small stand-in object that has only the job, words and headlines a method
 reads (the word and headline lookups are the real ones from template_render.Reel).
 """
 import os, sys, unittest
@@ -198,6 +198,66 @@ class ZoneOf(unittest.TestCase):
         z = Stand_in(face=self.FACE).zone_of(1, 0, 0)
         self.assertEqual((z.cx, z.cy), (500, 250))
         self.assertEqual((z.rx, z.ry), (200 + 24, 150 + 24))                  # half the width and height plus the 24 px margin
+
+
+class Framed(sb.StylesB):
+    """A Reel stand-in for the layouts that crop the A-roll: a flat grey frame with one white patch, and a grade that changes nothing."""
+    FACE = {'cap_top': 600, 'chin': 900, 'x0': 340, 'x1': 740}
+    spec = {'grade': {}}
+
+    def __init__(self, patch):
+        self.job = {'face': self.FACE}
+        self.frame = np.full((H, W, 3), 100.0, np.float32)
+        x0, y0, x1, y1 = patch; self.frame[y0:y1, x0:x1] = 200.0
+
+    def shifted(self, t):
+        return self.frame
+
+
+class Fit(unittest.TestCase):
+    def setUp(self):
+        self.canvas, self.zone = Framed((440, 600, 640, 640)).fit(0.0, 0.5, 700)     # half size, cap top at y 700: x 270..810, y 400..1360
+
+    def test_the_top_of_his_cap_lands_on_cap_y(self):
+        np.testing.assert_allclose(self.canvas[705:715, 500:580], 200.0, atol=1)
+        np.testing.assert_allclose(self.canvas[730:740, 500:580], 100.0, atol=1)
+
+    def test_around_the_picture_is_the_darkened_blur_and_its_sides_and_top_are_feathered(self):
+        np.testing.assert_allclose(self.canvas[1700, 100], 55.0, atol=1)             # 100 * 0.55
+        for y, x in ((1000, 270), (400, 540)):                                       # the first column and row of the picture
+            np.testing.assert_allclose(self.canvas[y, x], 55.0, atol=1)
+        np.testing.assert_allclose(self.canvas[1000, 330], 100.0, atol=1)            # 60 px in from the side
+
+    def test_the_face_zone_is_the_job_face_at_that_scale(self):
+        self.assertAlmostEqual(self.zone.cx, 540)
+        self.assertAlmostEqual(self.zone.cy, (700 + 850) / 2)                        # cap top 700, chin 400 + 900 * 0.5
+        self.assertEqual((self.zone.rx, self.zone.ry), (100 + 24, 75 + 24))
+
+
+class CropCard(unittest.TestCase):
+    def test_the_card_is_the_region_scaled_to_w_and_k_is_that_scale(self):
+        card, k = Framed((0, 0, 0, 0)).crop_card(0.0, 180, 440, 900, 1150, 360)
+        self.assertEqual((k, card.shape), (0.5, (355, 360, 4)))
+        self.assertEqual(int(card[0, 0, 3]), 0)                                      # rounded corner
+        self.assertEqual(card[177, 180].tolist(), [100, 100, 100, 255])
+
+    def test_a_border_and_a_label_strip_make_it_wider_and_taller_in_the_border_colour(self):
+        green = (60, 200, 90, 255)
+        card, _ = Framed((0, 0, 0, 0)).crop_card(0.0, 180, 440, 900, 1150, 360, border=3, border_col=green, label_h=80)
+        self.assertEqual(card.shape, (355 + 6 + 80, 366, 4))
+        self.assertEqual(card[180, 1].tolist(), list(green))
+        self.assertEqual(card[400, 183].tolist(), list(green))
+
+
+class T11Layout(unittest.TestCase):
+    def test_the_card_stands_on_y_1250_and_the_face_zone_follows_his_face_into_it(self):
+        reel = Framed((510, 720, 570, 780))                                          # a patch at the centre of the face, (540, 750)
+        canvas = np.zeros((H, W, 3), np.float32)
+        zone = reel._t11_layout(canvas, 0.0)
+        self.assertGreater(float(canvas[1248, 540].sum()), 0)
+        self.assertEqual(float(canvas[1251:].max()), 0.0)
+        np.testing.assert_allclose(canvas[int(zone.cy), int(zone.cx)], 200.0, atol=1)
+        self.assertAlmostEqual(zone.rx, 200 * 600 / 720 + 24, places=3)
 
 
 class WordFor(unittest.TestCase):
