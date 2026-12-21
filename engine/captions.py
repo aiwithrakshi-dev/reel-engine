@@ -57,7 +57,8 @@ FUNC = {'and', 'the', 'a', 'an', 'to', 'of', 'in', 'on', 'is', 'are', 'for', 'wi
 
 def chunk_words(words: Sequence[tuple[str, float, float]], max_words: int = 5, max_chars: int = 30, gap: float = 0.25, min_dur: float = 0.45) -> list[Chunk]:
     """words: [(text, start, end)] reel seconds -> chunks [{'words': [...], 'start', 'end', 'text'}].
-    Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line)."""
+    Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line). A chunk shorter than min_dur seconds
+    stays on screen until it is min_dur long, or until the next chunk starts if that comes first."""
     chunks, cur = [], []
     def flush() -> None:
         """Close the chunk being built: turn the words in `cur` into one chunk (start of the first word, end of the last) and empty `cur`."""
@@ -77,7 +78,7 @@ def chunk_words(words: Sequence[tuple[str, float, float]], max_words: int = 5, m
         cur.append((text, float(w[1]), float(w[2])))
         if STOP_END.search(text): flush()
     flush()
-    for a, b in zip(chunks, chunks[1:]):           # hold each chunk until the next starts (no flicker), min duration
+    for a, b in zip(chunks, chunks[1:]):           # stretch a short chunk to min_dur, but never into the next one (the last is left as it is)
         a['end'] = max(a['end'], min(b['start'], a['start'] + min_dur))
     return chunks
 
@@ -174,7 +175,10 @@ def _over(canvas: np.ndarray, lay: np.ndarray, cx: float, y_bottom: float, scale
 KEY_HINT = re.compile(r'(\d|^[A-Z][a-z]+[A-Z]|free|new|now|stable|beta|days|weeks|every|all|same|fix|drop|build|prompt|agent|plan|save)', re.I)
 
 def pick_key(words: Sequence[str]) -> int:
-    """Which word of a chip caption gets the red box: digits / product names / power words, else the longest."""
+    """Index of the word of a chip caption that gets the red box: the highest score of 0.1 per character, +2 for a KEY_HINT
+    match, +1 for a leading capital; the first wins a tie. Because KEY_HINT is compiled with re.I, its CamelCase branch
+    matches any word that starts with three letters, so most words get the +2 and a short capitalised word ('The') can beat
+    a longer lower-case one. A chunk can set its own word with chunk['key']."""
     best, bs = 0, -1
     for i, w in enumerate(words):
         s = len(w) * 0.1 + (2 if KEY_HINT.search(w) else 0) + (1 if w[:1].isupper() else 0)
