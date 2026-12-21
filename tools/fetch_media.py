@@ -19,6 +19,8 @@ ap = argparse.ArgumentParser(); ap.add_argument('url', help='product page or blo
 ap.add_argument('--max', type=int, default=12, help='keep at most this many files (default 12, at least 1)')
 ap.add_argument('--minw', type=int, default=700, help='drop images and videos narrower than this many pixels (default 700)'); ap.add_argument('--videos', action='store_true', help='videos only')
 ap.add_argument('--start', type=int, default=0, help='first file index (append to an existing folder)'); a = ap.parse_args()
+# curl fetches shop.com/post all the same, but a link such as /img/a.jpg cannot be resolved against it: the run ended "0 files"
+if not re.match(r'https?://', a.url, re.I): ap.error(f'url must start with https:// or http:// (got {a.url!r})')
 if a.max < 1: ap.error('--max must be at least 1')
 if a.start < 0: ap.error('--start cannot be negative: it is the number of the first file (m00, m01, ...)')
 try: import numpy as np, cv2   # imported after the arguments, so --help and a usage error work without OpenCV

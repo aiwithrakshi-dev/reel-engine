@@ -171,6 +171,11 @@ class Run(unittest.TestCase):
         code, out, _ = self.run_fetch('--videos')
         self.assertEqual(code, 0); self.assertTrue(out.startswith('0 files ->')); self.assertEqual(self.fetched(), [PAGE_URL])
 
+    def test_a_url_without_http_is_refused_before_anything_is_fetched(self):
+        r = subprocess.run([sys.executable, FETCH, 'shop.test/blog/post', self.out], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2); self.assertIn("url must start with https:// or http:// (got 'shop.test/blog/post')", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
     def test_a_page_that_cannot_be_fetched_stops_with_the_reason(self):
         del self.routes[PAGE_URL]
         code, _, err = self.run_fetch()
