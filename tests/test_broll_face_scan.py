@@ -155,6 +155,11 @@ class Run(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn('-> black/ended frames at [2.0, 2.1', out); self.assertIn('-> faces at [0.0, 0.25, 0.5', out); self.assertNotIn('np.float64', out)
         self.assertIn('FACE SCAN 2 window(s)', out)
 
+    def test_an_upper_case_extension_is_still_scanned_as_a_clip(self):     # it was read as a still: "cannot read this image"
+        clip = self.clip([200] * 20, name='IMG_0012.MP4')
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 1, 'image': clip}]))
+        self.assertEqual(code, 1); self.assertIn('-> faces at [0.0, 0.25, 0.5, 0.75]', out); self.assertNotIn('cannot read', out)
+
     def test_a_window_longer_than_the_clip_is_flagged_as_ended(self):
         clip = self.clip([100] * 10)                                      # 1 s of mid-grey, no face
         code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 3, 'image': clip}]))

@@ -76,7 +76,7 @@ for rd in sys.argv[1:]:
             img = source(ref)
             if img is None:                               # don't let a window that was never scanned pass as CLEAN
                 flag += 1; print(f'{os.path.basename(rd)}  {ref}  -> not scanned: not found (as a file or in the asset library)'); continue
-            if img.endswith(('.mp4', '.mov', '.webm')):
+            if img.lower().endswith(('.mp4', '.mov', '.webm')):   # lower(): phone and camera clips are often IMG_0012.MOV
                 cap = cv2.VideoCapture(img); fps = cap.get(5) or 30
                 for t in np.arange(0, du, 0.25):
                     cap.set(1, int((c.get('in', 0) + t) * fps)); ok, f = cap.read()
