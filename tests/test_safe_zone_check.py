@@ -239,6 +239,20 @@ class MainSheets(unittest.TestCase):
             self.assertEqual(code, 'no frames could be read from reel.mp4, so no sheet was written')
             self.assertEqual(self.sheets(tmp), [])
 
+    def test_an_out_path_that_is_a_file_is_one_line_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, 'sheets'), 'w').close()
+            code, _ = self.run_main(tmp, 1)
+            self.assertTrue(str(code).startswith(f"cannot use --out {os.path.join(tmp, 'sheets')} as the sheet folder: "), code)
+
+    def test_a_video_that_cannot_be_read_leaves_no_folder_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, 'sheets')
+            with mock.patch.object(sys, 'argv', ['safe_zone_check.py', 'nope.mp4', '--out', out]), \
+                 mock.patch.object(sz, 'probe', side_effect=SystemExit('cannot read nope.mp4')), self.assertRaises(SystemExit):
+                sz.main()
+            self.assertFalse(os.path.exists(out))
+
     def test_a_video_that_is_not_1080_by_1920_is_warned_about_but_still_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
             code, out = self.run_main(tmp, 1, size=(720, 1280))

@@ -95,8 +95,11 @@ def main() -> None:
     ap.add_argument("--cols", type=above_zero(int), default=12, help="frames per row on each contact sheet (default 12)")
     ap.add_argument("--rows", type=above_zero(int), default=6, help="rows of frames on each contact sheet (default 6)")
     a = ap.parse_args()
-    os.makedirs(a.out, exist_ok=True)
-    info = probe(a.video)
+    info = probe(a.video)   # before the folder is made, so a video that cannot be read leaves no empty folder behind
+    try:
+        os.makedirs(a.out, exist_ok=True)
+    except OSError as e:
+        sys.exit(f"cannot use --out {a.out} as the sheet folder: {e.strerror or e}")
     s = info["streams"][0]
     if (s["width"], s["height"]) != (W, H):
         print(f"WARNING: video is {s['width']}x{s['height']}, expected {W}x{H} (scaled for the check)")
