@@ -37,6 +37,8 @@ if isinstance(job['words'], str):
     try: words = read_json(job['words'])
     except (OSError, ValueError) as e: sys.exit(f"{rd}/job.json: the words file {job['words']} cannot be read ({e}): nothing was audited")
 else: words = job['words']
+try: spans = [(float(w[1]), float(w[2])) for w in words]   # a row without both times was an IndexError after the mix was rebuilt
+except (IndexError, KeyError, TypeError, ValueError): sys.exit(f"{rd}/job.json: words must be [[word, start, end], ...] with start and end in seconds: nothing was audited")
 qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exist_ok=True)
 build_audio(job, spec, os.path.join(st, 'mix_check.wav'), stems_dir=st)
 
@@ -59,8 +61,7 @@ def mom(y: np.ndarray, hop: float = 0.1, win: float = 0.4) -> np.ndarray:
 
 # speech mask from the job's words (reel time), merged across short gaps
 iv = []
-for w in words:
-    s, e = float(w[1]), float(w[2])
+for s, e in spans:
     if iv and s - iv[-1][1] < 0.25: iv[-1][1] = max(iv[-1][1], e)
     else: iv.append([s, e])
 Mv, Mm, Ms = mom(vo), mom(mu), mom(sx)

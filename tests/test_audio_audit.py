@@ -4,11 +4,11 @@ a folder without job.json, or a machine without ffmpeg.
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-audio_audit.py is a script (importing it would start an audit), so each test runs it as a program with `subprocess`. Nothing but
-the standard library is needed: every exit tested here comes before the script imports NumPy, soundfile and pyloudnorm, and before
-it rebuilds any audio.
+audio_audit.py is a script (importing it would start an audit), so each test runs it as a program with `subprocess`. The exits in
+EarlyExits come before the script imports NumPy, soundfile and pyloudnorm and need only the standard library; WordRows needs those
+libraries (it is skipped without them). No test rebuilds any audio.
 """
-import json, os, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 SCRIPT = os.path.join(ROOT, 'tools', 'audio_audit.py')
@@ -45,6 +45,18 @@ class EarlyExits(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stderr.strip(), 'ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'qc')))
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ('numpy', 'soundfile', 'pyloudnorm', 'cv2')), 'needs the audio and video libraries')
+class WordRows(unittest.TestCase):
+    def test_a_word_without_both_times_stops_before_the_mix_is_rebuilt(self):
+        job = {'duration': 3, 'template': 1, 'words': [['hi', 0.2]], 'vo': 'vo.wav', 'music': 'music.wav'}
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, 'job.json'), 'w', encoding='utf-8') as f: json.dump(job, f)
+            r = run_script(tmp)
+            self.assertFalse(os.path.exists(os.path.join(tmp, 'qc')))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('words must be [[word, start, end], ...]', r.stderr)
 
 
 if __name__ == '__main__':
