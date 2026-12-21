@@ -70,6 +70,10 @@ class Islands(TempDir):
             self.assertAlmostEqual(r1 - r0, b - a, places=6)          # an island keeps its length on the reel
             if nxt: self.assertAlmostEqual(nxt[2], r1, places=6)      # islands are butted: no gap on the reel
 
+    def test_a_span_that_ends_before_it_starts_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r'span \(7, 5\) ends before it starts'):
+            load_islands(self.path('isl.json', '[[0, 2], [7, 5], [8, 9]]'))
+
     def test_no_islands_file(self):
         self.assertIsNone(load_islands(None))
         self.assertIsNone(load_islands(''))
