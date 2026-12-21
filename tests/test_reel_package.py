@@ -422,6 +422,28 @@ class JobCheck(MainChecks):
             self.run_job(json.dumps(JobProblems.JOB))
 
 
+class SameFileCheck(MainChecks):
+    """An input that is already the file the package would write is refused before anything is copied."""
+
+    def test_video_thumb_or_qc_already_at_their_place_in_out_stop_up_front(self):
+        from PIL import Image
+        os.makedirs(self.out)
+        for flag, name in (('video', 't_60fps.mp4'), ('thumb', 't_thumbnail.jpg'), ('qc', 'qc_report.md')):
+            with self.subTest(flag=flag):
+                path = os.path.join(self.out, name)
+                if flag == 'thumb': Image.new('RGB', (1080, 1920)).save(path)
+                else: _write(path, 'x')
+                code, err, _ = self.run_main(self.probe(stdout='12.5\n', code=0), f'--{flag}', path)   # a repeated --video replaces the first one
+                self.assertEqual(code, 2); self.assertIn(f'--{flag} {path} is the file the package itself writes in --out', err)
+                os.remove(path)
+
+    def test_a_qc_report_from_another_folder_is_fine_even_when_out_already_has_one(self):
+        os.makedirs(self.out); _write(os.path.join(self.out, 'qc_report.md'), 'old')
+        qc = os.path.join(self.dir, 'qc_report.md'); _write(qc, 'new')
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0), '--qc', qc)
+
+
 class FileHelpers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name

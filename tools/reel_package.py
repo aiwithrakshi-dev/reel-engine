@@ -217,10 +217,16 @@ def main() -> None:
         found = job_problems(job)   # the rest of the job is read only after the video is copied and the thumbnails are made
         if found: ap.error(f"--job {a.job} cannot be used for the timeline Doc: {'; '.join(found[:5])}" + (f' (and {len(found) - 5} more)' if len(found) > 5 else ''))
     else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
-    n = int(job['template']); spec = TEMPLATES[n]; os.makedirs(a.out, exist_ok=True); slug = slugify(a.title)
-    vid = os.path.join(a.out, f'{slug}_60fps.mp4'); shutil.copy(a.video, vid)
-    if not job.get('duration'): job['duration'] = dur
+    n = int(job['template']); spec = TEMPLATES[n]; slug = slugify(a.title)
+    vid = os.path.join(a.out, f'{slug}_60fps.mp4')
     th, tg = os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg')
+    # an input that already sits where the package writes its copy used to end in shutil.SameFileError: --qc only at the very
+    # end, after the 4K master, leaving no manifest.json
+    for flag, src, dest in (('video', a.video, vid), ('thumb', a.thumb, th), ('qc', a.qc, os.path.join(a.out, 'qc_report.md'))):
+        if src and os.path.exists(dest) and os.path.samefile(src, dest):
+            ap.error(f'--{flag} {src} is the file the package itself writes in --out: give it from another folder, or choose another --out')
+    os.makedirs(a.out, exist_ok=True); shutil.copy(a.video, vid)
+    if not job.get('duration'): job['duration'] = dur
     if a.thumb: shutil.copy(a.thumb, th); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', th, '-vf', 'crop=1080:1440:0:240', tg], check=True)
     else:
         t = a.thumb_t if a.thumb_t is not None else (job['headlines'][-1]['big_t'] + 0.6 if job.get('headlines') else dur * 0.4)
