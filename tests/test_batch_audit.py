@@ -134,3 +134,18 @@ class MissingTools(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(reel, 'qc')))   # nothing was made
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stderr.strip(), 'ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
+
+
+class SceneCheck(unittest.TestCase):
+    """A scene the audit cannot place (no t0 / t1, or an earlier clip with no dur) is refused before any tool is run."""
+
+    def test_a_scene_without_times_stops_the_audit_in_one_line(self):
+        for scenes in ([{'t0': 0}], [{'t0': 0, 't1': 2, 'clips': [{}, {'dur': 1}]}], 'intro'):
+            job = {'words': [], 'hook': 'zoom_punch', 'scenes': scenes, 'face': {'x0': 0, 'x1': 1, 'cap_top': 0, 'chin': 1}}
+            with self.subTest(scenes=scenes), tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, 'job.json'), 'w', encoding='utf-8') as f: json.dump(job, f)
+                with open(os.path.join(tmp, 'reel.mp4'), 'wb') as f: f.write(b'x')
+                r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), tmp], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn('every scene needs t0 and t1', r.stderr)
+                self.assertFalse(os.path.exists(os.path.join(tmp, 'qc')))

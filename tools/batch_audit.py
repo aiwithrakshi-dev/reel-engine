@@ -25,6 +25,10 @@ if not isinstance(job, dict): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')}
 lack = [k for k in ('words', 'hook', 'face', 'scenes') if k not in job]
 if isinstance(job.get('face'), dict): lack += [f'face.{k}' for k in ('x0', 'x1', 'cap_top', 'chin') if k not in job['face']]
 if lack: sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} has no {', '.join(lack)}: nothing was audited")
+# the scenes' times are read only after qc_audit and Whisper: a scene without t0 / t1 used to be a KeyError after minutes of work
+if not (isinstance(job['scenes'], list) and all(isinstance(s_, dict) and 't0' in s_ and 't1' in s_
+                                                and all('dur' in c_ for c_ in s_.get('clips', [])[:-1]) for s_ in job['scenes'])):
+    sys.exit(f"{os.path.join(sys.argv[1], 'job.json')}: every scene needs t0 and t1, and every clip but a scene's last a dur: nothing was audited")
 for tool in ('ffprobe', 'ffmpeg'):   # qc_audit.py runs both and the dialogue check runs ffmpeg: a missing one used to be a FileNotFoundError traceback, after the slow qc_audit step
     if not shutil.which(tool): sys.exit(f'{tool} is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
 import numpy as np, cv2
