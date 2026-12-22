@@ -114,6 +114,13 @@ class MainFiles(unittest.TestCase):
         self.assertIn(f'file not found: --post {gone}', err.getvalue())
         self.assertFalse(os.path.exists(self.out))
 
+    def test_an_out_that_is_a_file_or_sits_under_one_is_one_usage_line_and_the_thumbnail_step_is_never_reached(self):
+        with open(self.out, 'w') as f: f.write('x')                       # a file where the folder should be
+        for out in (self.out, os.path.join(self.out, 'sub')):
+            self.out = out
+            code, err = self.run_main()                                    # Stop would be raised if the thumbnail step were reached
+            self.assertEqual(code, 2); self.assertIn('is not a folder I can write into', err)
+
     def test_every_missing_file_is_listed_in_one_message(self):
         v, t = os.path.join(self.dir, 'v.mp4'), os.path.join(self.dir, 't.jpg')
         _, err = self.run_main(v, '--thumb', t)

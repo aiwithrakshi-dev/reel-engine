@@ -188,7 +188,9 @@ def main() -> None:
     post = read_post(a.post, ('slug',) + POST_KEYS, ap.error)
     gone = missing_tools(post, a.no_4k)   # before --out is made: a missing ffmpeg / node / soffice used to be a traceback that left a half-built folder
     if gone: ap.error(f"{', '.join(gone)} not installed or not on PATH: run tools/doctor.py to see what is missing")
-    os.makedirs(a.out, exist_ok=True); slug = post['slug']; res = {}
+    try: os.makedirs(a.out, exist_ok=True)   # a file where the folder should be (or in its path) used to end in a FileExistsError / NotADirectoryError traceback
+    except OSError as e: ap.error(f"--out {a.out!r} is not a folder I can write into ({e.strerror}): give a folder name")
+    slug = post['slug']; res = {}
     th, tg = (os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg'))
     thumbnail(a.video, th, tg, a.thumb_t, a.thumb); res['thumbnail'] = th
     if post.get('thumb_title'): title_overlay(th, post['thumb_title'], post.get('thumb_sub'), tg)
