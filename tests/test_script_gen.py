@@ -691,6 +691,16 @@ class Main(TempDir):
         self.assertEqual(next(c for c in plan['checks'] if c[0].startswith('Every headline typed'))[1:], [False, '1 too tight'])
         self.assertIn('Every headline typed >= 0.25 s before its scene changes', out.split('FIX:')[1])
 
+    def test_an_out_that_is_a_file_or_sits_under_one_is_one_usage_line_not_a_traceback(self):
+        import script_gen
+        afile = self.path('afile', 'x')
+        for out in (afile, os.path.join(afile, 'plan')):
+            err = io.StringIO()
+            argv = ['script_gen.py', '--words', self.good_words(), '--out', out, '--hook', 'neg_flash']
+            with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                script_gen.main()
+            self.assertEqual(cm.exception.code, 2); self.assertIn('is not a folder I can write the plan into', err.getvalue())
+
     def test_a_missing_words_file_is_named_not_a_traceback(self):
         gone = os.path.join(self.dir, 'gone.json')
         code, _, err = self.run_main('--words', gone)
