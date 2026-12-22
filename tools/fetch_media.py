@@ -63,7 +63,8 @@ seen = set(); urls = []
 for c in cands:
     u = urllib.parse.urljoin(a.url, html.unescape(c))
     k = re.sub(r'\?.*$', '', u)
-    if k in seen or any(x in k.lower() for x in ('logo', 'favicon', 'icon', 'avatar', 'sprite', 'pixel', 'badge')): continue
+    # only the path is looked at: the host name is not a file name, and "siliconangle.com" or "pixelmator.com" would lose every image
+    if k in seen or any(x in urllib.parse.urlparse(k).path.lower() for x in ('logo', 'favicon', 'icon', 'avatar', 'sprite', 'pixel', 'badge')): continue
     seen.add(k); urls.append(u)
 
 rows = []; thumbs = []

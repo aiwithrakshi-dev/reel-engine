@@ -147,6 +147,17 @@ class Run(unittest.TestCase):
         self.assertNotIn('https://shop.test/img/logo-big.jpg', urls); self.assertNotIn('https://shop.test/img/s-400.jpg', urls)
         self.assertEqual(len([u for u in urls if 'hero' in u]), 1); self.assertIn('https://shop.test/img/shot-b.jpg', urls)
 
+    def test_the_filter_for_logos_and_icons_reads_the_path_not_the_host_name(self):
+        # "icon" is in "siliconcdn.test": the old filter looked at the whole URL and dropped every image served from that host
+        rng = np.random.default_rng(7); path = os.path.join(self.dir, 'shot-c.jpg'); cv2.imwrite(path, rng.integers(0, 256, (500, 800, 3), dtype=np.uint8))
+        self.routes['https://siliconcdn.test/img/shot-c.jpg'] = path
+        page = '<html><body><img src="https://siliconcdn.test/img/shot-c.jpg"> <img src="/img/app-icon.jpg"> <img src="/img/icons/x.jpg"><!-- ' + 'x' * 3000 + ' --></body></html>'
+        self.serve(PAGE_URL, 'page.html', page.encode('utf-8'))
+        code, _, _ = self.run_fetch(); urls = self.fetched()
+        self.assertEqual(code, 0); self.assertIn('https://siliconcdn.test/img/shot-c.jpg', urls)
+        self.assertEqual([r[1] for r in self.sources()], ['https://siliconcdn.test/img/shot-c.jpg'])
+        self.assertFalse([u for u in urls if 'icon' in u.split('//', 1)[1].split('/', 1)[1]])   # a file or folder called icon is still skipped
+
     def test_an_image_narrower_than_minw_is_fetched_then_removed_and_not_recorded(self):
         self.run_fetch()
         self.assertIn('https://shop.test/img/tiny.jpg', self.fetched()); self.assertNotIn('tiny', ' '.join(r[1] for r in self.sources()))
