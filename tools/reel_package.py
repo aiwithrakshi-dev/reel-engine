@@ -225,7 +225,9 @@ def main() -> None:
     for flag, src, dest in (('video', a.video, vid), ('thumb', a.thumb, th), ('qc', a.qc, os.path.join(a.out, 'qc_report.md'))):
         if src and os.path.exists(dest) and os.path.samefile(src, dest):
             ap.error(f'--{flag} {src} is the file the package itself writes in --out: give it from another folder, or choose another --out')
-    os.makedirs(a.out, exist_ok=True); shutil.copy(a.video, vid)
+    try: os.makedirs(a.out, exist_ok=True)   # a file where the folder should be (or in its path) used to end in a FileExistsError / NotADirectoryError traceback
+    except OSError as e: ap.error(f"--out {a.out!r} is not a folder I can write the package into ({e.strerror}): give a folder name")
+    shutil.copy(a.video, vid)
     if not job.get('duration'): job['duration'] = dur
     if a.thumb: shutil.copy(a.thumb, th); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', th, '-vf', 'crop=1080:1440:0:240', tg], check=True)
     else:

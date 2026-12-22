@@ -444,6 +444,18 @@ class SameFileCheck(MainChecks):
             self.run_main(self.probe(stdout='12.5\n', code=0), '--qc', qc)
 
 
+class OutCheck(MainChecks):
+    """An --out that is a file, or sits under one, is refused before anything is copied."""
+
+    def test_an_out_that_is_a_file_or_under_a_file_is_one_usage_line_and_nothing_is_copied(self):
+        _write(self.out, 'a file where the folder should be')
+        for out in (self.out, os.path.join(self.out, 'sub')):
+            with self.subTest(out=out):
+                self.out = out
+                code, err, _ = self.run_main(self.probe(stdout='12.5\n', code=0))   # Reached (the copy) would escape as an exception
+                self.assertEqual(code, 2); self.assertIn('is not a folder I can write the package into', err)
+
+
 class FileHelpers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
