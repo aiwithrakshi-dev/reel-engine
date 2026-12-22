@@ -327,6 +327,19 @@ class IgCaption(unittest.TestCase):
         self.assertNotIn('#google', tags)          # a capitalised name inside a sentence, but on the skip list
         self.assertNotIn('#40', tags)
 
+    def test_line_two_does_not_repeat_the_second_sentence_that_line_one_already_has_when_there_are_few_headlines(self):
+        # with 4 or fewer headlines the middle (sentences 3 .. n-2) is empty, and line 2 fell back to sentences 2 .. n
+        for n in (3, 4):
+            out = self.lines(n=n)
+            self.assertEqual(out[0].count('It beats Claude'), 1); self.assertNotIn('It beats Claude', out[1], n)
+            self.assertTrue(out[1].startswith('Sources say Google changed the context window'), n)
+        self.assertEqual(self.lines(n=4)[1], 'Sources say Google changed the context window You can try it inside Android Studio today for free.')
+        self.assertEqual(self.lines(n=5)[1], 'Sources say Google changed the context window.')        # 5 or more: the middle sentences, as always
+        self.assertEqual(self.lines(n=6)[1], 'Sources say Google changed the context window You can try it inside Android Studio today for free.')
+
+    def test_with_two_headlines_there_is_nothing_new_for_line_two_so_it_repeats_the_second(self):
+        self.assertEqual(self.lines(n=2)[1], 'It beats Claude and GPT on code tests.')
+
     def test_with_few_keywords_the_generic_tags_fill_in(self):
         plan = {'headlines': [{'sentence': 'it is quick', 'big': 'quick'}, {'sentence': 'so is this', 'big': '2026'}], 'energy': 'medium', 'chest_row': []}
         self.assertEqual(ig_caption(plan, []).split('\n')[5], '#quick #aitools #ai #aiwithrakshith')

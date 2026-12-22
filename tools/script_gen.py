@@ -305,7 +305,7 @@ def ig_caption(plan: dict[str, Any], words: list[Word]) -> str:
         x = x.strip().rstrip(' ,;')
         return (x[0].upper() + x[1:] + ('' if x[-1:] in '.!?' else '.')) if x else x
     line1 = tidy(' '.join(sents[:2])).rstrip('.') + (' 🤯' if plan['energy'] == 'high' else '')
-    rest = sents[2:-2] or sents[1:]
+    rest = sents[2:-2] or sents[2:] or sents[1:]     # with 4 or fewer headlines the middle is empty: take what follows line 1, not sentence 2 again
     line2 = tidy(' '.join(rest[:2])); line3 = tidy(max(rest[2:] or [''], key=len))
     cta = next((c for c in plan['chest_row'] if c['type'] == 'cta_card'), None)
     line4 = (f'Comment "{cta["text"]}" and I\'ll send it to you 👇' if cta else 'Save this and send it to someone who needs it 👇') + ' · Sources: <official source> · not sponsored'
