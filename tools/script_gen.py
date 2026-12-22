@@ -201,6 +201,43 @@ def recent_hooks(log_path: str | None, n: int = 5) -> list[str]:
 
 
 # ------------------------------------------------------------------ plan
+def retime(heads: list[dict[str, Any]], cutaways: list[dict[str, Any]], end_t: float) -> None:
+    """Set typed_t (one frame per letter after the big word starts, then 2 frames), scene_change_t (the next label or cutaway, else the end), hold
+    and ok on each headline, and its `fix` hint when the hold is under 0.25 s; a hint left from an earlier call is removed when the hold now passes."""
+    for n, h in enumerate(heads):
+        letters = len(re.sub(r'\W', '', h['big']))
+        h['typed_t'] = round(h['big_t'] + (letters - 1) / FPS30 + 2 / FPS30, 2)
+        nxt = heads[n + 1]['label_t'] if n + 1 < len(heads) else end_t
+        nxt_cut = min([c['t0'] for c in cutaways if c['t0'] > h['big_t']] + [nxt])
+        h['scene_change_t'] = round(nxt_cut, 2); h['hold'] = round(nxt_cut - h['typed_t'], 2)
+        h['ok'] = h['hold'] >= 0.25; h.pop('fix', None)
+        if not h['ok']: h['fix'] = 'shorten the big word or move the next cut later (needs hold >= 0.25 s)'
+
+
+def headline_checks(heads: list[dict[str, Any]], chest: list[dict[str, Any]], devices: list[dict[str, Any]], cutaways: list[dict[str, Any]],
+                    end_t: float) -> list[tuple[str, bool, str]]:
+    """The three plan checks that depend on the headlines: hook text in the first second, something new on screen every 3 s, every headline
+    typed 0.25 s before its scene changes. The fallback "comment" card (head 'cta') is not counted as an event."""
+    events = [t for h in heads for t in (h['label_t'], h['big_t'])]
+    events += [c['t'] for c in chest if c.get('head') != 'cta'] + [d['t'] for d in devices] + [c['t0'] for c in cutaways] + [0.0]
+    events = sorted(set(round(e, 2) for e in events if e is not None))
+    gaps = [(round(b - a2, 2), a2) for a2, b in zip(events, events[1:] + [end_t])]
+    worst = max(gaps) if gaps else (0, 0)
+    first_text = heads[0]['big_t'] if heads else None
+    return [
+        ('Hook text on screen in the first 1.0 s', first_text is not None and heads[0]['label_t'] <= 1.0, f"first label {heads[0]['label_t'] if heads else '-'} s, big word {first_text} s"),
+        ('Something changes on screen at least every 3 s', worst[0] <= 3.0, f'longest still stretch {worst[0]} s at {worst[1]} s'),
+        ('Every headline typed >= 0.25 s before its scene changes', all(h['ok'] for h in heads), f"{sum(not h['ok'] for h in heads)} too tight"),
+    ]
+
+
+def refresh_after_review(plan: dict[str, Any]) -> None:
+    """Redo what depends on the headlines after `interactive` changed them: each headline's typing time, hold and fix hint, and the first three
+    checks. (A longer big word is typed later, so a hold that passed can now be too tight; a dropped headline leaves a longer still stretch.)"""
+    retime(plan['headlines'], plan['cutaways'], plan['end_t'])
+    plan['checks'][:3] = headline_checks(plan['headlines'], plan['chest_row'], plan['jump_cut_devices'], plan['cutaways'], plan['end_t'])
+
+
 def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespace) -> dict[str, Any]:
     """The draft edit plan as a dict: hook, headlines (label + big word on the spoken word, with typed-by and hold times), chest-row
     items, cutaway suggestions, the effect for each jump cut, the music bed and the PASS/FIX checks. `words` is [(word, start, end)]
@@ -211,7 +248,7 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
     recent = recent_hooks(a.hook_log)
     hook = a.hook or pick_hook(energy, recent, seed=len(words))
     sents = sentences(words, cuts, phrase_mode=(a.lang == 'kn'))
-    heads, chest, cutaways, events, used = [], [], [], [], set()
+    heads, chest, cutaways, used = [], [], [], set()
     for k, s in enumerate(sents):
         items = chest_items(s)
         tiles = [x for x in items if x[0] == 'tile']
@@ -236,35 +273,19 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
         if merged and c['t0'] <= merged[-1]['t1'] + 0.3: merged[-1]['t1'] = c['t1']; merged[-1]['suggest'] += ' + ' + c['suggest'].split(': ', 1)[1]
         else: merged.append(c)
     cutaways = merged[:max(1, int(len(heads) * 0.3))]   # ~25 % of runtime
-    # timing: typed-by and the next scene change
-    for n, h in enumerate(heads):
-        letters = len(re.sub(r'\W', '', h['big']))
-        h['typed_t'] = round(h['big_t'] + (letters - 1) / FPS30 + 2 / FPS30, 2)
-        nxt = heads[n + 1]['label_t'] if n + 1 < len(heads) else end_t
-        nxt_cut = min([c['t0'] for c in cutaways if c['t0'] > h['big_t']] + [nxt])
-        h['scene_change_t'] = round(nxt_cut, 2); h['hold'] = round(nxt_cut - h['typed_t'], 2)
-        h['ok'] = h['hold'] >= 0.25
-        if not h['ok']: h['fix'] = 'shorten the big word or move the next cut later (needs hold >= 0.25 s)'
+    retime(heads, cutaways, end_t)                # timing: typed-by and the next scene change
     devices = []
     for n, c in enumerate(cuts):
         inside = any(cw['t0'] - 0.1 <= c <= cw['t1'] + 0.1 for cw in cutaways)
         dev = 'cutaway' if inside else DEVICES[n % len(DEVICES)]
         devices.append({'t': round(c, 2), 'device': dev, 'sfx': DEVICE_SFX[dev]})
-    for h in heads: events += [h['label_t'], h['big_t']]
-    events += [c['t'] for c in chest] + [d['t'] for d in devices] + [c['t0'] for c in cutaways] + [0.0]
-    events = sorted(set(round(e, 2) for e in events if e is not None))
-    gaps = [(round(b - a2, 2), a2) for a2, b in zip(events, events[1:] + [end_t])]
-    worst = max(gaps) if gaps else (0, 0)
-    first_text = heads[0]['big_t'] if heads else None
+    head_checks = headline_checks(heads, chest, devices, cutaways, end_t)   # before the fallback CTA card below, as it always was
     if not any(c['type'] == 'cta_card' for c in chest):          # CTA anywhere in the transcript ("comment BUILD")
         for n, w in enumerate(words[:-1]):
             if clean(w[0]).lower() == 'comment':
                 chest.append({'type': 'cta_card', 'text': clean(words[n + 1][0]).upper(), 't': round(w[1], 2), 'head': 'cta'}); break
     cta = next((c for c in chest if c['type'] == 'cta_card'), None)
-    checks = [
-        ('Hook text on screen in the first 1.0 s', first_text is not None and heads[0]['label_t'] <= 1.0, f"first label {heads[0]['label_t'] if heads else '-'} s, big word {first_text} s"),
-        ('Something changes on screen at least every 3 s', worst[0] <= 3.0, f'longest still stretch {worst[0]} s at {worst[1]} s'),
-        ('Every headline typed >= 0.25 s before its scene changes', all(h['ok'] for h in heads), f"{sum(not h['ok'] for h in heads)} too tight"),
+    checks = head_checks + [
         ('Length in the 15-90 s sweet spot (3 min max)', 15 <= end_t <= 90, f'{end_t:.1f} s'),
         ('CTA in the last 25 %', bool(cta and cta['t'] >= end_t * 0.75), f"{cta['text'] if cta else 'none'}"),
         (f'Hook `{hook}` not used in the last 5 reels', hook not in recent, f'recent: {", ".join(recent) or "none"}'),
@@ -422,7 +443,7 @@ def main() -> None:
                 if not latin or not h['label'] or not re.search('[\u0C80-\u0CFF]', h['label']):
                     h['label'] = ' '.join([t for t in toks if re.search('[\u0C80-\u0CFF]', t)][:3]) or h['label']
                 h['kannada_phrase'] = ph_[0]
-    if a.interactive: interactive(plan)
+    if a.interactive: interactive(plan); refresh_after_review(plan)   # the typing times and the first three checks were worked out before the edits
     write_outputs(plan, chunks, words, a.out)
     bad = [c for c, ok, _ in plan['checks'] if not ok]
     print(f"plan written to {a.out}/ · {len(plan['headlines'])} headlines · hook {plan['hook']} · {len(chunks)} caption chunks"

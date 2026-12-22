@@ -18,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from script_gen import (read_json, load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
-                        chest_items, ig_caption, write_outputs, build_plan, interactive, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
+                        chest_items, ig_caption, write_outputs, build_plan, interactive, refresh_after_review, retime, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
 
 DAY4_ISLANDS = os.path.join(ROOT, 'examples', 'day4_android_studio', 'islands_day4.py')
 
@@ -586,6 +586,60 @@ class Interactive(unittest.TestCase):
         self.assertEqual(plan['headlines'], [])
 
 
+class RefreshAfterReview(unittest.TestCase):
+    """What main does after --interactive: the typing times and the first three checks follow the edited headlines."""
+    def plan(self):
+        words, t = [], 0.0
+        for text in BuildPlan.SENTENCES:
+            words += [[x, a + t, b + t] for x, a, b in sent(text)]; t = words[-1][2] + 0.3
+        return build_plan(words, None, argparse.Namespace(energy='high', hook='neg_flash', hook_log=None, lang='en', business=False, brand='global'))
+
+    def check(self, plan, name_start):
+        return next(c for c in plan['checks'] if c[0].startswith(name_start))
+
+    def test_a_longer_big_word_is_typed_later_and_can_make_its_hold_too_tight(self):
+        plan = self.plan(); h = plan['headlines'][0]; hold = h['hold']
+        self.assertTrue(h['ok']); self.assertTrue(self.check(plan, 'Every headline typed')[1])
+        h['big'] = 'X' * 400                                       # 400 letters take over 13 s at one frame a letter
+        refresh_after_review(plan)
+        letters = len(re.sub(r'\W', '', h['big']))
+        self.assertAlmostEqual(h['typed_t'], h['big_t'] + (letters - 1) / 30 + 2 / 30, delta=0.006)   # one frame per letter, then 2 frames
+        self.assertLess(h['hold'], hold); self.assertFalse(h['ok']); self.assertIn('fix', h)
+        _, ok, detail = self.check(plan, 'Every headline typed')
+        self.assertFalse(ok); self.assertRegex(detail, r'^[1-9]\d* too tight$')
+
+    def test_a_headline_that_is_shortened_again_loses_its_fix_hint(self):
+        plan = self.plan(); h = plan['headlines'][0]; short = h['big']
+        h['big'] = 'X' * 120; refresh_after_review(plan); self.assertIn('fix', h)
+        h['big'] = short; refresh_after_review(plan)
+        self.assertTrue(h['ok']); self.assertNotIn('fix', h)
+
+    def test_the_hook_check_follows_the_first_headline_that_is_left(self):
+        plan = self.plan(); first = plan['headlines'][0]
+        self.assertTrue(self.check(plan, 'Hook text')[1])
+        first['label_t'] = 2.5; refresh_after_review(plan)          # the first label now appears after 1.0 s
+        self.assertFalse(self.check(plan, 'Hook text')[1]); self.assertIn('first label 2.5 s', self.check(plan, 'Hook text')[2])
+        plan['headlines'] = []; refresh_after_review(plan)          # all dropped: nothing is on screen
+        self.assertFalse(self.check(plan, 'Hook text')[1])
+
+    def test_a_dropped_headline_leaves_a_longer_still_stretch(self):
+        plan = self.plan(); before = float(re.search(r'stretch ([\d.]+) s', self.check(plan, 'Something changes')[2]).group(1))
+        plan['headlines'] = plan['headlines'][:1]; plan['chest_row'] = []; plan['jump_cut_devices'] = []; plan['cutaways'] = []
+        refresh_after_review(plan)
+        after = float(re.search(r'stretch ([\d.]+) s', self.check(plan, 'Something changes')[2]).group(1))
+        self.assertGreater(after, before)
+
+    def test_the_checks_that_do_not_depend_on_the_headlines_and_the_order_of_all_six_are_untouched(self):
+        plan = self.plan(); names = [c[0] for c in plan['checks']]; tail = plan['checks'][3:]
+        plan['headlines'][0]['big'] = 'CHANGED'; refresh_after_review(plan)
+        self.assertEqual([c[0] for c in plan['checks']], names); self.assertEqual(plan['checks'][3:], tail)
+
+    def test_retime_on_the_unedited_plan_changes_nothing(self):
+        plan = self.plan(); before = json.loads(json.dumps(plan))
+        retime(plan['headlines'], plan['cutaways'], plan['end_t']); refresh_after_review(plan)
+        self.assertEqual(json.loads(json.dumps(plan)), before)
+
+
 class Main(TempDir):
     """script_gen.main end to end on files in a temp folder: what it refuses before it plans, and one good run."""
 
@@ -611,6 +665,18 @@ class Main(TempDir):
         self.assertIsNone(code)
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, 'plan'))), ['captions.srt', 'edl.csv', 'edl.json', 'instagram_caption_draft.txt', 'plan.md'])
         self.assertIn('plan written to', out); self.assertIn('hook neg_flash', out)
+
+    def test_interactive_edits_are_timed_and_checked_before_the_files_are_written(self):
+        # the typing time, hold and checks used to be worked out before the review, so a much longer big word still showed "ok" in edl.json and plan.md
+        answers = ['X' * 400, '', '', '']
+        with mock.patch('builtins.input', side_effect=answers):
+            code, out, _ = self.run_main('--words', self.good_words(), '--interactive')
+        self.assertIsNone(code)
+        with open(os.path.join(self.dir, 'plan', 'edl.json'), encoding='utf-8') as f: plan = json.load(f)
+        first = plan['headlines'][0]
+        self.assertEqual(first['big'], 'X' * 400); self.assertFalse(first['ok']); self.assertIn('fix', first)
+        self.assertEqual(next(c for c in plan['checks'] if c[0].startswith('Every headline typed'))[1:], [False, '1 too tight'])
+        self.assertIn('Every headline typed >= 0.25 s before its scene changes', out.split('FIX:')[1])
 
     def test_a_missing_words_file_is_named_not_a_traceback(self):
         gone = os.path.join(self.dir, 'gone.json')
