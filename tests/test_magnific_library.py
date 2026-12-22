@@ -390,6 +390,28 @@ class PullNeedsGoogleLibraries(unittest.TestCase):
         self.assertIn('needs the Google client libraries', str(cm.exception)); self.assertIn('pip install google-api-python-client', str(cm.exception))
 
 
+class CommandLine(unittest.TestCase):
+    """The script's own argument checks, run as a program: they stop before the API key, the plan or the Drive libraries are looked at."""
+
+    def run_script(self, *args):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'magnific_library.py'), *args], capture_output=True, text=True,
+                           env={k: v for k, v in os.environ.items() if k != 'MAGNIFIC_API_KEY'})
+        return r.returncode, r.stderr
+
+    def test_a_negative_count_wait_or_zip_size_is_refused_with_the_option_and_the_value(self):
+        for args, message in ((('build', '--sleep', '-1'), '--sleep must be 0 or more seconds (got -1)'),
+                              (('build', '--max', '-1'), '--max must be 0 or more downloads (got -1)'),
+                              (('upload', '--max-mb', '0'), '--max-mb must be above 0 (got 0)'),
+                              (('upload', '--max-mb', '-3'), '--max-mb must be above 0 (got -3)')):
+            with self.subTest(args=args):
+                code, err = self.run_script(*args)
+                self.assertEqual(code, 2); self.assertIn(message, err)
+
+    def test_zero_is_fine_for_a_count_and_a_wait_so_the_next_check_the_missing_key_is_reached(self):
+        code, err = self.run_script('build', '--max', '0', '--sleep', '0')
+        self.assertIn('MAGNIFIC_API_KEY', err); self.assertNotIn('must be', err)
+
+
 class Png512(unittest.TestCase):
     """png512(): the optional 512 px PNG of a downloaded SVG icon. cairosvg and rsvg-convert are fakes, so the tests do not depend on what is installed."""
     def setUp(self):
