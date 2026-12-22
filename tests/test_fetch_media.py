@@ -135,6 +135,13 @@ class Run(unittest.TestCase):
         self.assertTrue(out.startswith('3 files ->')); self.assertIn('m03.jpg 900 x 600 https://shop.test/img/shot-b.jpg', out)
         self.assertTrue(os.path.getsize(os.path.join(self.out, 'sheet.jpg')) > 0)
 
+    def test_an_out_that_is_a_file_or_sits_under_a_file_is_one_usage_line_not_a_traceback(self):
+        afile = os.path.join(self.dir, 'afile'); open(afile, 'w').close()
+        for out in (afile, os.path.join(afile, 'media')):
+            self.out = out; code, _, err = self.run_fetch()
+            self.assertEqual(code, 2, out); self.assertNotIn('Traceback', err); self.assertIn("is not a folder I can write the media into", err)
+        self.assertFalse(os.path.exists(self.log))           # nothing was fetched
+
     def test_a_logo_is_never_fetched_a_repeat_with_a_query_is_fetched_once_and_a_srcset_gives_its_largest_rendition(self):
         self.run_fetch(); urls = self.fetched()
         self.assertNotIn('https://shop.test/img/logo-big.jpg', urls); self.assertNotIn('https://shop.test/img/s-400.jpg', urls)

@@ -25,7 +25,9 @@ if a.max < 1: ap.error('--max must be at least 1')
 if a.start < 0: ap.error('--start cannot be negative: it is the number of the first file (m00, m01, ...)')
 try: import numpy as np, cv2   # imported after the arguments, so --help and a usage error work without OpenCV
 except ImportError as e: sys.exit(f'fetch_media.py needs numpy and OpenCV ({e}): pip install -r requirements.txt')
-os.makedirs(a.out, exist_ok=True)
+# a file (or a file in the path) where the folder should be used to end in a FileExistsError / NotADirectoryError traceback
+try: os.makedirs(a.out, exist_ok=True)
+except OSError as e: ap.error(f"out {a.out!r} is not a folder I can write the media into ({e.strerror}): give a folder name")
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
 
 WHY = ''   # what the last failed get() saw (curl's message, the HTTP status or a too-small page): the page failure below prints it
