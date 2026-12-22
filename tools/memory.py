@@ -58,8 +58,8 @@ def recent_hooks(n: int = 5) -> list[str]:
     return [r.get('hook') for r in load()['reels'][:n] if r.get('hook')]
 
 
-def suggest(energy: str = 'high', recent: Iterable[str] | None = None) -> dict[str, list[str]]:
-    """What to use for the next reel, as {'templates': [up to 3], 'hooks': [up to 4], 'blocked_hooks': [...]}.
+def suggest(energy: str = 'high', recent: Iterable[str] | None = None) -> dict[str, list[int] | list[str]]:
+    """What to use for the next reel, as {'templates': [up to 3 template numbers], 'hooks': [up to 4 names], 'blocked_hooks': [names]}.
     Hooks are those of the asked energy ('high', 'medium', 'calm' or 'any') that are not in `recent` (default: the last 5
     logged reels); if none is free, any unblocked hook. Templates are those of that energy or 'medium', least used in
     the last 6 reels first."""
