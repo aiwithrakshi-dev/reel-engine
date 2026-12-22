@@ -65,7 +65,7 @@ def main() -> None:
         print('references up to date' if not bad else f'out of date: {bad}'); sys.exit(1 if bad else 0)
     for f in stale: os.remove(os.path.join(OUT, f))
     for k, v in files.items():
-        with open(os.path.join(OUT, k), 'w', encoding='utf-8') as f: f.write(v)
+        with open(os.path.join(OUT, k), 'w', encoding='utf-8') as out: out.write(v)
     print(f'wrote {len(files)} files to {OUT}')
 
 
