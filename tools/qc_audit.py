@@ -96,7 +96,8 @@ def srt_check(path: str) -> tuple[int, int]:
 def main() -> None:
     """Run every check on the video (and on the optional --tlog, --srt, --cover and --sheets inputs), write the PASS / FIX
     table to --out and print its top rows. Exits 0 when every check passes and 1 otherwise; a missing input file, an --out
-    folder that does not exist or an unreadable video stops with one line before any check runs."""
+    folder that does not exist, a --sheets that is a file or an unreadable video stops with one line before any check runs; a failed
+    safe-zone run stops with one line and no report."""
     ap = argparse.ArgumentParser(); ap.add_argument('video', help='the finished reel (MP4)')
     ap.add_argument('--tlog', nargs='*', default=[], help='the .tlog.json file(s) the render wrote, one per rendered part: checks that every headline is fully typed 0.25 s before its scene changes')
     ap.add_argument('--hook', help="name of the reel's opening hook (engine/hooks.py): checked against the newest rows of hook_log.md (see --new-reel)")
@@ -115,6 +116,8 @@ def main() -> None:
         try: Image.open(a.cover).close()
         except OSError as e: ap.error(f'--cover {a.cover} is not an image Pillow can read ({e})')
     # --out is written last, so a mistyped folder, or a folder given instead of a file name, used to end in a traceback after the whole loudness pass
+    # safe_zone_check.py makes the sheet folder itself; a file there stopped it after the whole loudness pass, and check=True made that a traceback
+    if a.sheets and os.path.exists(a.sheets) and not os.path.isdir(a.sheets): ap.error(f'--sheets {a.sheets} is a file: give a folder for the contact sheets')
     if os.path.isdir(a.out): ap.error(f'--out {a.out} is a folder: give the report file, e.g. --out {os.path.join(a.out, "qc_report.md")}')
     out_dir = os.path.dirname(os.path.abspath(a.out))
     if not os.path.isdir(out_dir): ap.error(f'--out {a.out}: the folder {out_dir} does not exist')
@@ -150,7 +153,8 @@ def main() -> None:
     if a.cover:
         im = Image.open(a.cover); chk('Cover 1080×1920 (headline + face inside the 3:4 crop y 240–1680)', im.size == (1080, 1920), f'{im.size} — check the crop by eye')
     if a.sheets:
-        subprocess.run([sys.executable, os.path.join(HERE, 'safe_zone_check.py'), a.video, '--fps', '12', '--out', a.sheets], check=True)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'safe_zone_check.py'), a.video, '--fps', '12', '--out', a.sheets])
+        if r.returncode: sys.exit(f'safe_zone_check.py failed (exit {r.returncode}; its message is above), so no QC report was written')
         chk('Safe-zone sheets written (review every frame)', True, f'{a.sheets}/safe_zone_sheet_*.png')
     ok = all(r[1] for r in R)
     L = [f'# QC report: {os.path.basename(a.video)}\n', f"**Result: {'PASS' if ok else 'FIX NEEDED'}** ({sum(r[1] for r in R)}/{len(R)} checks)\n",

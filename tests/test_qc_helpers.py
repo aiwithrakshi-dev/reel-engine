@@ -328,6 +328,13 @@ class MainInputs(TempFiles):
         self.assertEqual(code, 2)
         self.assertIn(f'--cover {cover} is not an image', err)
 
+    def test_a_sheets_folder_that_is_a_file_stops_before_any_check(self):
+        # safe_zone_check.py cannot make a folder where a file is: it used to fail after the loudness pass, as a traceback
+        sheets = self.write('x', '.txt')
+        code, err = self.run_main('--sheets', sheets)
+        self.assertEqual(code, 2)
+        self.assertIn(f'--sheets {sheets} is a file: give a folder', err)
+
     def test_a_missing_cover_is_reported_as_not_found(self):
         code, err = self.run_main('--cover', os.path.join(tempfile.gettempdir(), 'no_such_cover_for_qc_audit.png'))
         self.assertEqual(code, 2)
@@ -426,6 +433,24 @@ class MainReport(TempFiles):
     def failed(self, report):
         """The names of the checks marked FIX."""
         return sorted(n for n, (r, _) in self.rows(report).items() if r == 'FIX')
+
+    def sheets_run(self, returncode):
+        """(exit code, report or None, the call safe_zone_check got) of main() with --sheets and a fake safe_zone_check that exits `returncode`."""
+        calls = []
+        def fake(cmd, **kw):
+            calls.append(cmd); return mock.Mock(returncode=returncode)
+        with mock.patch.object(qc_audit.subprocess, 'run', fake):
+            code, report, _ = self.run_main(extra=('--sheets', os.path.join(tempfile.gettempdir(), 'qc_sheets_for_test')))
+        return code, report, calls
+
+    def test_a_safe_zone_run_that_fails_ends_in_one_line_and_no_report_not_a_traceback(self):
+        code, report, calls = self.sheets_run(1)
+        self.assertIn('safe_zone_check.py failed (exit 1', str(code)); self.assertIsNone(report); self.assertEqual(len(calls), 1)
+
+    def test_a_safe_zone_run_that_works_adds_its_check_to_the_report(self):
+        code, report, calls = self.sheets_run(0)
+        self.assertEqual(code, 0); self.assertEqual(self.rows(report)['Safe-zone sheets written (review every frame)'][0], 'PASS')
+        self.assertEqual(calls[0][calls[0].index('--fps') + 1], '12')
 
     def test_a_reel_that_meets_every_requirement_passes_and_exits_0(self):
         code, report, printed = self.run_main()
