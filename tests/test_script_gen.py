@@ -501,6 +501,14 @@ class BuildPlan(TempDir):
         self.assertEqual([(c['text'], c['head']) for c in plan['chest_row'] if c['type'] == 'tile'],
                          [('Claude', 'h2'), ('Gemini', 'h2'), ('Kimi', 'h2'), ('Grok', 'h2')])
 
+    def test_the_category_loses_one_plural_s_and_a_question_mark_but_not_the_ss_of_business_or_glass(self):
+        # the old rstrip('S?') removed every trailing S: "ANY BUSINE", "ANY GLA"
+        for said, category in (('business.', 'BUSINESS'), ('glass.', 'GLASS'), ('apps.', 'APP'), ('models?', 'MODEL')):
+            words = self.spoken(f'We tested 5 {said}', 'Claude, Gemini, Kimi, Grok all passed.', 'Nothing else was close.')
+            plan = build_plan(words, None, self.args(energy='medium'))
+            listed = next(h for h in plan['headlines'] if h['label'] == 'your pick')
+            self.assertEqual(listed['big'], f'ANY {category}', said)
+
     def test_a_list_of_names_in_the_first_sentence_has_no_headline_before_it_to_borrow_a_category_from(self):
         words = self.spoken('Claude, Gemini, Kimi, Grok all passed.', 'Nothing else was close.')
         plan = build_plan(words, None, self.args(energy='medium'))

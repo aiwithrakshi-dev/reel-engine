@@ -216,7 +216,7 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
         items = chest_items(s)
         tiles = [x for x in items if x[0] == 'tile']
         if len(tiles) >= 3 and heads:             # a list of names: tiles on the chest, big word = "ANY <category>"
-            cat = re.sub(r'^\d+\+?\s*', '', heads[-1]['big']).rstrip('S?') or 'ONE'
+            cat = re.sub(r'(?<!S)S$', '', re.sub(r'^\d+\+?\s*', '', heads[-1]['big']).rstrip('?')) or 'ONE'   # drop the '?' and one plural S, not the SS of BUSINESS / GLASS
             label, big, i, j, sc = 'your pick', f'ANY {cat}', 0, 0, 5.0
         else:
             kw = pick_keyword(s, used)
