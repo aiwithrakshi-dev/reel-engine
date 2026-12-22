@@ -353,6 +353,32 @@ class Build(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.run_build([self.job()])
 
 
+class DriveChildren(unittest.TestCase):
+    """drive_children against a stand-in Drive service that serves a folder in pages and records what it was asked."""
+    def service(self, pages):
+        calls = []
+        class Files:
+            def list(self, **kw):
+                calls.append(kw); n = int(kw['pageToken'] or 0)
+                return mock.Mock(execute=lambda: pages[n])
+        return mock.Mock(files=lambda: Files()), calls
+
+    def test_every_page_is_read_not_just_the_first_hundred(self):
+        pages = [{'files': [{'id': 'a'}, {'id': 'b'}], 'nextPageToken': '1'}, {'files': [{'id': 'c'}], 'nextPageToken': '2'}, {'files': [{'id': 'd'}]}]
+        svc, calls = self.service(pages)
+        self.assertEqual([f['id'] for f in ml.drive_children(svc, 'ROOT')], ['a', 'b', 'c', 'd'])
+        self.assertEqual([c['pageToken'] for c in calls], [None, '1', '2'])
+
+    def test_the_query_asks_for_the_folders_untrashed_children_in_big_pages_with_the_next_token(self):
+        svc, calls = self.service([{'files': []}])
+        self.assertEqual(list(ml.drive_children(svc, 'F1')), [])
+        self.assertEqual(calls[0]['q'], "'F1' in parents and trashed=false"); self.assertEqual(calls[0]['pageSize'], 1000)
+        self.assertEqual(calls[0]['fields'], 'nextPageToken,files(id,name,mimeType)')
+
+    def test_a_page_without_a_files_key_is_an_empty_folder(self):
+        svc, _ = self.service([{}]); self.assertEqual(list(ml.drive_children(svc, 'F1')), [])
+
+
 class PullNeedsGoogleLibraries(unittest.TestCase):
     """pull() reads the Drive library, so a machine without the Google client libraries gets drive_publish's pip line, not a traceback."""
 

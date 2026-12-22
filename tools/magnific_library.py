@@ -206,6 +206,17 @@ def upload(a: argparse.Namespace) -> None:
     r = dp.upload(svc, index(), 'Asset Index', root, 'text/csv', as_doc=False); print('index', r.get('webViewLink'))
 
 
+def drive_children(svc: Any, fid: str) -> Iterator[dict[str, Any]]:
+    """Yield every file and folder directly inside Drive folder `fid` ({id, name, mimeType}), page after page. files().list gives at most 100 a
+    page by default, so a folder with more files used to be pulled only in part, with no message."""
+    token = None
+    while True:
+        r = svc.files().list(q=f"'{fid}' in parents and trashed=false", fields='nextPageToken,files(id,name,mimeType)', pageSize=1000, pageToken=token).execute()
+        yield from r.get('files', [])
+        token = r.get('nextPageToken')
+        if not token: return
+
+
 def pull(a: argparse.Namespace) -> None:
     """Download the Drive library (ZIPs) into work/assets and unpack — run on any new machine before rendering."""
     sys.path.insert(0, os.path.dirname(__file__)); import drive_publish as dp
@@ -215,7 +226,7 @@ def pull(a: argparse.Namespace) -> None:
     di = _load_json(os.path.join(ROOT, 'memory', 'drive_index.json')); root = di['asset_library']['id']
     def walk(fid: str) -> Iterator[dict[str, Any]]:
         """Yield every non-folder file below Drive folder `fid` ({id, name, mimeType}), going into sub-folders."""
-        for f in svc.files().list(q=f"'{fid}' in parents and trashed=false", fields='files(id,name,mimeType)').execute().get('files', []):
+        for f in drive_children(svc, fid):
             if f['mimeType'] == dp.FOLDER: yield from walk(f['id'])
             else: yield f
     for f in walk(root):
