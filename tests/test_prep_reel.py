@@ -153,6 +153,14 @@ class Run(unittest.TestCase):
     def read(self, name):
         with open(os.path.join(self.out, name), encoding='utf-8') as f: return json.load(f)
 
+    def test_an_out_that_is_a_file_or_sits_under_one_is_one_usage_line_not_a_traceback(self):
+        afile = os.path.join(self.dir, 'afile'); open(afile, 'w').close()
+        for out in (afile, os.path.join(afile, 'out')):
+            with self.subTest(out=os.path.basename(out)):
+                self.out = out
+                code, _, err = self.prep(('hello', 0.5, 0.9))
+                self.assertEqual(code, 2); self.assertNotIn('Traceback', err); self.assertIn('is not a folder I can write into', err)
+
     def probe(self, name, what='format=duration'):
         r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', what, '-of', 'json', os.path.join(self.out, name)], capture_output=True, text=True, check=True)
         return json.loads(r.stdout)

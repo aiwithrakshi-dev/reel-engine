@@ -71,7 +71,8 @@ def load_words(path: str) -> list[tuple[str, float, float]]:
 
 # ---- speech islands from word timings (more reliable than an energy gate for his room tone)
 words = load_words(a.asr)
-os.makedirs(a.out, exist_ok=True)
+try: os.makedirs(a.out, exist_ok=True)   # a file where the folder should be (or in its path) used to end in a FileExistsError / NotADirectoryError traceback
+except OSError as e: ap.error(f"out {a.out!r} is not a folder I can write into ({e.strerror}): give a folder name")
 isl = []
 for w, s, e in words:
     s0, e0 = max(0.0, s - a.pad), min(dur, e + a.pad + 0.02)
