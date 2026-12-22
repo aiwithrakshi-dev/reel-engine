@@ -35,9 +35,13 @@ def sh(cmd: list[str]) -> None:
 
 def thumbnail(video: str, out_jpg: str, out_grid: str, t: float | None = None, src: str | None = None) -> None:
     """Write the 1080x1920 cover JPEG to out_jpg: the image file src when one is given (--thumb), else the frame of video
-    at t seconds. out_grid gets the 1080x1440 crop from y 240 that Instagram shows in the 3:4 profile grid."""
+    at t seconds (exits with one line when the reel is shorter than t). out_grid gets the 1080x1440 crop from y 240 that Instagram shows in the
+    3:4 profile grid."""
     if src: sh(['ffmpeg', '-v', 'error', '-y', '-i', src, '-q:v', '2', out_jpg])
-    else: sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out_jpg])
+    else:
+        if os.path.exists(out_jpg): os.remove(out_jpg)   # ffmpeg writes nothing for a time past the end: a cover left by an earlier run must not pass for this one
+        sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out_jpg])
+        if not os.path.exists(out_jpg): sys.exit(f'no frame at {t} s in {video}: --thumb-t is past the end of the reel')   # was a CalledProcessError from the crop step
     sh(['ffmpeg', '-v', 'error', '-y', '-i', out_jpg, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', out_grid])
 
 

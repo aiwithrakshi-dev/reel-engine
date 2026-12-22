@@ -162,6 +162,40 @@ class MissingTools(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
 
+class Thumbnail(unittest.TestCase):
+    """thumbnail with ffmpeg replaced by a stand-in that records its commands and writes the frame only when asked to."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.jpg, self.grid = os.path.join(self.tmp.name, 't.jpg'), os.path.join(self.tmp.name, 'g.jpg'); self.cmds = []
+
+    def run_thumb(self, frame_exists, **kw):
+        def fake(cmd):
+            self.cmds.append(cmd)
+            if frame_exists and cmd[-1] == self.jpg:
+                with open(self.jpg, 'wb') as f: f.write(b'frame')
+        with mock.patch.object(ro, 'sh', fake): ro.thumbnail('reel.mp4', self.jpg, self.grid, **kw)
+
+    def test_a_time_past_the_end_of_the_reel_is_one_line_and_the_crop_step_never_runs(self):
+        # ffmpeg exits 0 and writes no frame for -ss past the end; the crop step then failed with a CalledProcessError traceback
+        with self.assertRaises(SystemExit) as cm: self.run_thumb(False, t=99.0)
+        self.assertEqual(str(cm.exception), 'no frame at 99.0 s in reel.mp4: --thumb-t is past the end of the reel')
+        self.assertEqual(len(self.cmds), 1)
+
+    def test_a_cover_left_by_an_earlier_run_does_not_pass_for_this_one(self):
+        with open(self.jpg, 'wb') as f: f.write(b'old cover')
+        with self.assertRaises(SystemExit): self.run_thumb(False, t=99.0)
+        self.assertFalse(os.path.exists(self.jpg))
+
+    def test_a_frame_that_was_written_goes_on_to_the_3_4_grid_crop(self):
+        self.run_thumb(True, t=2.0)
+        self.assertEqual(len(self.cmds), 2); self.assertEqual(self.cmds[0][self.cmds[0].index('-ss') + 1], '2.0')
+        self.assertIn('crop=1080:1440:0:240', self.cmds[1])
+
+    def test_a_given_cover_image_is_not_checked_against_the_reel_length(self):
+        self.run_thumb(True, t=99.0, src='cover.png')
+        self.assertNotIn('-ss', self.cmds[0]); self.assertEqual(self.cmds[0][self.cmds[0].index('-i') + 1], 'cover.png')
+
+
 class Master4k(unittest.TestCase):
     """master_4k runs ffmpeg for the 2160x3840 file and then asks ffprobe what came out; both are faked here (no ffmpeg or media needed)."""
 
