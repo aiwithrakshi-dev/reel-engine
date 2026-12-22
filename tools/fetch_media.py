@@ -44,6 +44,22 @@ def get(url: str, path: str) -> bool:
     if not ok: WHY = (r.stderr.strip().splitlines() or [f'HTTP {r.stdout.strip()}' if r.stdout.strip() != '200' else 'the page is under 2000 bytes'])[-1]
     return ok
 
+def srcset_largest(value: str) -> str | None:
+    """The last (largest) URL in an HTML srcset value, or None. It is split as the HTML spec does: a URL runs to the next space, so it may hold
+    commas (an image CDN's `w_800,h_600`); a URL that ends in a comma has no descriptor; otherwise the descriptor (`800w`, `2x`) runs to the next
+    comma. Splitting on every comma cut `/w_800,h_600/a.jpg` in two and fetched `h_600/a.jpg`, a path that does not exist."""
+    last, i, n = None, 0, len(value)
+    while i < n:
+        while i < n and (value[i].isspace() or value[i] == ','): i += 1
+        j = i
+        while j < n and not value[j].isspace(): j += 1
+        url, i = value[i:j], j
+        if url.endswith(','): url = url.rstrip(',')
+        else:
+            while i < n and value[i] != ',': i += 1
+        if url: last = url
+    return last
+
 page = os.path.join(a.out, '_page.html')
 if not get(a.url, page): sys.exit(f'could not fetch {a.url}: {WHY}')
 with open(page, encoding='utf-8', errors='ignore') as f: src = f.read()
@@ -52,8 +68,8 @@ for m in re.finditer(r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:imag
 for m in re.finditer(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\'](?:og:image|twitter:image)', src, re.I): cands.append(m.group(1))
 for m in re.finditer(r'(?:src|data-src|poster)=["\']([^"\']+\.(?:png|jpe?g|webp|gif|mp4|webm)(?:\?[^"\']*)?)["\']', src, re.I): cands.append(m.group(1))
 for m in re.finditer(r'srcset=["\']([^"\']+)["\']', src, re.I):
-    parts = [p.strip().split(' ')[0] for p in m.group(1).split(',') if p.strip()]
-    if parts: cands.append(parts[-1])                       # largest rendition
+    big = srcset_largest(m.group(1))
+    if big: cands.append(big)                               # largest rendition
 # videos referenced from scripts / JSON (escaped slashes), e.g. Next.js data or CMS payloads
 txt = src.replace('\\/', '/').replace('\\u002F', '/').replace('\\u0026', '&')
 for m in re.finditer(r'((?:https?:)?//[^"\'\s<>()]+?\.(?:mp4|webm|mov)(?:\?[^"\'\s<>()]*)?)["\'\s<>)]', txt, re.I): cands.insert(0, m.group(1))

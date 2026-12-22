@@ -5,8 +5,8 @@ which it skips, --max / --minw / --videos / --start, sources.csv and the contact
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-fetch_media.py is a script: importing it parses the command line and starts fetching. So the get() tests take only get() (and the
-WHY variable it sets) out of the file with `ast` and run it against a fake curl; they need nothing but the standard library. The run
+fetch_media.py is a script: importing it parses the command line and starts fetching. So the get() and srcset_largest() tests take only those (and the
+WHY variable get() sets) out of the file with `ast` and run it against a fake curl; they need nothing but the standard library. The run
 tests start the whole script as a program, with a fake `curl` first on the PATH that serves local files for made-up URLs (no network),
 and need NumPy and OpenCV, as the script does; they are skipped on Windows, where the fake curl cannot be run.
 """
@@ -19,7 +19,7 @@ def _load():
     path = os.path.join(ROOT, 'tools', 'fetch_media.py')
     with open(path, encoding='utf-8') as f: tree = ast.parse(f.read(), path)
     keep = [n for n in tree.body
-            if (isinstance(n, ast.FunctionDef) and n.name == 'get')
+            if (isinstance(n, ast.FunctionDef) and n.name in ('get', 'srcset_largest'))
             or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'WHY' for t in n.targets))]
     ns = {'os': os, 'sys': sys, 'subprocess': types.SimpleNamespace(run=None), 'UA': 'test-agent'}
     exec(compile(ast.Module(keep, []), path, 'exec'), ns)
@@ -58,6 +58,24 @@ class Get(unittest.TestCase):
         self.ns['subprocess'] = types.SimpleNamespace(run=gone)
         with self.assertRaises(SystemExit) as cm: self.ns['get']('https://example.com/a.jpg', self.path)
         self.assertIn('needs curl', str(cm.exception))
+
+
+class SrcsetLargest(unittest.TestCase):
+    def largest(self, value): return _load()['srcset_largest'](value)
+
+    def test_the_last_rendition_is_the_largest_with_either_kind_of_descriptor_and_with_or_without_a_space_after_the_comma(self):
+        self.assertEqual(self.largest('/a.jpg 400w, /b.jpg 1600w'), '/b.jpg')
+        self.assertEqual(self.largest('a.jpg 1x,b.jpg 2x'), 'b.jpg')
+        self.assertEqual(self.largest('a.jpg, b.jpg'), 'b.jpg'); self.assertEqual(self.largest('one.jpg'), 'one.jpg')
+
+    def test_a_url_may_hold_commas_as_an_image_cdns_do(self):
+        # splitting on every comma gave "h_600/b.jpg", a path that does not exist
+        self.assertEqual(self.largest('https://c.test/w_400,h_300/a.jpg 400w, https://c.test/w_900,h_600/b.jpg 900w'), 'https://c.test/w_900,h_600/b.jpg')
+        self.assertEqual(self.largest('https://c.test/w_900,h_600/b.jpg'), 'https://c.test/w_900,h_600/b.jpg')
+
+    def test_a_trailing_comma_is_not_part_of_the_url_and_an_empty_value_has_no_url(self):
+        self.assertEqual(self.largest('a.jpg,'), 'a.jpg')
+        for empty in ('', '  ', ',,'): self.assertIsNone(self.largest(empty))
 
 
 FETCH = os.path.join(ROOT, 'tools', 'fetch_media.py')
@@ -157,6 +175,14 @@ class Run(unittest.TestCase):
         self.assertEqual(code, 0); self.assertIn('https://siliconcdn.test/img/shot-c.jpg', urls)
         self.assertEqual([r[1] for r in self.sources()], ['https://siliconcdn.test/img/shot-c.jpg'])
         self.assertFalse([u for u in urls if 'icon' in u.split('//', 1)[1].split('/', 1)[1]])   # a file or folder called icon is still skipped
+
+    def test_a_srcset_url_with_commas_is_fetched_whole(self):
+        rng = np.random.default_rng(9); path = os.path.join(self.dir, 'shot-d.jpg'); cv2.imwrite(path, rng.integers(0, 256, (600, 900, 3), dtype=np.uint8))
+        self.routes['https://shop.test/img/w_900,h_600/shot-d.jpg'] = path
+        page = '<html><body><img srcset="/img/w_400,h_300/s.jpg 400w, /img/w_900,h_600/shot-d.jpg 900w"><!-- ' + 'x' * 3000 + ' --></body></html>'
+        self.serve(PAGE_URL, 'page.html', page.encode('utf-8'))
+        code, _, _ = self.run_fetch()
+        self.assertEqual(code, 0); self.assertEqual([r[1] for r in self.sources()], ['https://shop.test/img/w_900,h_600/shot-d.jpg'])
 
     def test_an_image_narrower_than_minw_is_fetched_then_removed_and_not_recorded(self):
         self.run_fetch()
