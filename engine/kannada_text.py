@@ -34,7 +34,7 @@ def _find(name: str) -> str:
     raise FileNotFoundError(f'{name} not found; put NotoSansKannada[wdth,wght].ttf and InterTight in work/fonts')
 
 
-_fc = {}
+_fc: dict[tuple[str, int, int], ImageFont.FreeTypeFont] = {}
 def _font(kind: str, size: int, weight: int) -> ImageFont.FreeTypeFont:
     """Cached PIL font for one script: kind 'kn' = Noto Sans Kannada, anything else = Inter Tight Italic.
     `weight` sets the variable font's weight axis (the Kannada font's width axis is pinned to 100); a font file without
@@ -53,7 +53,7 @@ def clusters(text: str) -> list[str]:
     """Grapheme clusters for type-on. Unicode's extended clusters split Kannada conjuncts at the virama (ಕ್ + ಷೇ),
     so a cluster ending in virama (U+0CCD) is joined with the next one (unless a ZWNJ follows)."""
     if regex is not None:
-        base = regex.findall(r'\X', text); out = []
+        base = regex.findall(r'\X', text); out: list[str] = []
         for c in base:
             if out and out[-1].endswith('\u0CCD') and not c.startswith('\u200C') and KN.match(c[0]): out[-1] += c
             else: out.append(c)
@@ -75,7 +75,7 @@ def reveal(text: str, n: int) -> str:
 
 def runs(text: str) -> list[tuple[str, str]]:
     """Split into (script, chunk) runs: 'kn' for Kannada, 'lat' for everything else (spaces join the previous run)."""
-    out = []
+    out: list[list[str]] = []
     for ch in text:
         s = 'kn' if KN.match(ch) else ('sp' if ch.isspace() else 'lat')
         if s == 'sp' and out: out[-1][1] += ch; continue
