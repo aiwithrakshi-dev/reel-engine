@@ -130,6 +130,45 @@ class Pill(unittest.TestCase):
         self.assertGreater(b.shape[1], a.shape[1]); self.assertEqual(b.shape[0], a.shape[0])
 
 
+class PillKn(unittest.TestCase):
+    """_pill_kn with kannada_text.render_text replaced by a small made-up text layer (green on a clear background, no font needed): the
+    pill is cut to the text's own bounding box plus 2 px, then built like _pill, so its size and the place of the text follow from that."""
+    GREEN = (0, 255, 0, 255)
+
+    def layer(self, rows, cols, h=40, w=100):
+        """A float RGBA text layer of h x w with an opaque green block at rows x cols (slices), the way render_text returns one."""
+        lay = np.zeros((h, w, 4), np.float32); lay[rows, cols] = (0, 1, 0, 1); return lay
+
+    def pill(self, lay, **kw):
+        with mock.patch('kannada_text.render_text', return_value=lay) as rt:
+            self.render_text = rt; return t1._pill_kn('ಕನ್ನಡ', 52, **kw)
+
+    def test_the_text_is_asked_for_at_the_size_and_weight_600_without_its_own_shadow(self):
+        self.pill(self.layer(slice(10, 30), slice(20, 80)))
+        self.render_text.assert_called_once_with('ಕನ್ನಡ', size=52, weight=600, shadow=False)
+
+    def test_the_pill_is_the_text_box_plus_2_px_each_side_plus_the_padding_and_the_24_x_28_margin(self):
+        p = self.pill(self.layer(slice(10, 30), slice(20, 80)), padx=26, pady=12)        # 20 x 60 px of text -> 24 x 64 with 2 px round it
+        self.assertEqual(p.shape, (24 + 2 * 12 + 28, 64 + 2 * 26 + 24, 4))
+
+    def test_the_text_sits_at_the_padding_inside_a_box_of_the_background_colour(self):
+        p = self.pill(self.layer(slice(10, 30), slice(20, 80)), bg=(0, 0, 255), padx=26, pady=12)
+        self.assertEqual(tuple(p[10 + 12 + 2, 10 + 26 + 2]), self.GREEN)                 # the first text pixel, 2 px into the cut-out
+        self.assertEqual(tuple(p[10 + 12, 10 + 26 + 20]), (0, 0, 255, 255))             # the 2 px margin round it is the box colour
+        self.assertEqual(tuple(p[10 + 12 + 2 + 19, 10 + 26 + 2 + 59]), self.GREEN)       # and the last one
+
+    def test_text_that_touches_the_top_left_edge_is_cut_from_0_not_wrapped_round(self):
+        p = self.pill(self.layer(slice(0, 10), slice(0, 30)), padx=26, pady=12)
+        self.assertEqual(p.shape, (12 + 2 * 12 + 28, 32 + 2 * 26 + 24, 4))                # rows 0..11, columns 0..31: nothing before row 0
+
+    def test_only_pixels_with_an_alpha_above_8_count_as_text(self):
+        plain = self.pill(self.layer(slice(10, 30), slice(20, 80))).shape
+        for alpha, counts in ((8.5, False), (9.5, True)):                                    # alpha / 255 as the float layer holds it: 8 and 9 once it is a byte
+            with self.subTest(alpha=alpha):
+                lay = self.layer(slice(10, 30), slice(20, 80)); lay[0:5, 0:5, 3] = alpha / 255      # a faint smudge in the top left corner
+                self.assertEqual(self.pill(lay).shape != plain, counts)
+
+
 class FitPill(unittest.TestCase):
     """_fit_pill with the pill and the font stubbed: the pill is size * 10 + 24 px wide, so the loop's choices can be read off the size."""
     def fit(self, txt='hello', size=40, **kw):
