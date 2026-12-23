@@ -1,6 +1,6 @@
 """Tests for the pure compositing helpers and whole-frame effects in engine/fx.py: how a layer is laid over or added to the
 canvas (and clipped at the edges), scaling and rotating, the pixel blocks, the colour split, the smear, the negative, the
-grain, which frames of a device draw at all, the photo card, the icon badges and the text pill, and the letter and word layout of
+grain, which frames of a device draw at all, the photo card, the icon badges, the text pill and the font cache, and the letter and word layout of
 BigWord and Label (those with text use Pillow's built-in font).
 
 Run from the repo root:
@@ -39,6 +39,35 @@ def layer(w, h, rgb=(1.0, 1.0, 1.0), alpha=1.0):
 class Frame(unittest.TestCase):
     def test_the_reel_frame_is_1080_by_1920_at_30_fps(self):
         self.assertEqual((fx.W, fx.H, fx.FPS), (1080, 1920, 30))
+
+
+class FontCache(unittest.TestCase):
+    """font(): which Inter Tight file it opens, the weight it sets and that each (weight, size, italic) is opened once. PIL is
+    stubbed, so no font file is read."""
+    def setUp(self):
+        for p in (mock.patch.dict(fx._fc, clear=True),
+                  mock.patch.object(fx.ImageFont, 'truetype', side_effect=lambda *a, **k: mock.MagicMock(name='font'))):
+            p.start(); self.addCleanup(p.stop)
+        self.truetype = fx.ImageFont.truetype
+
+    def test_the_italic_file_is_the_default_and_italic_false_gives_the_upright_one(self):
+        fx.font(700, 60)
+        self.truetype.assert_called_once_with(fx.FONT_IT, 60)
+        self.truetype.reset_mock()
+        fx.font(700, 60, italic=False)
+        self.truetype.assert_called_once_with(fx.FONT_UP, 60)
+
+    def test_the_weight_is_set_on_the_weight_axis_only(self):
+        f = fx.font(650, 40)
+        f.set_variation_by_axes.assert_called_once_with([650])
+
+    def test_the_same_weight_size_and_style_is_opened_once_and_any_other_is_a_new_font(self):
+        a = fx.font(800, 50)
+        self.assertIs(fx.font(800, 50), a)
+        self.assertEqual(self.truetype.call_count, 1)
+        for other in (fx.font(700, 50), fx.font(800, 51), fx.font(800, 50, italic=False)):
+            self.assertIsNot(other, a)
+        self.assertEqual(self.truetype.call_count, 4)
 
 
 class ToLayer(unittest.TestCase):
