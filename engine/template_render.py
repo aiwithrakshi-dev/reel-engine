@@ -166,7 +166,7 @@ def ease_out(x: float) -> float:
 def fix_words(words: Iterable[tuple[str, float, float]], glossary: dict[str, str] | str | None = None) -> list[tuple[str, float, float]]:
     """ASR clean-up before anything is drawn: join hyphen-split tokens ('Anti' + '-Gravity.' -> 'Anti-Gravity.'), then
     apply the reel's verified spellings (glossary dict or path: {'Juni': 'Junie', 'Anti-Gravity': 'Antigravity'})."""
-    out = []
+    out: list[tuple[str, float, float]] = []
     for w, s, e in words:
         if out and w.startswith('-') and len(w) > 1: pw, ps, pe = out.pop(); out.append((pw + w, ps, e)); continue
         out.append((w, s, e))
@@ -332,7 +332,7 @@ class Reel(StylesB, StyleT1):
         self.words = fix_words(self.words, job.get('glossary'))
         self.heads = job.get('headlines', []); self.scenes = job.get('scenes', [])
         self.bigset = {w.lower() for h in self.heads for w in re.findall(r'[\w+]+', h['big'])}
-        self.imgs = {}; self.boxes = []
+        self.imgs: dict[str, np.ndarray] = {}; self.boxes: list[Box] = []
         self.trans = {1: ('negswoosh', 12), 2: ('blur', 10), 3: ('wash', 8), 4: ('whip', 8), 5: ('zoom', 8), 6: ('swoosh', 10), 7: ('scale', 6),
                       8: ('leak', 12), 9: ('blur', 10), 10: ('scale', 8), 11: ('glitch', 6), 12: ('blur', 8), 13: ('bend', 12),
                       14: ('zoom', 8), 15: ('cut', 2), 16: ('scale', 8)}[self.n]
