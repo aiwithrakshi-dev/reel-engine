@@ -1,4 +1,4 @@
-"""Tests for the pure helpers of engine/template_render.py: rgb, ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
+"""Tests for the pure helpers of engine/template_render.py: rgb, font (the cached font loader), text (the text layers), ease_out, vgrad, fix_words (the ASR clean-up), grade (the colour
 grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas), rounded_card, Source (the A-roll reader, on a
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
 the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them, Reel.img (picture files and library
@@ -9,8 +9,9 @@ and pyloudnorm replaced by fakes).
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: text(), font() and the drawing methods of the Reel class
-need the fonts and a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary
+They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: font() is run with Pillow's font loader replaced and text() with font()
+replaced by Pillow's built-in font (sized, so Pillow 10.1 or newer: older ones skip those tests); the drawing methods of the Reel class
+need a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary
 JSON, the build_audio scratch file and the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests
 are skipped where it cannot).
 """
@@ -21,6 +22,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 import cv2
 import numpy as np
+from PIL import ImageFont
 import template_render as tr
 
 W, H = tr.W, tr.H
@@ -943,6 +945,155 @@ class RenderFull(unittest.TestCase):
             with self.subTest(half=half):
                 r = self.run_full(dict(template=4, duration=1.0), fail_half=half)
                 self.assertEqual(str(r['error']), 'render failed'); self.assertEqual(r['audio'], []); self.assertEqual(r['runs'], [])
+
+
+class FontLookup(unittest.TestCase):
+    """font(): which file it opens, how the weight and the optical size are set on a variable font, and that a font is opened once.
+    ImageFont.truetype is replaced and FONT_DIRS points at a folder of empty files, so no real font is read."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+        for name in tr.FONT_FILES.values(): open(os.path.join(self.dir, name), 'w', encoding='utf-8').close()
+        self.axes = [{'name': b'Optical size', 'minimum': 14, 'maximum': 32, 'default': 14},
+                     {'name': b'Weight', 'minimum': 100, 'maximum': 900, 'default': 400}]
+        self.opened = []
+        def truetype(path, size):
+            f = mock.MagicMock(name='font'); f.get_variation_axes.return_value = self.axes; self.opened.append((path, size, f)); return f
+        for p in (mock.patch.dict(tr._fc, clear=True), mock.patch.object(tr, 'FONT_DIRS', ['', self.dir]),
+                  mock.patch.object(tr.ImageFont, 'truetype', side_effect=truetype)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_the_file_is_the_one_the_name_stands_for_and_an_empty_folder_entry_is_skipped(self):
+        tr.font('anton', 90)
+        self.assertEqual(self.opened[0][:2], (os.path.join(self.dir, 'Anton-Regular.ttf'), 90))
+
+    def test_a_weight_sets_the_weight_axis_and_fixes_the_optical_size_at_32(self):
+        f = tr.font('inter:700', 40)
+        f.set_variation_by_axes.assert_called_once_with([32, 700])      # in the order the font lists its axes
+
+    def test_a_weight_outside_the_range_of_the_font_is_pulled_into_it(self):
+        self.assertEqual(self.call_weight('inter:1200'), [32, 900])
+        self.assertEqual(self.call_weight('inter:50'), [32, 100])
+
+    def call_weight(self, spec):
+        f = tr.font(spec, 40); return f.set_variation_by_axes.call_args[0][0]
+
+    def test_an_axis_that_is_neither_weight_nor_optical_size_keeps_its_default(self):
+        self.axes.append({'name': b'Width', 'minimum': 75, 'maximum': 125, 'default': 100})
+        self.assertEqual(self.call_weight('inter:600'), [32, 600, 100])
+
+    def test_axis_names_that_are_text_not_bytes_are_read_too(self):
+        self.axes[:] = [{'name': 'Weight', 'minimum': 100, 'maximum': 900, 'default': 400}]
+        self.assertEqual(self.call_weight('intertight:800'), [800])
+
+    def test_a_name_without_a_weight_leaves_the_font_as_it_was_opened(self):
+        f = tr.font('intertight', 40)
+        f.get_variation_axes.assert_not_called(); f.set_variation_by_axes.assert_not_called()
+
+    def test_a_font_that_cannot_set_its_axes_is_still_returned(self):
+        def no_axes(path, size):
+            f = mock.MagicMock(name='static'); f.get_variation_axes.side_effect = OSError('not a variable font'); return f
+        with mock.patch.object(tr.ImageFont, 'truetype', side_effect=no_axes):
+            self.assertIsNotNone(tr.font('anton:700', 40))
+
+    def test_each_name_size_and_weight_is_opened_once(self):
+        a = tr.font('inter:700', 40)
+        self.assertIs(tr.font('inter:700', 40), a)
+        self.assertEqual(len(self.opened), 1)
+        for other in (tr.font('inter:600', 40), tr.font('inter:700', 41), tr.font('inter', 40)):
+            self.assertIsNot(other, a)
+        self.assertEqual(len(self.opened), 4)
+
+    def test_a_font_file_that_is_in_no_folder_says_to_run_setup(self):
+        with mock.patch.object(tr, 'FONT_DIRS', [os.path.join(self.dir, 'nowhere')]):
+            with self.assertRaises(FileNotFoundError) as cm: tr.font('anton', 40)
+        self.assertIn('Anton-Regular.ttf', str(cm.exception)); self.assertIn('setup.sh', str(cm.exception))
+        self.assertEqual(self.opened, [])
+
+
+class TextLayer(unittest.TestCase):
+    """text(): the RGBA layer of one line that every template draws its words with. font() is replaced by Pillow's built-in font
+    (which needs Pillow 10.1 or newer for a size), the sizes it is asked for are recorded and the layer cache is emptied for each test."""
+    def setUp(self):
+        try: ImageFont.load_default(size=40)
+        except TypeError: self.skipTest('Pillow older than 10.1 cannot size its built-in font')
+        self.sizes = []
+        def font(spec, size):
+            self.sizes.append(size); return ImageFont.load_default(size)
+        for p in (mock.patch.object(tr, 'font', font), mock.patch.dict(tr._tc, clear=True)):
+            p.start(); self.addCleanup(p.stop)
+
+    @staticmethod
+    def painted(lay, rgb=None):
+        """Coordinates of the pixels with some alpha (all of them, or only those of colour `rgb`)."""
+        m = lay[..., 3] > 0
+        if rgb is not None: m &= (lay[..., :3] == rgb).all(axis=2)
+        return np.argwhere(m)
+
+    def test_the_layer_is_uint8_rgba_sized_by_the_text_plus_45_percent_of_the_size_of_padding_on_every_side(self):
+        lay = tr.text('HH', 'inter:700', 100)
+        f = ImageFont.load_default(100); asc, desc = f.getmetrics(); pad = 45
+        self.assertEqual(lay.dtype, np.uint8)
+        self.assertEqual(lay.shape, (asc + desc + 2 * pad, int(f.getlength('HH')) + 2 * pad, 4))
+        self.assertEqual(int(lay[:pad - 5, :, 3].sum()), 0)                  # the padding is clear
+
+    def test_the_letters_are_the_fill_colour_and_nothing_else_is_drawn_without_options(self):
+        lay = tr.text('HH', 'inter:700', 100, fill='#FF8000')
+        self.assertGreater(len(self.painted(lay)), 0)
+        self.assertEqual(len(self.painted(lay)), len(self.painted(lay, (255, 128, 0))))
+
+    def test_an_outline_widens_the_layer_by_its_width_each_side_and_is_drawn_in_its_own_colour(self):
+        plain = tr.text('HH', 'inter:700', 100); out = tr.text('HH', 'inter:700', 100, fill='#FFFFFF', stroke=6, stroke_fill='#FF0000')
+        self.assertEqual(out.shape[0] - plain.shape[0], 12); self.assertEqual(out.shape[1] - plain.shape[1], 12)
+        self.assertGreater(len(self.painted(out, (255, 0, 0))), 0); self.assertGreater(len(self.painted(out, (255, 255, 255))), 0)
+        self.assertGreater(len(self.painted(out)), len(self.painted(plain)))
+
+    def test_a_shadow_is_black_and_lies_dx_dy_away_from_the_letters(self):
+        plain = tr.text('HH', 'inter:700', 100); shad = tr.text('HH', 'inter:700', 100, shadow=(0, 20, 0, 1.0))
+        self.assertEqual(shad.shape, plain.shape)
+        self.assertEqual(int(self.painted(shad)[:, 0].max()) - int(self.painted(plain)[:, 0].max()), 20)      # its lowest row is 20 px lower
+        self.assertEqual(int(self.painted(shad)[:, 0].min()), int(self.painted(plain)[:, 0].min()))           # and nothing is drawn above the letters
+        self.assertGreater(len(self.painted(shad, (0, 0, 0))), 0)
+
+    def test_the_shadow_alpha_scales_how_dark_it_is(self):
+        below = int(self.painted(tr.text('HH', 'inter:700', 100))[:, 0].max()) + 1       # rows under the letters hold the shadow and nothing else
+        faint = tr.text('HH', 'inter:700', 100, shadow=(0, 20, 0, 0.5)); dark = tr.text('HH', 'inter:700', 100, shadow=(0, 20, 0, 1.0))
+        f, d = int(faint[below:, :, 3].sum()), int(dark[below:, :, 3].sum())
+        self.assertGreater(f, 0); self.assertAlmostEqual(d / f, 2.0, delta=0.05)
+
+    def test_tracking_adds_that_many_pixels_between_the_letters(self):
+        f = ImageFont.load_default(100); pad = 45
+        lay = tr.text('HELLO', 'inter:700', 100, tracking=10)
+        self.assertEqual(lay.shape[1], int(sum(f.getlength(c) for c in 'HELLO') + 4 * 10) + 2 * pad)         # 5 letters, 4 gaps
+        self.assertEqual(tr.text('H', 'inter:700', 100, tracking=10).shape[1], tr.text('H', 'inter:700', 100).shape[1])   # a single letter has none
+
+    def test_a_gradient_runs_from_the_top_colour_to_the_bottom_colour_over_the_whole_layer_height(self):
+        lay = tr.text('HH', 'inter:700', 100, grad=('#FF0000', '#0000FF')); h = lay.shape[0]
+        solid = np.argwhere(lay[..., 3] == 255); y = solid[:, 0]; rgb = lay[y, solid[:, 1], :3].astype(int)
+        t = y / (h - 1)                                                      # 0 on the top row of the layer (padding included), 1 on the bottom one
+        self.assertLessEqual(float(np.abs(rgb[:, 0] - 255 * (1 - t)).max()), 2); self.assertLessEqual(float(np.abs(rgb[:, 2] - 255 * t).max()), 2)
+        self.assertEqual(int(rgb[:, 1].max()), 0)
+
+    def test_a_glow_adds_its_radius_twice_to_the_padding_and_is_drawn_in_its_colour_round_the_letters(self):
+        plain = tr.text('HH', 'inter:700', 100); glow = tr.text('HH', 'inter:700', 100, glow=('#00FF00', 10, 1.0))
+        self.assertEqual(glow.shape[0] - plain.shape[0], 40); self.assertEqual(glow.shape[1] - plain.shape[1], 40)
+        self.assertGreater(len(self.painted(glow, (0, 255, 0))), 0)
+
+    def test_a_line_wider_than_maxw_shrinks_in_6_percent_steps_to_the_first_size_that_fits(self):
+        tr.text('A long line of text', 'inter:700', 100, maxw=450)
+        self.assertEqual(self.sizes[:4], [100, 94, 88, 82])
+        fits = lambda size: ImageFont.load_default(size).getlength('A long line of text') <= 450
+        self.assertTrue(fits(self.sizes[-1])); self.assertFalse(fits(self.sizes[-2]))
+
+    def test_a_line_that_never_fits_stops_shrinking_at_20_px(self):
+        tr.text('A long line of text', 'inter:700', 100, maxw=1)
+        self.assertEqual(self.sizes[-1], 20); self.assertEqual(min(self.sizes), 20)
+
+    def test_the_same_arguments_give_the_same_layer_from_the_cache_and_any_other_a_new_one(self):
+        a = tr.text('HH', 'inter:700', 100, fill='#FF0000')
+        self.assertIs(tr.text('HH', 'inter:700', 100, fill='#FF0000'), a)
+        self.assertEqual(self.sizes, [100])                                  # the font was not asked for again
+        for other in (tr.text('HH', 'inter:700', 100, fill='#00FF00'), tr.text('HI', 'inter:700', 100, fill='#FF0000'), tr.text('HH', 'inter:700', 101, fill='#FF0000')):
+            self.assertIsNot(other, a)
 
 
 class ReelImg(unittest.TestCase):
