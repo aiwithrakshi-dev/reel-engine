@@ -73,7 +73,7 @@ def load_words(path: str) -> list[tuple[str, float, float]]:
 words = load_words(a.asr)
 try: os.makedirs(a.out, exist_ok=True)   # a file where the folder should be (or in its path) used to end in a FileExistsError / NotADirectoryError traceback
 except OSError as e: ap.error(f"out {a.out!r} is not a folder I can write into ({e.strerror}): give a folder name")
-isl = []
+isl: list[list[float]] = []
 for w, s, e in words:
     s0, e0 = max(0.0, s - a.pad), min(dur, e + a.pad + 0.02)
     if isl and s0 - isl[-1][1] <= a.gap: isl[-1][1] = max(isl[-1][1], e0)
@@ -81,7 +81,7 @@ for w, s, e in words:
 # snap to whole source frames (in-points down, out-points up)
 isl = [[int(x * fps) / fps, min(dur, (int(y * fps) + 1) / fps)] for x, y in isl]
 # merge overlaps after snapping
-m = []
+m: list[list[float]] = []
 for x, y in isl:
     if m and x <= m[-1][1] + 1e-6: m[-1][1] = max(m[-1][1], y)
     else: m.append([x, y])
