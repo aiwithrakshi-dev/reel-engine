@@ -1,5 +1,5 @@
 """Tests for the offline parts of tools/magnific_library.py: the API error handling, the search endpoints, the AI-content
-filter, the manifest / index files, the `build` download loop (with search, api and fetch replaced by fakes) and the ZIP splitting
+filter, the manifest / index files, the `build` download loop (with search, api and fetch replaced by fakes), fetch() itself on an in-memory body and the ZIP splitting
 used for the Drive upload.
 
 Run from the repo root:
@@ -351,6 +351,42 @@ class Build(unittest.TestCase):
         self.pages = {('icon', 1): [{'id': 1}]}
         self.downloads = {'1': RuntimeError('a bug')}
         with self.assertRaises(RuntimeError): self.run_build([self.job()])
+
+
+class Fetch(unittest.TestCase):
+    """fetch(): the download itself, which `build` tests replace by a fake. urlopen returns an in-memory body, so nothing is downloaded."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
+
+    def fetch(self, body, dest):
+        class Body(FakeResponse):
+            reads = []
+            def read(self, n=-1): Body.reads.append(n); return super().read(n)
+        with mock.patch('urllib.request.urlopen', return_value=Body(body)) as opened:
+            ml.fetch('https://cdn.example/a.zip', dest)
+        self.opened, self.reads = opened, Body.reads
+
+    def test_a_body_of_several_megabytes_is_written_whole_into_a_folder_that_did_not_exist(self):
+        body = os.urandom((5 << 19) + 123)                                   # 2.5 MiB and a bit: two full pieces and a part one
+        dest = os.path.join(self.dir, 'icons', 'ai', 'a.zip')
+        self.fetch(body, dest)
+        with open(dest, 'rb') as f: self.assertEqual(f.read(), body)
+        self.opened.assert_called_once_with('https://cdn.example/a.zip', timeout=300)
+
+    def test_it_reads_the_body_in_pieces_of_1_mib_until_it_is_empty(self):
+        self.fetch(b'x' * (2 << 20), os.path.join(self.dir, 'a.bin'))
+        self.assertEqual(self.reads, [1 << 20, 1 << 20, 1 << 20])            # two full pieces, then the empty read that ends the loop
+
+    def test_an_empty_body_makes_an_empty_file(self):
+        dest = os.path.join(self.dir, 'empty.bin')
+        self.fetch(b'', dest)
+        self.assertEqual(os.path.getsize(dest), 0)
+
+    def test_a_file_that_is_already_there_is_replaced(self):
+        dest = os.path.join(self.dir, 'a.bin')
+        with open(dest, 'wb') as f: f.write(b'old and longer than the new one')
+        self.fetch(b'new', dest)
+        with open(dest, 'rb') as f: self.assertEqual(f.read(), b'new')
 
 
 class DriveChildren(unittest.TestCase):
