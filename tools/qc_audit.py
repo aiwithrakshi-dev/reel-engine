@@ -46,7 +46,7 @@ def tlog_holds(paths: Iterable[str], fps: float = 30) -> list[tuple[str, float]]
     (text, seconds) in screen order. The hold runs from the frame the headline is fully typed to the frame it dissolves
     ('gone') or, without one, one frame past the last frame it was drawn. A headline that spans several render parts
     is merged, using its last frame from any of them. `fps` is the tlog's frame rate."""
-    T = {}
+    T: dict[str, dict[str, Any]] = {}
     for p in paths:
         with open(p, encoding='utf-8') as f: log = json.load(f)
         for k, v in log.items():
