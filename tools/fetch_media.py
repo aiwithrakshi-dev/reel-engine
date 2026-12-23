@@ -83,7 +83,7 @@ for c in cands:
     if k in seen or any(x in urllib.parse.urlparse(k).path.lower() for x in ('logo', 'favicon', 'icon', 'avatar', 'sprite', 'pixel', 'badge')): continue
     seen.add(k); urls.append(u)
 
-rows = []; thumbs = []
+rows: list[tuple[str, str, str, int, int]] = []; thumbs = []
 for i, u in enumerate(urls):
     if len(rows) >= a.max: break
     ext = os.path.splitext(urllib.parse.urlparse(u).path)[1].lower() or '.jpg'
