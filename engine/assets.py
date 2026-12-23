@@ -80,6 +80,6 @@ def pick(ref: str, size: int = 96, tint: str | None = None) -> np.ndarray | str:
 
 def available() -> dict[str, dict[str, int]]:
     """What the library holds, as {type: {theme: number of files}}, counted from asset_index.csv."""
-    out = {}
+    out: dict[str, dict[str, int]] = {}
     for r in rows(): out.setdefault(r['type'], {}).setdefault(r['theme'], 0); out[r['type']][r['theme']] += 1
     return out
