@@ -59,7 +59,7 @@ def load_islands(path: str | None) -> list[Island] | None:
     with open(path, encoding='utf-8') as f: src = f.read()
     if path.endswith('.json'): isl = json.loads(src)
     else:
-        ns = {}; exec(compile(src, path, 'exec'), ns); isl = ns['ISL']
+        ns: dict[str, Any] = {}; exec(compile(src, path, 'exec'), ns); isl = ns['ISL']
     out, t = [], 0.0
     for a, b in isl:
         # a swapped pair used to shift every later word to an earlier (even negative) reel time and still write a plan
@@ -248,7 +248,7 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
     recent = recent_hooks(a.hook_log)
     hook = a.hook or pick_hook(energy, recent, seed=len(words))
     sents = sentences(words, cuts, phrase_mode=(a.lang == 'kn'))
-    heads, chest, cutaways, used = [], [], [], set()
+    heads: list[dict[str, Any]] = []; chest: list[dict[str, Any]] = []; cutaways: list[dict[str, Any]] = []; used: set[str] = set()
     for k, s in enumerate(sents):
         items = chest_items(s)
         tiles = [x for x in items if x[0] == 'tile']
@@ -268,7 +268,7 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
         if lo & UI_WORDS or (k == 0 and energy == 'high'):
             cutaways.append({'t0': round(s[0][1], 2), 't1': round(s[-1][2], 2), 'head': f'h{k + 1}',
                              'suggest': f'screen cutaway: official screenshot/demo showing "{phrase}" (push-in on it)'})
-    merged = []                                   # merge overlapping cutaway suggestions
+    merged: list[dict[str, Any]] = []             # merge overlapping cutaway suggestions
     for c in cutaways:
         if merged and c['t0'] <= merged[-1]['t1'] + 0.3: merged[-1]['t1'] = c['t1']; merged[-1]['suggest'] += ' + ' + c['suggest'].split(': ', 1)[1]
         else: merged.append(c)
@@ -310,7 +310,7 @@ def ig_caption(plan: dict[str, Any], words: list[Word]) -> str:
     cta = next((c for c in plan['chest_row'] if c['type'] == 'cta_card'), None)
     line4 = (f'Comment "{cta["text"]}" and I\'ll send it to you 👇' if cta else 'Save this and send it to someone who needs it 👇') + ' · Sources: <official source> · not sponsored'
     from collections import Counter
-    names = Counter()                              # product / proper names first, then big words
+    names: Counter[str] = Counter()                # product / proper names first, then big words
     for h in heads:
         for m in re.finditer(r'\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)', h['sentence']):
             if m.start() > 0: names[m.group(1).lower().replace(' ', '')] += 1      # skip sentence-initial capitals
