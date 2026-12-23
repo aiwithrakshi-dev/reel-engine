@@ -7,9 +7,12 @@ Every readable box goes through self.check() (safe zone + face oval). Sizes are 
 """
 from __future__ import annotations
 import math, random
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
+if TYPE_CHECKING:   # only to name types in annotations: fx and template_render are imported where they are used (template_render imports this module)
+    from fx import BigWord
+    from template_render import Source
 
 W, H, FPS = 1080, 1920, 60
 Color = tuple[int, int, int]  # RGB, 0..255
@@ -95,7 +98,7 @@ class StyleT1:
         r = np.sqrt(((xx - 540) / 600) ** 2 + ((yy - 960) / 1050) ** 2)
         g = np.clip((r - 0.92) / 0.35, 0, 1) ** 1.5
         c['glow'] = (g * 0.33)[..., None]; c['glow_col'] = np.array(RED, np.float32)
-        self._t1c = c; self._t1_big = {}; self._t1_txt = {}
+        self._t1c = c; self._t1_big: dict[Any, BigWord] = {}; self._t1_txt: dict[Any, np.ndarray] = {}
         return c
 
     def _t1_bigword(self, txt: str, avail_h: float) -> Any:
@@ -229,7 +232,7 @@ class StyleT1:
         """The picture of a scene's media `path` at `t_in` seconds as a float32 RGB array: a video frame (.mp4, .mov, .webm; the
         Source is cached in self._vids and the time is held 0.05 s before the end) or the still image."""
         if path.endswith(('.mp4', '.mov', '.webm')):
-            if not hasattr(self, '_vids'): self._vids = {}
+            if not hasattr(self, '_vids'): self._vids: dict[str, Source] = {}
             if path not in self._vids:
                 from template_render import Source
                 fps_ = cv2.VideoCapture(path).get(cv2.CAP_PROP_FPS) or 30
