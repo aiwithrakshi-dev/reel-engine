@@ -92,7 +92,7 @@ def timeline_html(title: str, job: dict[str, Any], spec: dict[str, Any], meta: d
     words = fix_words([tuple(w) for w in words], job.get('glossary'))
     words = [w for w in words if w[1] < job['duration']]
     rows = ''.join(f'<tr><td>{fmt(t)}</td><td class="k">{k}</td><td>{html.escape(str(v))}</td></tr>' for t, k, v in ev)
-    sec = {}
+    sec: dict[int, list[str]] = {}
     for w, s, e in words: sec.setdefault(int(s), []).append(w)
     srows = ''.join(f'<tr><td>{fmt(k)}</td><td>{html.escape(" ".join(v))}</td></tr>' for k, v in sorted(sec.items()))
     rules = ''.join(f'<li>{r}</li>' for r in [
