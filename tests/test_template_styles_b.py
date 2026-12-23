@@ -1,18 +1,20 @@
-"""Tests for the pure helpers in engine/template_styles_b.py (templates /temp-8 ... /temp-16): pop, squeeze, rrect, blob_page and the
+"""Tests for the pure helpers in engine/template_styles_b.py (templates /temp-8 ... /temp-16): pop, squeeze, outline_text, rrect, blob_page and the
 StylesB methods that need no video or fonts (_cache, zone_of, word_for, _t8_zoom, fit, crop_card, _t11_layout).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need numpy, OpenCV and Pillow, but no fonts, video or ffmpeg: outline_text() and the tN_talk / tN_scene methods draw text or
-read the A-roll, so they are not run. fit(), crop_card() and _t11_layout() get a made-up frame instead of the A-roll. StylesB is tried on a small stand-in object that has only the job, words and headlines a method
+They need numpy, OpenCV and Pillow, but no fonts, video or ffmpeg: the tN_talk / tN_scene methods draw text or
+read the A-roll, so they are not run (outline_text() is, with the font lookup replaced by Pillow's built-in font). fit(), crop_card() and _t11_layout() get a made-up frame instead of the A-roll. StylesB is tried on a small stand-in object that has only the job, words and headlines a method
 reads (the word and headline lookups are the real ones from template_render.Reel).
 """
 import os, sys, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 import numpy as np
+from PIL import ImageFont
 import template_styles_b as sb
 import template_render as tr
 from face_guard import FaceZone
@@ -69,6 +71,51 @@ class Squeeze(unittest.TestCase):
         out = sb.squeeze(np.full((10, 100, 4), (10, 200, 30, 255), np.uint8), 0.4)
         self.assertEqual(out.dtype, np.uint8)
         self.assertTrue((out == (10, 200, 30, 255)).all())
+
+
+class OutlineText(unittest.TestCase):
+    """outline_text(): the hollow ring round a line of text. template_render.font is replaced by Pillow's built-in font, which is
+    all these tests need, and the sizes it is asked for are recorded."""
+    def setUp(self):
+        self.sizes = []
+        def font(spec, size):
+            self.sizes.append(size); return ImageFont.load_default(size)
+        patch = mock.patch.object(tr, 'font', font); patch.start(); self.addCleanup(patch.stop)
+
+    def test_the_layer_is_rgba_in_the_colour_asked_for_with_the_text_and_padding_as_its_size(self):
+        lay = sb.outline_text('Hi', 'inter:700', 80, '#FF8000', width=4)
+        f = ImageFont.load_default(80); asc, desc = f.getmetrics(); pad = 4 + 20
+        self.assertEqual(lay.dtype, np.uint8)
+        self.assertEqual(lay.shape, (asc + desc + 2 * pad, int(f.getlength('Hi')) + 2 * pad, 4))
+        self.assertTrue((lay[..., :3] == (255, 128, 0)).all())          # every pixel carries the colour; only the alpha draws the ring
+
+    def test_only_a_ring_outside_the_letters_is_drawn_and_the_inside_stays_clear(self):
+        lay = sb.outline_text('I', 'inter:700', 120, '#FFFFFF', width=5)
+        alpha = lay[..., 3]; h, w = alpha.shape
+        self.assertGreater(int((alpha > 0).sum()), 0)
+        self.assertEqual(int(alpha[h // 2, w // 2]), 0)                  # the stem of the I is hollow
+        self.assertEqual(int(alpha[0, 0]), 0)                            # and so is the padding in the corner
+        ring = np.where(alpha[h // 2] > 0)[0]
+        self.assertGreater(len(ring), 0); self.assertLess(int(ring.min()), w // 2); self.assertGreater(int(ring.max()), w // 2)   # a ring on each side of the stem
+
+    def test_a_thicker_ring_covers_more_and_pads_the_layer_more(self):
+        thin = sb.outline_text('A', 'inter:700', 100, '#FFFFFF', width=2); thick = sb.outline_text('A', 'inter:700', 100, '#FFFFFF', width=8)
+        self.assertGreater(int((thick[..., 3] > 0).sum()), int((thin[..., 3] > 0).sum()))
+        self.assertEqual(thick.shape[1] - thin.shape[1], 2 * (8 - 2))
+
+    def test_without_a_width_limit_the_font_is_asked_for_once_at_the_size_given(self):
+        sb.outline_text('A long line of text', 'inter:700', 100, '#FFFFFF')
+        self.assertEqual(self.sizes, [100])
+
+    def test_the_font_shrinks_in_6_percent_steps_until_the_line_fits(self):
+        sb.outline_text('A long line of text', 'inter:700', 100, '#FFFFFF', maxw=400)
+        self.assertEqual(self.sizes[:4], [100, 94, 88, 82])               # int(size * 0.94) each time
+        self.assertLessEqual(ImageFont.load_default(self.sizes[-1]).getlength('A long line of text'), 400)
+        self.assertGreater(ImageFont.load_default(self.sizes[-2]).getlength('A long line of text'), 400)   # and it stopped at the first size that fits
+
+    def test_a_line_that_never_fits_stops_at_30_px_not_below(self):
+        sb.outline_text('A long line of text', 'inter:700', 100, '#FFFFFF', maxw=1)
+        self.assertEqual(self.sizes[-1], 30); self.assertEqual(min(self.sizes), 30)
 
 
 class Rrect(unittest.TestCase):
