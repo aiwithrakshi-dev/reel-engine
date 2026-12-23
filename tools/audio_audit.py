@@ -60,7 +60,7 @@ def mom(y: np.ndarray, hop: float = 0.1, win: float = 0.4) -> np.ndarray:
     return np.array(out)
 
 # speech mask from the job's words (reel time), merged across short gaps
-iv = []
+iv: list[list[float]] = []
 for s, e in spans:
     if iv and s - iv[-1][1] < 0.25: iv[-1][1] = max(iv[-1][1], e)
     else: iv.append([s, e])
@@ -71,7 +71,7 @@ speech = np.zeros(k, bool)
 for s, e in iv: speech |= (tc >= s + 0.1) & (tc <= e - 0.1)
 gap = ~speech & (tc < iv[-1][1] if iv else True)
 
-rows = []; fails = 0; warns = 0
+rows: list[str] = []; fails = 0; warns = 0
 def row(area: str, check: str, ok: bool, detail: str, warn: bool = False) -> None:
     """Add one line to the report table: PASS when `ok`, else WARN when `warn` is set, else FAIL; the globals fails and warns count the last two."""
     global fails, warns
