@@ -1,20 +1,22 @@
 """Tests for the parts of tools/reel_outputs.py that test_qc_helpers.py does not cover: read_post (how a bad post.json
-is reported), master_4k (what it asks ffmpeg for and what it says when the file is not 2160x3840 at 60 fps), dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind) and the file
-check main makes before it writes anything.
+is reported), master_4k (what it asks ffmpeg for and what it says when the file is not 2160x3840 at 60 fps), dm_doc (the order of the steps, the spec file's encoding and the temp files it leaves behind), title_overlay and watermark_png (the cover
+title and the DM-document watermark, drawn in Pillow's built-in font) and the file check main makes before it writes anything.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 caption_checks, post_problems and dm_doc_name are tested in test_qc_helpers.py. Here node, zip, soffice and the
-watermark font are replaced by stand-ins, so no Node, LibreOffice, font or media is needed and nothing is written outside
+fonts are replaced by stand-ins, so no Node, LibreOffice, font or media is needed and nothing is written outside
 a temporary folder.
 """
-import contextlib, io, json, os, subprocess, sys, tempfile, textwrap, unittest
+import contextlib, io, json, os, subprocess, sys, tempfile, textwrap, types, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import numpy as np
+from PIL import Image, ImageFont
 import reel_outputs as ro
 
 POST = {'slug': 'day1_test', 'keyword': 'MODEL', 'caption': ['Gemini 4 is here', 'One fact', 'Comment MODEL for the guide'],
@@ -201,6 +203,88 @@ class Thumbnail(unittest.TestCase):
     def test_a_given_cover_image_is_not_checked_against_the_reel_length(self):
         self.run_thumb(True, t=99.0, src='cover.png')
         self.assertNotIn('-ss', self.cmds[0]); self.assertEqual(self.cmds[0][self.cmds[0].index('-i') + 1], 'cover.png')
+
+
+class Overlays(unittest.TestCase):
+    """title_overlay and watermark_png with Pillow's built-in font in place of the Playfair / Inter Tight files, so no font is needed. The
+    names the fonts were asked for are recorded; the measured positions are those of the built-in font, the promises are the docstrings'."""
+    BASE = 90
+
+    def setUp(self):
+        try: ImageFont.load_default(size=40)
+        except TypeError: self.skipTest('Pillow older than 10.1 cannot size its built-in font')
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.jpg, self.grid = os.path.join(self.tmp.name, 'cover.jpg'), os.path.join(self.tmp.name, 'grid.jpg'); self.fonts = []
+        def truetype(path, size): self.fonts.append((path, size)); return ImageFont.load_default(size)
+        stand_in = types.SimpleNamespace(truetype=truetype, FreeTypeFont=ImageFont.FreeTypeFont)      # not a patch of PIL's own truetype, which load_default calls
+        for p in (mock.patch.object(ro, 'font_path', lambda name: name), mock.patch.object(ro, 'ImageFont', stand_in)):
+            p.start(); self.addCleanup(p.stop)
+        Image.fromarray(np.full((1920, 1080, 3), self.BASE, np.uint8)).save(self.jpg, quality=95)
+
+    def changed(self, path=None):
+        """(rows, columns) of the cover that differ visibly from the flat grey it started as."""
+        px = np.asarray(Image.open(path or self.jpg)).astype(int); m = np.abs(px - self.BASE).max(2) > 12
+        return np.where(m.any(1))[0], np.where(m.any(0))[0]
+
+    def test_the_title_and_sub_line_stay_inside_the_band_y_250_to_460_and_centred_on_x_512(self):
+        ro.title_overlay(self.jpg, 'Gemini 4', 'new model')
+        rows, cols = self.changed()
+        self.assertGreaterEqual(int(rows.min()), 250); self.assertLessEqual(int(rows.max()), 460)
+        self.assertAlmostEqual((int(cols.min()) + int(cols.max())) / 2, 512, delta=5)          # the 3 px of shadow shifts it a little
+
+    def test_the_type_is_white_on_a_soft_dark_shadow(self):
+        ro.title_overlay(self.jpg, 'Gemini 4')
+        px = np.asarray(Image.open(self.jpg)).astype(int)
+        self.assertGreater(int(px.max()), 245)
+        self.assertGreater(int((px[250:420] < self.BASE - 20).sum()), 5000)             # thousands of pixels darker than the cover: the shadow (JPEG ringing alone leaves none that dark)
+
+    def test_the_font_follows_serif_and_the_sub_line_is_inter_at_46(self):
+        ro.title_overlay(self.jpg, 'Gemini 4', 'new model')
+        self.assertEqual(self.fonts, [('PlayfairDisplay-Italic%5Bwght%5D.ttf', 132), ('Inter%5Bopsz,wght%5D.ttf', 46)])
+        self.fonts.clear(); ro.title_overlay(self.jpg, 'Gemini 4', serif=False)
+        self.assertEqual(self.fonts, [('InterTight%5Bwght%5D.ttf', 132)])
+
+    def test_a_title_wider_than_860_px_is_set_in_a_smaller_font_in_steps_of_6_px(self):
+        ro.title_overlay(self.jpg, 'A very long title that cannot possibly fit in the width')
+        sizes = [size for _, size in self.fonts]
+        self.assertEqual(sizes[:4], [132, 126, 120, 114]); self.assertLess(sizes[-1], 132)
+        self.assertLessEqual(ImageFont.load_default(sizes[-1]).getlength('A very long title that cannot possibly fit in the width'), 860)
+        self.assertGreater(ImageFont.load_default(sizes[-2]).getlength('A very long title that cannot possibly fit in the width'), 860)
+        cols = self.changed()[1]; self.assertLessEqual(int(cols.max()) - int(cols.min()), 860)
+
+    def test_y_moves_the_title_down(self):
+        ro.title_overlay(self.jpg, 'Gemini 4', y=250); top = int(self.changed()[0].min())
+        Image.fromarray(np.full((1920, 1080, 3), self.BASE, np.uint8)).save(self.jpg, quality=95)
+        ro.title_overlay(self.jpg, 'Gemini 4', y=500)
+        self.assertAlmostEqual(int(self.changed()[0].min()) - top, 250, delta=3)
+
+    def test_the_grid_copy_is_the_1080_by_1440_crop_of_the_cover_from_y_240(self):
+        ro.title_overlay(self.jpg, 'Gemini 4', 'new model', self.grid)
+        grid = Image.open(self.grid); self.assertEqual(grid.size, (1080, 1440))
+        cover = Image.open(self.jpg).crop((0, 240, 1080, 1680))
+        self.assertLess(float(np.abs(np.asarray(grid).astype(int) - np.asarray(cover).astype(int)).mean()), 1.5)      # two JPEG saves of the same pixels
+        self.assertGreater(len(self.changed(self.grid)[0]), 0)                                                        # and it holds the title
+
+    def test_without_a_grid_only_the_cover_is_written(self):
+        ro.title_overlay(self.jpg, 'Gemini 4')
+        self.assertEqual(os.listdir(self.tmp.name), ['cover.jpg'])
+
+    def test_the_watermark_is_a_1600_px_square_of_faint_red_type_on_a_clear_background(self):
+        png = os.path.join(self.tmp.name, 'wm.png'); ro.watermark_png(png)
+        im = Image.open(png); a = np.asarray(im).astype(int)
+        self.assertEqual((im.size, im.mode), ((1600, 1600), 'RGBA'))
+        self.assertEqual(int(a[0, 0, 3]), 0); self.assertEqual(int(a[-1, -1, 3]), 0)             # the corners are clear
+        self.assertGreater(int((a[..., 3] > 0).sum()), 5000)
+        self.assertTrue(25 <= int(a[..., 3].max()) <= 45)                                       # alpha 30 of 255, about 12 %, with a little overshoot from the rotation
+        solid = a[a[..., 3] >= 28][:, :3].mean(axis=0)
+        np.testing.assert_allclose(solid, (227, 18, 27), atol=12)                               # the brand red
+
+    def test_the_watermark_text_is_turned_35_degrees_and_asks_for_inter_tight_at_150(self):
+        png = os.path.join(self.tmp.name, 'wm.png'); ro.watermark_png(png)
+        self.assertEqual(self.fonts, [('InterTight%5Bwght%5D.ttf', 150)])
+        ys, xs = np.nonzero(np.asarray(Image.open(png))[..., 3] > 10)
+        angle = np.degrees(np.arctan(-np.polyfit(xs, ys, 1)[0]))                                  # the slope of the type, y running down the image
+        self.assertAlmostEqual(float(angle), 35, delta=8)                                        # counter-clockwise, so it rises to the right
 
 
 class Master4k(unittest.TestCase):
