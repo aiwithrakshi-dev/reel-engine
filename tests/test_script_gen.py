@@ -18,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from script_gen import (read_json, load_islands, to_reel, clean, sentences, detect_energy, recent_hooks, label_for, score_token, pick_keyword,
-                        chest_items, ig_caption, write_outputs, build_plan, interactive, refresh_after_review, retime, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
+                        chest_items, ig_caption, write_outputs, build_plan, interactive, refresh_after_review, retime, headline_checks, DEVICES, DEVICE_SFX, MUSIC, HOOKS)
 
 DAY4_ISLANDS = os.path.join(ROOT, 'examples', 'day4_android_studio', 'islands_day4.py')
 
@@ -795,6 +795,59 @@ class Main(TempDir):
         self.assertIsNone(code); srt = self.read_plan_file('captions.srt')
         self.assertIn('00:00:00,500 --> 00:00:02,500\nOne\n', srt); self.assertIn('00:00:02,800 --> 00:00:03,100\nTwo ends in a cut\n', srt)
         self.assertNotIn('Three', srt)
+
+
+class HeadlineChecks(unittest.TestCase):
+    """headline_checks() on hand-made headlines: where the limits of its three checks lie, and what counts as something new on screen."""
+    @staticmethod
+    def head(label_t, big_t, ok=True):
+        return {'label_t': label_t, 'big_t': big_t, 'ok': ok}
+
+    def run_checks(self, heads, chest=(), devices=(), cutaways=(), end_t=3.0):
+        return headline_checks(list(heads), list(chest), list(devices), list(cutaways), end_t)
+
+    def test_the_hook_text_may_appear_exactly_1_s_in_but_not_later(self):
+        self.assertTrue(self.run_checks([self.head(1.0, 1.4)])[0][1])
+        self.assertFalse(self.run_checks([self.head(1.01, 1.4)])[0][1])
+
+    def test_no_headline_at_all_fails_the_hook_check_and_says_so(self):
+        name, ok, detail = self.run_checks([])[0]
+        self.assertFalse(ok); self.assertEqual(detail, 'first label - s, big word None s')
+
+    def test_a_still_stretch_of_exactly_3_s_passes_and_a_hair_more_fails(self):
+        _, ok, detail = self.run_checks([self.head(0.0, 0.0)], end_t=3.0)[1]
+        self.assertTrue(ok); self.assertEqual(detail, 'longest still stretch 3.0 s at 0.0 s')
+        _, ok, detail = self.run_checks([self.head(0.0, 0.0)], end_t=3.01)[1]
+        self.assertFalse(ok); self.assertEqual(detail, 'longest still stretch 3.01 s at 0.0 s')
+
+    def test_the_stretch_after_the_last_event_runs_to_the_end_of_the_reel(self):
+        _, ok, detail = self.run_checks([self.head(0.0, 0.5)], end_t=5.0)[1]
+        self.assertFalse(ok); self.assertEqual(detail, 'longest still stretch 4.5 s at 0.5 s')
+
+    def test_the_fallback_comment_card_is_not_an_event_but_other_chest_items_are(self):
+        heads = [self.head(0.0, 0.5)]
+        self.assertFalse(self.run_checks(heads, chest=[{'t': 2.0, 'head': 'cta'}], end_t=5.0)[1][1])
+        self.assertTrue(self.run_checks(heads, chest=[{'t': 2.0, 'head': 'h1'}], end_t=5.0)[1][1])
+        self.assertTrue(self.run_checks(heads, chest=[{'t': 2.0}], end_t=5.0)[1][1])        # no 'head' key: counts
+
+    def test_a_device_or_a_cutaway_start_is_an_event(self):
+        heads = [self.head(0.0, 0.5)]
+        self.assertTrue(self.run_checks(heads, devices=[{'t': 2.0}], end_t=5.0)[1][1])
+        self.assertTrue(self.run_checks(heads, cutaways=[{'t0': 2.0}], end_t=5.0)[1][1])
+
+    def test_events_at_the_same_time_are_one_event(self):
+        _, ok, detail = self.run_checks([self.head(0.0, 0.0), self.head(0.0, 0.0)], devices=[{'t': 0.0}], end_t=2.0)[1]
+        self.assertTrue(ok); self.assertEqual(detail, 'longest still stretch 2.0 s at 0.0 s')
+
+    def test_the_third_check_counts_the_headlines_that_are_too_tight(self):
+        name, ok, detail = self.run_checks([self.head(0.0, 0.5, ok=False), self.head(1.0, 1.5), self.head(2.0, 2.5, ok=False)])[2]
+        self.assertFalse(ok); self.assertEqual(detail, '2 too tight')
+        self.assertTrue(self.run_checks([self.head(0.0, 0.5)])[2][1])
+
+    def test_the_three_checks_come_back_in_the_order_main_prints_them(self):
+        self.assertEqual([c[0] for c in self.run_checks([self.head(0.0, 0.5)])],
+                         ['Hook text on screen in the first 1.0 s', 'Something changes on screen at least every 3 s',
+                          'Every headline typed >= 0.25 s before its scene changes'])
 
 
 if __name__ == '__main__':
