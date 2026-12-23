@@ -96,7 +96,7 @@ class Run(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.dir = tmp.name
         self.model = os.path.join(self.dir, 'model'); os.makedirs(self.model)
         open(os.path.join(self.model, 'haarcascade_frontalface_default.xml'), 'w', encoding='utf-8').close()
-        self.n = 0
+        self.library = os.path.join(self.dir, 'library'); self.n = 0   # an empty asset library, filled by the tests that name one
 
     def reel(self, scenes, name='reel1'):
         """A reel folder `name` holding plan.json with `scenes`; returns its path."""
@@ -120,7 +120,7 @@ class Run(unittest.TestCase):
 
     def scan(self, *reels):
         """(exit code, stdout, stderr) of the script on the reel folders."""
-        env = dict(os.environ, FAKE_CASCADE_DIR=self.model)
+        env = dict(os.environ, FAKE_CASCADE_DIR=self.model, REEL_ASSETS=self.library)   # never the real work/assets library
         r = subprocess.run([sys.executable, '-c', LAUNCH, SCAN, *reels], capture_output=True, text=True, env=env)
         return r.returncode, r.stdout, r.stderr
 
@@ -148,6 +148,21 @@ class Run(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('gone.png  -> not scanned: not found (as a file or in the asset library)', out)
         self.assertIn(f'{junk}  -> not scanned: OpenCV cannot read this image', out); self.assertIn('FACE SCAN 2 window(s)', out)
+
+    def test_a_library_reference_is_scanned_as_the_file_it_points_to(self):
+        # 'photo:studio-desk/1' is the second file of that theme, which the renderer resolves the same way (engine/assets.py)
+        folder = os.path.join(self.library, 'photos', 'studio-desk'); os.makedirs(folder)
+        cv2.imwrite(os.path.join(folder, 'a.png'), np.full((180, 320, 3), 40, np.uint8))
+        cv2.imwrite(os.path.join(folder, 'b.png'), np.full((180, 320, 3), 220, np.uint8))
+        clean = self.scan(self.reel([{'t0': 0, 't1': 2, 'image': 'photo:studio-desk/0'}]))
+        self.assertEqual(clean[:2], (0, 'FACE SCAN CLEAN\n'))
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 2, 'image': 'photo:studio-desk/1'}]))
+        self.assertEqual(code, 1); self.assertIn(f"reel1  {os.path.join(folder, 'b.png')}  in 0  -> faces at ['image']", out)
+
+    def test_a_library_reference_to_a_theme_that_is_not_there_is_flagged_not_skipped(self):
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 2, 'image': 'photo:no-such-theme/0'}]))
+        self.assertEqual(code, 1)
+        self.assertIn('photo:no-such-theme/0  -> not scanned: not found (as a file or in the asset library)', out)
 
     def test_a_clip_with_a_face_and_black_frames_is_flagged_for_both(self):
         clip = self.clip([200] * 20 + [0] * 10)                           # bright for 2 s, then black, 10 fps
