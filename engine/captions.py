@@ -38,7 +38,7 @@ def _find(name: str) -> str:
     raise FileNotFoundError(f'{name} not found in {FONT_DIRS}; download Inter Tight (OFL) into work/fonts')
 
 
-_fc = {}
+_fc: dict[tuple[int, float, bool], ImageFont.FreeTypeFont] = {}
 def font(weight: int, size: float, italic: bool) -> ImageFont.FreeTypeFont:
     """Cached Inter Tight font at one weight of the variable font (e.g. 700); `italic` picks the Italic file. A file
     without a weight axis is used as it is."""
@@ -59,7 +59,7 @@ def chunk_words(words: Sequence[tuple[str, float, float]], max_words: int = 5, m
     """words: [(text, start, end)] reel seconds -> chunks [{'words': [...], 'start', 'end', 'text'}].
     Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line). A chunk shorter than min_dur seconds
     stays on screen until it is min_dur long, or until the next chunk starts if that comes first."""
-    chunks, cur = [], []
+    chunks: list[Chunk] = []; cur: list[tuple[str, float, float]] = []
     def flush() -> None:
         """Close the chunk being built: turn the words in `cur` into one chunk (start of the first word, end of the last) and empty `cur`."""
         if cur:
@@ -196,7 +196,7 @@ class CaptionTrack:
         draw() raises ValueError for when a caption touches one. `fps` is kept as self.fps; nothing in this class reads it."""
         self.chunks, self.mode, self.yb, self.cx, self.face, self.hidden, self.fps = chunks, mode, y_bottom, cx, face_box, list(hidden), fps
         self.avoid = list(avoid)   # other boxes (chest row y-band etc.) the caption must not touch
-        self._cache = {}; self.boxes = []
+        self._cache: dict[tuple[Any, ...], np.ndarray] = {}; self.boxes: list[Box] = []
 
     def at(self, t: float) -> Chunk | None:
         """The chunk on screen at reel time t (start <= t < end), or None before the first, after the last, between
