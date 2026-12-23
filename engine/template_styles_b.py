@@ -81,7 +81,7 @@ class StylesB:
     # ------------------------------------------------------------- shared helpers
     def _cache(self, key: Any, fn: Callable[[], Any]) -> Any:
         """fn() computed once per `key` and kept in self._kc; arrays are returned as copies, so callers may draw on them."""
-        if not hasattr(self, '_kc'): self._kc = {}
+        if not hasattr(self, '_kc'): self._kc: dict[Any, Any] = {}
         if key not in self._kc: self._kc[key] = fn()
         return self._kc[key].copy() if isinstance(self._kc[key], np.ndarray) else self._kc[key]
 
