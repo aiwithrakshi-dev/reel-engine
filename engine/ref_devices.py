@@ -11,6 +11,7 @@ f / f0 are 30-fps-unit frame numbers (at 60 fps pass f = g // 2) so the steps st
 """
 from __future__ import annotations
 from collections.abc import Sequence
+from typing import Any
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from captions import font
@@ -77,7 +78,7 @@ def _wrap(text: str, f: ImageFont.FreeTypeFont, maxw: float) -> list[str]:
     return lines + ([cur] if cur else [])
 
 
-_cache = {}
+_cache: dict[tuple[Any, ...], Image.Image] = {}
 def news_stack(canvas: np.ndarray, items: Sequence[tuple[str, str]], f: int, f0: int, cx: int = 512, y0: int = 420, w: int = 820, step: int = 3, gap: int = 14) -> None:
     """items: [(source_label, headline), ...] newest first. Cards pop in `step` frames apart; first gets a NEW sticker."""
     y = y0
