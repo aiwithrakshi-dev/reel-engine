@@ -25,7 +25,6 @@ SAFE = (65, 270, 960, 1250)
 Box = tuple[int, int, int, int]      # x0, y0, x1, y1 in reel pixels
 Chunk = dict[str, Any]               # one caption chunk: {'words': [(text, start, end), ...], 'start', 'end', 'text', 'style'}
 RED = (0xE3, 0x12, 0x1B)
-_HERE = os.path.dirname(os.path.abspath(__file__))
 import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths import FONT_DIRS
 
