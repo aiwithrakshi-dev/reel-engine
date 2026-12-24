@@ -531,6 +531,12 @@ class BuildPlan(TempDir):
             listed = next(h for h in plan['headlines'] if h['label'] == 'your pick')
             self.assertEqual(listed['big'], f'ANY {category}', said)
 
+    def test_a_cutaway_for_a_list_of_names_shows_the_names_not_the_phrase_of_an_earlier_sentence(self):
+        words = self.spoken('Google launched Gemini today.', 'We tested Cursor, Windsurf, Copilot and Cline inside the editor.', 'Comment BUILD now.')
+        plan = build_plan(words, None, self.args(energy='medium'))
+        self.assertEqual(next(h['big'] for h in plan['headlines'] if h['label'] == 'your pick'), 'ANY LAUNCHED')
+        self.assertIn('showing "Cursor, Windsurf, Copilot, Cline"', ' '.join(c['suggest'] for c in plan['cutaways']))   # it said showing "launched", twice
+
     def test_a_second_list_of_names_in_a_row_does_not_stack_any_on_any(self):
         words = self.spoken('Google launched Agents today.', 'We tested Cursor, Windsurf, Copilot and Cline today.', 'Also Aider, Continue, Zed and Replit work.')
         plan = build_plan(words, None, self.args(energy='medium'))

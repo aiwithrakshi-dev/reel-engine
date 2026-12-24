@@ -255,6 +255,7 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
         if len(tiles) >= 3 and heads:             # a list of names: tiles on the chest, big word = "ANY <category>"
             cat = re.sub(r'(?<!S)S$', '', re.sub(r'^(?:ANY\s+|\d+\+?\s*)', '', heads[-1]['big']).rstrip('?')) or 'ONE'   # drop the number or an earlier "ANY " (not "ANY ANY AGENT"), the '?' and one plural S, not the SS of BUSINESS / GLASS
             label, big, i, j, sc = 'your pick', f'ANY {cat}', 0, 0, 5.0
+            phrase = ', '.join(x[1] for x in tiles)   # the cutaway below shows these names, not the phrase of an earlier sentence
         else:
             kw = pick_keyword(s, used)
             if not kw: continue
