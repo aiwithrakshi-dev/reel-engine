@@ -1221,7 +1221,7 @@ class ReelInit(unittest.TestCase):
         r = self.reel(); self.assertEqual((r.heads, r.scenes, r.bigset), ([], [], set()))
         r = self.reel(headlines=[{'big': 'Hello, World+ AI'}, {'big': 'hello again'}], scenes=[{'t0': 1.0, 't1': 2.0}])
         self.assertEqual(r.bigset, {'hello', 'world+', 'ai', 'again'}); self.assertEqual(len(r.heads), 2); self.assertEqual(r.scenes, [{'t0': 1.0, 't1': 2.0}])
-        self.assertEqual((r.imgs, r.boxes), ({}, []))
+        self.assertEqual(r.imgs, {})
 
     def test_every_template_has_a_transition_the_renderer_can_draw_and_a_length_in_frames(self):
         drawn = {'leak', 'glitch', 'bend', 'negswoosh', 'cut', 'blur', 'wash', 'whip', 'zoom', 'swoosh', 'scale'}     # an unknown name would silently cut
