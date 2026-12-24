@@ -531,6 +531,11 @@ class BuildPlan(TempDir):
             listed = next(h for h in plan['headlines'] if h['label'] == 'your pick')
             self.assertEqual(listed['big'], f'ANY {category}', said)
 
+    def test_a_second_list_of_names_in_a_row_does_not_stack_any_on_any(self):
+        words = self.spoken('Google launched Agents today.', 'We tested Cursor, Windsurf, Copilot and Cline today.', 'Also Aider, Continue, Zed and Replit work.')
+        plan = build_plan(words, None, self.args(energy='medium'))
+        self.assertEqual([h['big'] for h in plan['headlines'] if h['label'] == 'your pick'], ['ANY AGENT', 'ANY AGENT'])   # the second was 'ANY ANY AGENT'
+
     def test_a_list_of_names_in_the_first_sentence_has_no_headline_before_it_to_borrow_a_category_from(self):
         words = self.spoken('Claude, Gemini, Kimi, Grok all passed.', 'Nothing else was close.')
         plan = build_plan(words, None, self.args(energy='medium'))
