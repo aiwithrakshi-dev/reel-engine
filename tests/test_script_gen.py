@@ -423,6 +423,15 @@ class WriteOutputs(TempDir):
         self.assertIn('| Cutaways | FIX | too few |', md)
         self.assertIn('1 chunks', md)
 
+    def test_plan_md_says_none_under_an_empty_chest_row_and_lists_the_items_otherwise(self):
+        out = os.path.join(self.dir, 'o'); plan = self.plan(); plan['chest_row'] = []
+        write_outputs(plan, self.chunks('x'), [], out)
+        with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: md = f.read()
+        self.assertIn('## Chest row\n\n- none\n', md)         # it wrote the heading and nothing under it: 'a + b or c' is '(a + b) or c'
+        out = os.path.join(self.dir, 'o2'); write_outputs(self.plan(), self.chunks('x'), [], out)
+        with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: md = f.read()
+        self.assertIn('## Chest row\n\n- 1.0 s · cta_card · MODEL\n', md); self.assertNotIn('- none', md)
+
     def test_files_are_utf_8_even_when_the_platform_default_is_not(self):
         """Run in a child Python whose default text encoding is ASCII: the Kannada files must still be written."""
         import subprocess

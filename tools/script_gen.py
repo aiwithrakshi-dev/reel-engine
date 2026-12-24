@@ -344,7 +344,7 @@ def write_outputs(plan: dict[str, Any], chunks: list[dict[str, Any]], words: lis
     L += [f"| {c} | {'PASS' if ok else 'FIX'} | {d} |" for c, ok, d in plan['checks']]
     L += ['\n## Headlines (label + big word on its spoken word)\n', '| # | Label at | Label | Big at | BIG WORD | Typed | Hold | Sentence |', '|---|---|---|---|---|---|---|---|']
     L += [f"| {h['id']} | {h['label_t']} | {h['label']} | {h['big_t']} | **{h['big']}** | {h['typed_t']} | {h['hold']}{'' if h['ok'] else ' ⚠'} | {h['sentence']} |" for h in plan['headlines']]
-    L += ['\n## Chest row\n'] + [f"- {c['t']} s · {c['type']} · {c['text']}" for c in plan['chest_row']] or ['- none']
+    L += ['\n## Chest row\n'] + ([f"- {c['t']} s · {c['type']} · {c['text']}" for c in plan['chest_row']] or ['- none'])   # parenthesised: 'a + b or c' is '(a + b) or c', and a heading alone is never empty
     L += ['\n## Cutaways (~25 % of runtime)\n'] + [f"- {c['t0']}-{c['t1']} s · {c['suggest']}" for c in plan['cutaways']]
     L += ['\n## Jump cuts\n'] + [f"- {d['t']} s · {d['device']} · SFX {d['sfx']}" for d in plan['jump_cut_devices']]
     L += ['\n## Captions\n', f'{len(chunks)} chunks → `captions.srt` (burned in; turn OFF Instagram auto-captions so they don\'t double up).']
