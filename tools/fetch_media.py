@@ -77,10 +77,14 @@ for m in re.finditer(r'["\'](/[^"\'\s<>]+?\.(?:mp4|webm|mov))["\']', txt, re.I):
 if a.videos: cands = [c for c in cands if re.search(r'\.(mp4|webm|mov)', c, re.I)]
 seen = set(); urls = []
 for c in cands:
-    u = urllib.parse.urljoin(a.url, html.unescape(c))
-    k = re.sub(r'\?.*$', '', u)
+    u = urllib.parse.urljoin(a.url, html.unescape(c)); pu = urllib.parse.urlparse(u)
+    k = re.sub(r'\?.*$', '', u); look = pu.path.lower()
+    # an image proxy (Next.js /_next/image?url=%2Fimg%2Fa.jpg&w=1080) serves every picture from one path and names the file in `url=`: that
+    # file, not the shared path, tells one picture from the next and is what to check for a logo. Dropping the query kept only the first picture.
+    proxied = None if os.path.splitext(pu.path)[1] else urllib.parse.parse_qs(pu.query).get('url')
+    if proxied: k += '?url=' + proxied[0]; look += ' ' + proxied[0].lower()
     # only the path is looked at: the host name is not a file name, and "siliconangle.com" or "pixelmator.com" would lose every image
-    if k in seen or any(x in urllib.parse.urlparse(k).path.lower() for x in ('logo', 'favicon', 'icon', 'avatar', 'sprite', 'pixel', 'badge')): continue
+    if k in seen or any(x in look for x in ('logo', 'favicon', 'icon', 'avatar', 'sprite', 'pixel', 'badge')): continue
     seen.add(k); urls.append(u)
 
 rows: list[tuple[str, str, str, int, int]] = []; thumbs = []

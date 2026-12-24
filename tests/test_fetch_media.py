@@ -184,6 +184,28 @@ class Run(unittest.TestCase):
         code, _, _ = self.run_fetch()
         self.assertEqual(code, 0); self.assertEqual([r[1] for r in self.sources()], ['https://shop.test/img/w_900,h_600/shot-d.jpg'])
 
+    def test_each_picture_behind_an_image_proxy_is_fetched_not_just_the_first(self):
+        # a Next.js page names every picture /_next/image?url=<file>&w=<width>&q=75: the path is the same for all of them, so
+        # dropping the query to spot a repeat left only the first picture of the page
+        def nxt(name, w): return f'https://shop.test/_next/image?url=%2Fimg%2F{name}.jpg&w={w}&q=75'
+        for name in ('shot-a', 'shot-b'): self.routes[nxt(name, 1080)] = self.routes[f'https://shop.test/img/{name}.jpg']
+        self.routes[nxt('logo-big', 1080)] = self.routes['https://shop.test/img/hero.jpg']
+        def srcset(name): return f'<img srcset="/_next/image?url=%2Fimg%2F{name}.jpg&amp;w=640&amp;q=75 640w, /_next/image?url=%2Fimg%2F{name}.jpg&amp;w=1080&amp;q=75 1080w">'
+        page = '<html><body>' + ' '.join(srcset(n) for n in ('shot-a', 'logo-big', 'shot-b', 'shot-a')) + '<!-- ' + 'x' * 3000 + ' --></body></html>'
+        self.serve(PAGE_URL, 'page.html', page.encode('utf-8'))
+        code, _, _ = self.run_fetch(); urls = self.fetched()
+        self.assertEqual(code, 0)
+        self.assertEqual([r[1] for r in self.sources()], [nxt('shot-a', 1080), nxt('shot-b', 1080)])   # the same picture twice is fetched once
+        self.assertEqual(urls.count(nxt('shot-a', 1080)), 1); self.assertNotIn(nxt('logo-big', 1080), urls)   # a logo behind the proxy is still skipped
+
+    def test_a_url_query_on_a_real_file_name_is_not_a_second_picture(self):
+        # only a path with no file extension (/_next/image) is an image proxy; /img/shot-a.jpg?url=... is still shot-a.jpg
+        for q in ('a', 'b'): self.routes[f'https://shop.test/img/shot-a.jpg?url={q}'] = self.routes['https://shop.test/img/shot-a.jpg']
+        page = '<html><body><img src="/img/shot-a.jpg?url=a"> <img src="/img/shot-a.jpg?url=b"><!-- ' + 'x' * 3000 + ' --></body></html>'
+        self.serve(PAGE_URL, 'page.html', page.encode('utf-8'))
+        code, _, _ = self.run_fetch()
+        self.assertEqual(code, 0); self.assertEqual([r[1] for r in self.sources()], ['https://shop.test/img/shot-a.jpg?url=a'])
+
     def test_an_image_narrower_than_minw_is_fetched_then_removed_and_not_recorded(self):
         self.run_fetch()
         self.assertIn('https://shop.test/img/tiny.jpg', self.fetched()); self.assertNotIn('tiny', ' '.join(r[1] for r in self.sources()))
