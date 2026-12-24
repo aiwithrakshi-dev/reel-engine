@@ -224,6 +224,22 @@ class OutFolder(unittest.TestCase):
                 with self.subTest(out=out):
                     self.assertEqual(self.run_main(out), (None, '', True))
 
+    def test_an_out_that_is_the_input_reel_is_refused_before_anything_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reel = os.path.join(tmp, 'reel.mp4'); alias = os.path.join(tmp, 'alias.mp4')
+            with open(reel, 'wb') as f: f.write(b'not really a video')
+            os.symlink(reel, alias)
+            for out in (reel, alias):
+                with self.subTest(out=out):
+                    err = io.StringIO()
+                    with mock.patch.object(sys, 'argv', ['hook_preview.py', reel, '--out', out]), \
+                         mock.patch.object(hp, 'read_frames', side_effect=RuntimeError('reached read_frames')) as rf, \
+                         mock.patch.object(hp.subprocess, 'Popen') as popen, contextlib.redirect_stderr(err):
+                        with self.assertRaises(SystemExit) as cm: hp.main()
+                    self.assertEqual(cm.exception.code, 2); self.assertFalse(rf.called); self.assertFalse(popen.called)
+                    self.assertIn('would overwrite', err.getvalue()); self.assertIn(reel, err.getvalue())
+            with open(reel, 'rb') as f: self.assertEqual(f.read(), b'not really a video')
+
 
 class MainRun(unittest.TestCase):
     """What main() does once the frames are read: one labelled frame per hook and segment frame goes to ffmpeg's stdin, each hook is

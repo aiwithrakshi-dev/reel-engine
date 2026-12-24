@@ -67,6 +67,9 @@ def main() -> None:
     a = ap.parse_args(); face = a.face
     out_dir = os.path.dirname(a.out) or '.'     # checked before any frame is read: ffmpeg cannot make the folder and the pipe broke with a BrokenPipeError
     if not os.path.isdir(out_dir): ap.error(f'--out {a.out}: the folder {out_dir} does not exist (make it first)')
+    # ffmpeg is started with -y: an --out that is the reel itself (the same file by any path or link) would replace it with the preview
+    if os.path.exists(a.video) and os.path.exists(a.out) and os.path.samefile(a.video, a.out):
+        ap.error(f'--out {a.out} is the reel being read ({a.video}): ffmpeg would overwrite it with the preview, so give --out another name')
     base = read_frames(a.video, a.start, a.seg)
     ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', '60', '-i', '-',
                            '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', a.out], stdin=subprocess.PIPE)
