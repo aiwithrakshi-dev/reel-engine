@@ -132,7 +132,10 @@ class StylesB:
                    key_size: int | None = None, key_fill: str | tuple[str, str] | None = None, key_box: Rgba | None = None,
                    zone: FaceZone | bool = True, shadow: tuple[float, float, float, float] | None = (0, 3, 8, 0.55), maxw: int = 860, what: str = 'caption',
                    upper: bool = False) -> None:
-        """One caption line, words appear on their own start time; keywords (headline words) get the key style."""
+        """One caption line centred at y = `cy`: each word of ch['words'] ((word, start, end) tuples) fades in over 0.1 s from its own start, and the line
+        shrinks to fit `maxw` pixels. A headline word (in self.bigset) takes the key style when `key_spec` is given: `key_size`, `key_fill` (a (top,
+        bottom) pair of hex colours is a gradient) and, with `key_box`, a rounded box that grows behind it over 0.18 s. `upper` upper-cases every word;
+        `what` names the line in the safe-zone and face-guard errors."""
         T = _tr(); items = []
         for w, s, e in ch['words']:
             if t < s: break
@@ -154,7 +157,10 @@ class StylesB:
             x += (wd + gap) * sc
 
     def dock(self, c: np.ndarray, t: float, items: list[dict[str, Any]], cy: float, glass: bool = True, dark: bool = False, zone: FaceZone | bool = True) -> bool:
-        """Row of icon tiles popping in at their times on a frosted (or dark pill) tray. items: [{t, label, color, image?}]"""
+        """Row of tiles popping in (see pop()) at their times on a tray centred at y = `cy`; the tray grows from the first item's time and is a dark
+        pill with `dark`, else a frosted-glass panel with `glass`, else absent. items: [{t, label, color?, image?, icon?, tint?}], where a tile is
+        the library icon `icon` (e.g. 'icon:ai/3', tinted by `tint`) on a `color` tile, else the picture `image`, else the `label` on a `color`
+        tile. Returns False, drawing nothing, until the first item's time; True once the tray is drawn."""
         T = _tr(); live = [it for it in items if it['t'] <= t]
         if not live: return False
         n = len(items); tile, gap = 92, 20; full_w = n * tile + (n - 1) * gap + 48
