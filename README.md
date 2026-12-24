@@ -81,8 +81,8 @@ The gap audit behind these tools: [`docs/AUDIT_2026-11-21.md`](docs/AUDIT_2026-1
 | `/temp-16` | **Lime Polaroid** | sezz0283 (agency reel) | agency / founder intros, results |
 
 Each template is a spec in `engine/templates.py` (grade, fonts, palette, headline + caption zones, scene types,
-transitions, hook, pace, music) rendered by `engine/template_render.py` (2-7) + `engine/template_styles_b.py` (8-16) at 60 fps;
-`/temp-1` uses the house renderer. Split, card, dome and polaroid layouts carry their own face zone, so the guard follows the face
+transitions, hook, pace, music) rendered by `engine/template_render.py` (2-7) + `engine/template_styles_b.py` (8-16) + `engine/template_t1.py` (1)
+at 60 fps; the hand-built house renders (e.g. `examples/day4_android_studio/render_day4_60.py`) still work for one-off reels. Split, card, dome and polaroid layouts carry their own face zone, so the guard follows the face
 wherever the layout puts it. ASR spellings are fixed before drawing (job `glossary` + hyphen-split merge: Juni → Junie, Anti -Gravity → Antigravity).
 Full specs and the alignment grid: [`templates/`](templates/README.md). Claude skill: `skill/aiwithrakshith-reel-templates/`.
 
