@@ -398,9 +398,19 @@ class JobCheck(MainChecks):
                 self.assertEqual(code, 2); self.assertIn(f'--job {path}: template', err); self.assertIn('is not one of 1, 2, 3', err)
 
     def test_a_job_with_a_known_template_and_words_goes_on_to_build_the_package(self):
-        for text in ('{"template": 2, "words": []}', '{"template": "2", "words": "words.json"}'):
+        words = os.path.join(self.dir, 'words.json'); _write(words, '[]')
+        for text in ('{"template": 2, "words": []}', json.dumps({'template': '2', 'words': words, 'glossary': words})):
             with self.subTest(text=text), self.assertRaises(self.Reached):
                 self.run_job(text)
+
+    def test_a_words_or_glossary_path_that_is_missing_or_not_json_is_named_before_anything_is_made(self):
+        bad = os.path.join(self.dir, 'bad.json'); _write(bad, '{not json')
+        for key, path, said in (('words', os.path.join(self.dir, 'nowhere.json'), 'No such file'), ('words', bad, 'Expecting property name'),
+                                ('glossary', os.path.join(self.dir, 'nowhere.json'), 'No such file')):
+            with self.subTest(key=key, path=path):
+                code, err, job = self.run_job(json.dumps({'template': 1, 'words': [] if key == 'glossary' else path, 'glossary': path if key == 'glossary' else None}))
+                self.assertEqual(code, 2); self.assertIn(f'--job {job}: {key} {path!r} cannot be read as JSON', err); self.assertIn(said, err)
+                self.assertFalse(os.path.exists(self.out))   # the missing path used to be a FileNotFoundError after the video was copied
 
     def test_a_job_that_cannot_make_the_timeline_is_stopped_before_anything_is_made(self):
         text = json.dumps({'template': 1, 'words': [['hi']], 'flash': 'x', 'duration': 'abc', 'banner': [1], 'glossary': ['a'],
@@ -420,6 +430,29 @@ class JobCheck(MainChecks):
     def test_a_complete_job_goes_on_to_build_the_package(self):
         with self.assertRaises(self.Reached):
             self.run_job(json.dumps(JobProblems.JOB))
+
+
+class TextInputCheck(MainChecks):
+    """--caption and --qc are read as UTF-8 before anything is copied: a file saved as UTF-16 or Latin-1 is named, not a traceback."""
+
+    def test_a_caption_saved_as_utf_16_stops_before_anything_is_copied(self):
+        cap = os.path.join(self.dir, 'cap.txt')
+        with open(cap, 'wb') as f: f.write('a caption'.encode('utf-16'))   # what Notepad's "Unicode" writes
+        code, err, _ = self.run_main(self.probe(stdout='12.5\n', code=0))
+        self.assertEqual(code, 2); self.assertIn(f'--caption {cap} cannot be read as UTF-8 text', err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_qc_report_that_is_not_utf_8_stops_before_anything_is_copied(self):
+        qc = os.path.join(self.dir, 'qc.md')
+        with open(qc, 'wb') as f: f.write(b'| check | result |\n| caf\xe9 | ok |\n')
+        code, err, _ = self.run_main(self.probe(stdout='12.5\n', code=0), '--qc', qc)
+        self.assertEqual(code, 2); self.assertIn(f'--qc {qc} cannot be read as UTF-8 text', err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_utf_8_text_with_kannada_goes_on_to_build_the_package(self):
+        cap = os.path.join(self.dir, 'cap.txt'); _write(cap, 'ಕನ್ನಡ caption'); qc = os.path.join(self.dir, 'qc.md'); _write(qc, '| a | ok |\n')
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0), '--qc', qc)
 
 
 class SameFileCheck(MainChecks):

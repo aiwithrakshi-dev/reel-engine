@@ -216,7 +216,15 @@ def main() -> None:
         if not known: ap.error(f"--job {a.job}: template {job['template']!r} is not one of {', '.join(map(str, sorted(TEMPLATES)))}")
         found = job_problems(job)   # the rest of the job is read only after the video is copied and the thumbnails are made
         if found: ap.error(f"--job {a.job} cannot be used for the timeline Doc: {'; '.join(found[:5])}" + (f' (and {len(found) - 5} more)' if len(found) > 5 else ''))
+        for key in ('words', 'glossary'):   # job_problems does not look inside a path: a missing or broken one used to stop timeline_html after the copy
+            if isinstance(job.get(key), str):
+                try: _load_json(job[key])
+                except (OSError, ValueError) as e: ap.error(f"--job {a.job}: {key} {job[key]!r} cannot be read as JSON ({e})")
     else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
+    for flag, src in (('caption', None if a.post else a.caption), ('qc', a.qc)):   # both are read as UTF-8 only after the copy: Notepad's "Unicode" (UTF-16) used to end in a UnicodeDecodeError
+        if src:
+            try: _read(src)
+            except (OSError, ValueError) as e: ap.error(f'--{flag} {src} cannot be read as UTF-8 text ({e})')
     n = int(job['template']); spec = TEMPLATES[n]; slug = slugify(a.title)
     vid = os.path.join(a.out, f'{slug}_60fps.mp4')
     th, tg = os.path.join(a.out, f'{slug}_thumbnail.jpg'), os.path.join(a.out, f'{slug}_thumbnail_grid.jpg')
