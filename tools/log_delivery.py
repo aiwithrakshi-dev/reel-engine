@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Log a delivered template reel: hook_log.md row (newest first) + memory/content_log.json + rebuilt CONTEXT.md.
 
-  python3 tools/log_delivery.py <reel_dir> [--date YYYY-MM-DD] [--energy high] [--notes "..."]
+  python3 tools/log_delivery.py <reel_dir> [--date YYYY-MM-DD] [--energy high|medium|calm] [--brand NAME] [--notes "..."]
 
 Reads <reel_dir>/job.json (title, template, hook, duration, music, headlines). Run it right after the audit passes,
-so the next reel's qc_audit sees this hook as used.
+so the next reel's qc_audit sees this hook as used. --brand defaults to aiwithrakshith.global; running it again for the
+same date and title replaces that reel's rows (hook_log.md and content_log.json) instead of adding more.
 """
 from __future__ import annotations
 import sys, os, re, json, argparse, datetime, subprocess
