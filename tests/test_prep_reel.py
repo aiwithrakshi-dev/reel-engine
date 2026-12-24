@@ -165,6 +165,15 @@ class Run(unittest.TestCase):
         r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', what, '-of', 'json', os.path.join(self.out, name)], capture_output=True, text=True, check=True)
         return json.loads(r.stdout)
 
+    def test_word_times_that_do_not_fit_the_clip_stop_with_the_word_named_and_nothing_written(self):
+        for words, said in ((self.SPEECH + (('later', 5.0, 5.4),), "word 'later' starts at 5 s, but "), ((('late', 6.0, 6.4),), "word 'late' starts at 6 s, but "),
+                            ((('backwards', 2.0, 1.0),), "word 'backwards' ends at 1 s, before it starts at 2 s")):
+            with self.subTest(words=words[-1][0]):
+                code, out, err = self.prep(*words)   # the first two gave durations of -0.8 s and -0.7 s and exit 0
+                self.assertEqual((code, out), (1, '')); self.assertIn(said, err); self.assertNotIn('Traceback', err)
+                self.assertFalse(os.path.exists(self.out))
+        self.assertIn('is only 5.00 s long: is asr.json from this file?', self.prep(('late', 6.0, 6.4))[2])
+
     SPEECH = (('one', 0.5, 0.9), ('two', 1.0, 1.4), ('three', 1.5, 2.05))     # pauses of 0.1 s: all one island
 
     def test_the_four_files_are_written_into_an_out_folder_that_did_not_exist(self):

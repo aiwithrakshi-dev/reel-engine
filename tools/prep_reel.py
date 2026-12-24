@@ -71,6 +71,9 @@ def load_words(path: str) -> list[tuple[str, float, float]]:
 
 # ---- speech islands from word timings (more reliable than an energy gate for his room tone)
 words = load_words(a.asr)
+for w, s, e in words:   # an asr.json from another or a longer file gave islands that end before they start, a negative duration and exit 0
+    if s >= dur: sys.exit(f'{a.asr}: word {w!r} starts at {s:g} s, but {a.raw} is only {dur:.2f} s long: is asr.json from this file?')
+    if e < s: sys.exit(f'{a.asr}: word {w!r} ends at {e:g} s, before it starts at {s:g} s: the word times must be in seconds, start before end')
 try: os.makedirs(a.out, exist_ok=True)   # a file where the folder should be (or in its path) used to end in a FileExistsError / NotADirectoryError traceback
 except OSError as e: ap.error(f"out {a.out!r} is not a folder I can write into ({e.strerror}): give a folder name")
 isl: list[list[float]] = []
