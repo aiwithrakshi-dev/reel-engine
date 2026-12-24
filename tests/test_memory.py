@@ -9,7 +9,7 @@ They read a content log written to a temporary folder, never memory/content_log.
 which reels have been delivered and nothing under memory/ is read or written. They need what memory.suggest imports
 (engine/hooks.py and engine/templates.py: NumPy and OpenCV).
 """
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -286,6 +286,33 @@ class LogCommand(unittest.TestCase):
                 path, r = self.run_log(text)
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn(f'error: {path} {said}', r.stderr); self.assertIn('not the manifest.json', r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+
+
+class CommandNeedsItsArgument(unittest.TestCase):
+    """`memory.py log` with no manifest and `memory.py lesson` with no text (or only blanks) are refused by argparse with an example of the
+    right command, before anything under memory/ is read or written. Each run exits 2 with one error line and no traceback. The script is
+    run from a copy in a temporary folder (it keeps memory/ next to its own tools/ folder), so a regression here could not touch the real memory/."""
+
+    def run_cmd(self, *args):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        os.makedirs(os.path.join(tmp.name, 'tools')); script = os.path.join(tmp.name, 'tools', 'memory.py'); shutil.copy(memory.__file__, script)
+        r = subprocess.run([sys.executable, script, *args], capture_output=True, text=True, encoding='utf-8')
+        self.assertFalse(os.path.exists(os.path.join(tmp.name, 'memory')), 'nothing may be written under memory/')
+        return r
+
+    def test_log_without_a_manifest_says_which_file_it_wants(self):
+        r = self.run_cmd('log')
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('error: log needs the package manifest', r.stderr); self.assertIn('tools/memory.py log pkg/manifest.json', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+
+    def test_lesson_without_text_or_with_only_blanks_says_what_it_wants(self):
+        for what, args in (('none', ('lesson',)), ('empty', ('lesson', '')), ('blanks', ('lesson', '  \t '))):
+            with self.subTest(what):
+                r = self.run_cmd(*args)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn('error: lesson needs the lesson text', r.stderr); self.assertIn('tools/memory.py lesson "text"', r.stderr)
                 self.assertNotIn('Traceback', r.stderr)
 
 
