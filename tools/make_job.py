@@ -61,6 +61,9 @@ nums = [(k, plan[k]) for k in ('punch_scale', 'music_db', 'caption_px') if k in 
 nums += [(f'headlines[{i}].{k}', h[k]) for i, h in enumerate(plan.get('headlines', [])) for k in ('label_t', 'big_t') if k in h]
 nums += [(f'scenes[{i}].{k}', s[k]) for i, s in enumerate(plan.get('scenes', [])) for k in ('t0', 't1') if k in s]
 bad += [f'{k} is not a number' for k, v in nums if not isnum(v)]
+# a scale under 1 shrinks the face zone the face guard protects (0.5 made it smaller than the face, -3 put the chin above the cap) and a size of 0 or less draws no captions
+if isnum(plan.get('punch_scale')) and plan['punch_scale'] < 1: bad.append(f"punch_scale is {plan['punch_scale']:g}: 1 means no punch-in, a value under 1 would shrink the face zone")
+if isnum(plan.get('caption_px')) and plan['caption_px'] <= 0: bad.append(f"caption_px is {plan['caption_px']:g}: the caption size in pixels must be more than 0")
 bad += [f'headlines[{i}].{k} is not text' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big') if k in h and not isinstance(h[k], str)]
 bad += [f'word_fix "{k}" is not text' for k, v in plan.get('word_fix', {}).items() if not isinstance(v, str)]
 # the renderer does int(job['template']): a number that is no template, or "/temp-3", was written into job.json and failed at render time

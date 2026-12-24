@@ -155,6 +155,15 @@ class PlanProblems(Base):
         for key in ('punch_scale', 'music_db', 'caption_px'):
             with self.subTest(key=key): self.fails(f'{key} is not a number', plan=dict(PLAN, **{key: '1'}))
 
+    def test_a_punch_scale_under_1_or_a_caption_size_of_0_or_less_is_refused(self):
+        for value in (0.5, 0, -3):   # 0.5 gave a face zone smaller than the face and -3 put the chin above the cap, with exit 0
+            with self.subTest(punch_scale=value): self.fails(f'punch_scale is {value:g}: 1 means no punch-in', plan=dict(PLAN, punch_scale=value))
+        for value in (0, -50):
+            with self.subTest(caption_px=value): self.fails(f'caption_px is {value:g}: the caption size in pixels must be more than 0', plan=dict(PLAN, caption_px=value))
+        for good in (dict(punch_scale=1), dict(punch_scale=1.2, caption_px=1)):
+            with self.subTest(good=good):
+                self.write('plan.json', dict(PLAN, **good)); self.assertEqual(self.run_script().returncode, 0)
+
     def test_a_template_the_renderer_would_not_take_is_refused(self):
         for bad in (99, 0, '/temp-3', 'three', None):
             with self.subTest(template=bad):
