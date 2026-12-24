@@ -58,8 +58,9 @@ def main() -> None:
                                              'Without options it (re)writes them and deletes generated ones SKILL.md no longer has.')
     ap.add_argument('--check', action='store_true', help='write nothing: report whether references/ is up to date and exit 1 if it is not')
     a = ap.parse_args()
-    files = build(); os.makedirs(OUT, exist_ok=True)
-    stale = [f for f in os.listdir(OUT) if f.endswith('.md') and f not in files and f not in KEEP]
+    files = build()
+    if not a.check: os.makedirs(OUT, exist_ok=True)   # --check writes nothing, not even an empty references/ folder
+    stale = [f for f in os.listdir(OUT) if f.endswith('.md') and f not in files and f not in KEEP] if os.path.isdir(OUT) else []
     if a.check:
         bad = stale + [k for k, v in files.items() if not os.path.exists(os.path.join(OUT, k)) or read(os.path.join(OUT, k)) != v]
         print('references up to date' if not bad else f'out of date: {bad}'); sys.exit(1 if bad else 0)

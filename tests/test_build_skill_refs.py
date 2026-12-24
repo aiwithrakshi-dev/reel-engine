@@ -120,6 +120,11 @@ class MainOptions(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn('out of date', out)
         self.assertFalse(os.path.exists(victim))   # --check does not repair
 
+    def test_check_with_no_references_folder_reports_out_of_date_and_does_not_create_it(self):
+        code, out, _ = self.run_main('--check')
+        self.assertEqual(code, 1); self.assertIn('out of date', out)
+        self.assertFalse(os.path.exists(self.out))   # --check writes nothing, not even the empty folder
+
     def test_a_plain_run_deletes_a_stale_generated_file_but_keeps_the_hand_maintained_ones(self):
         os.makedirs(self.out)
         for name in ('zz-gone-section.md', *bsr.KEEP):
