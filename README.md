@@ -173,7 +173,7 @@ below is one hook, read left to right:
 
 ![Reference devices: news stack + chip caption, face grid, FREE badge, prompt card](docs/images/reference_devices.jpg)
 
-Pick one with `HOOK=<name>` when rendering, or preview them on a new reel with
+Pick one with `"hook": "<name>"` in job.json (template reels) or `HOOK=<name>` (the hand-built render scripts), or preview them on a new reel with
 `python3 tools/hook_preview.py reel.mp4 --face 530,840`.
 
 ## Sample videos
@@ -367,7 +367,7 @@ Needs Python 3.9+ and ffmpeg with libx264 (`apt install ffmpeg` / `brew install 
 > and B-roll in `work/<reel>/` on each machine.
 
 ### Render commands
-Every reel renders at 60 fps from the template `examples/day4_android_studio/render_day4_60.py`, with the hook set by `HOOK=<name>`. Its frame numbers are 60 fps frames. Every
+A hand-built reel renders at 60 fps from the template `examples/day4_android_studio/render_day4_60.py`, with the hook set by `HOOK=<name>` (a `/temp-N` reel takes `"hook"` from job.json and renders with `engine/template_render.py`, see above). Its frame numbers are 60 fps frames. Every
 effect keeps its 30-fps timing, while rings, neon streaks, swooshes, screen push-ins and grain get real in-between frames.
 ```bash
 # test frames first (PNG), look at them
