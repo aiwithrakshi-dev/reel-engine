@@ -1,6 +1,6 @@
 """Tests for the pure helpers in engine/template_t1.py (/temp-1 Red Kinetic): _pop, the red 3D text layer, the pill, the font-shrinking
 _fit_pill, and the StyleT1 methods that need no video or real fonts (_t1_shot, _t1_glint, _t1_blocks, _t1_halftone, _t1_caption, the
-layout in _t1 and the icon tile).
+layout in _t1, the icon tile and the _t1_bigword cache, which gets a stand-in for the fx module).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -515,6 +515,29 @@ class Media(unittest.TestCase):
     def test_a_still_image_comes_back_as_float32_from_the_reels_picture_cache(self):
         s = Stand(); s.img = lambda p: np.full((4, 6, 3), 200, np.uint8)
         m = s._media('card.png', 1.0); self.assertEqual((m.dtype, m.shape, float(m[0, 0, 0])), (np.float32, (4, 6, 3), 200.0))
+
+
+class BigWordCache(unittest.TestCase):
+    """_t1_bigword: the headline word's fx.BigWord, with the fx module replaced by a stand-in whose BigWord is a recorder (so no font is needed)."""
+    def setUp(self):
+        self.made = []
+        def fake(text, cap, **kw): self.made.append((text, cap, kw)); return object()
+        # engine/fx.py looks its fonts up when it is imported, so a stand-in module replaces it for the `from fx import BigWord` inside the method
+        p = mock.patch.dict(sys.modules, {'fx': types.SimpleNamespace(BigWord=fake)}); p.start(); self.addCleanup(p.stop)
+        self.s = Stand(); self.s._t1_big = {}
+
+    def test_the_cap_height_is_the_room_available_kept_between_84_and_150_px_as_a_whole_number(self):
+        for avail, want in ((10, 84), (84, 84), (84.9, 84), (100.7, 100), (150, 150), (400, 150)):
+            with self.subTest(avail=avail):
+                self.made.clear(); self.s._t1_big.clear(); self.s._t1_bigword('WORD', avail); self.assertEqual(self.made[0][1], want)
+
+    def test_the_word_is_passed_on_and_is_at_most_760_px_wide(self):
+        self.s._t1_bigword('HELLO', 120); self.assertEqual(self.made, [('HELLO', 120, {'maxw': 760})])
+
+    def test_the_same_word_and_room_is_built_once_and_a_different_one_again(self):
+        a = self.s._t1_bigword('HELLO', 120); b = self.s._t1_bigword('HELLO', 120)
+        self.assertIs(a, b); self.assertEqual(len(self.made), 1)
+        self.s._t1_bigword('HELLO', 130); self.s._t1_bigword('WORLD', 120); self.assertEqual(len(self.made), 3)
 
 
 if __name__ == '__main__':
