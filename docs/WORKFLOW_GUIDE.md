@@ -69,13 +69,17 @@ Options that are not in the commands above (`-h` lists every option of a tool):
 | `reel_package.py`, `reel_outputs.py` | `--thumb-t SECONDS`, `--thumb IMAGE` | Take the thumbnail from that second of the reel, or use that 1080×1920 image (the defaults differ: see `-h`) |
 | `reel_package.py`, `log_delivery.py` | `--date YYYY-MM-DD` | Delivery date, default today; `reel_package.py` uses it for the Drive day folder |
 | `prep_reel.py` | `--pad 0.10`, `--gap 0.32` | Seconds of silence kept around each word; a pause is cut once the silence left between two padded words is longer than the gap |
-| `fetch_media.py` | `--minw 700`, `--videos`, `--start N` | Skip media narrower than 700 px, take video links only, number the files from `mN` to add to a folder |
+| `fetch_media.py` | `--max 12`, `--minw 700`, `--videos`, `--start N` | Keep at most 12 files, skip media narrower than 700 px, take video links only, number the files from `mN` to add to a folder |
 | `safe_zone_check.py` | `--cols 12`, `--rows 6` | Frames per row and rows on each contact sheet |
+| `script_gen.py` | `--energy auto\|high\|medium\|calm` | The topic energy, which picks the hook and the music bed (default `auto`: read from the words) |
+| `script_gen.py` | `--hook NAME` | Use this opener from `engine/hooks.py` (default: picked by the energy, not one of the last 5) |
 | `script_gen.py` | `--business` | Uses the business music bed whatever the energy |
 | `script_gen.py` | `--hook-log FILE` | The `hook_log.md` that the last 5 hooks are read from (default: the one in `skill/aiwithrakshith-kinetic-reel-editor/references/`) |
 | `script_gen.py` | `--caption-style karaoke\|chip` | The caption style written into every chunk (default `karaoke`) |
 | `reel_package.py` | `--template N` | The template number (1-16) when there is no `--job` |
 | `log_delivery.py` | `--notes "<text>"` | Free text added to the notes of the `hook_log.md` row and of the content log |
+| `log_delivery.py` | `--energy high\|medium\|calm` | The topic-energy column of the `hook_log.md` row (default `high`) |
+| `log_delivery.py` | `--brand NAME` | The brand column of the `hook_log.md` row and of the content log (default `aiwithrakshith.global`) |
 | `hook_preview.py` | `--seg 66` | Frames drawn per hook (66 = 1.1 s at 60 fps) |
 | `magnific_library.py build` | `--sleep 0.5`, `--allow-ai` | Seconds to wait after each download; also download AI-generated stock (skipped by default) |
 | `magnific_library.py upload` | `--max-mb 25` | Splits a theme into several ZIPs so none is larger than this many MB |
