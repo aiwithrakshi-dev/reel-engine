@@ -19,7 +19,6 @@ try:
 except ImportError:  # pip install regex
     regex = None
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
 import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths import FONT_DIRS
 KN = re.compile(r'[ಀ-೿‌‍]')
