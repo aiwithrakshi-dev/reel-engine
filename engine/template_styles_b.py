@@ -4,7 +4,7 @@ Every method returns a float RGB canvas (H, W, 3). Readable boxes go through sel
 which stops the render if a box leaves the safe zone or touches the face oval of the layout in use.
 Shared layout helpers:
   fit(t, s, cap_y)          A-roll scaled by s with his cap at cap_y, blurred room fill around it  -> canvas, zone
-  card_frame(...)           A-roll crop as a rounded card (PiP / polaroid / dome)                   -> RGBA, zone
+  crop_card(t, x0, y0, x1, y1, w, ...)  rounded card of an A-roll region (PiP / polaroid / dome)   -> RGBA array, scale w / (x1 - x0)
 """
 from __future__ import annotations
 import math, re
@@ -114,7 +114,8 @@ class StylesB:
 
     def crop_card(self, t: float, x0: int, y0: int, x1: int, y1: int, w: int, r: int = 30, border: int = 0, border_col: Rgba = (255, 255, 255, 255),
                   label: str | None = None, label_h: int = 0) -> tuple[np.ndarray, float]:
-        """Rounded card of the shifted frame region (x0..x1, y0..y1) scaled to width w (+ optional bottom label strip)."""
+        """Rounded card of the shifted frame region (x0..x1, y0..y1) scaled to width w (+ optional bottom label strip).
+        Returns (the RGBA card as an array, the scale k = w / (x1 - x0)); the card is wider by 2 * border and taller by 2 * border + label_h."""
         T = _tr(); src = T.grade(self.shifted(t), self.spec['grade'])
         k = w / (x1 - x0); h = int((y1 - y0) * k); im = cv2.resize(src[y0:y1, x0:x1], (w, h), interpolation=cv2.INTER_AREA)
         b = border; tot_h = h + 2 * b + label_h
