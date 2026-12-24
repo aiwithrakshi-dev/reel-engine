@@ -54,8 +54,11 @@ if not os.path.isfile(p): sys.exit(f'{p} not found: nothing was logged')
 with open(p, encoding='utf-8') as f: lines = f.read().splitlines(keepends=True)
 sep = next((k for k, l in enumerate(lines) if l.startswith('|---')), None)   # the table's header separator row
 if sep is None: sys.exit(f"{p} has no table (no '|---' row to insert under): nothing was logged")
-i = sep + 1
-if row not in lines: lines.insert(i, row)
+# the same reel logged again (same date and title, as memory.log_reel keys it) replaces its row: a second run with other --notes, --energy, --brand
+# or a changed hook used to add a second row, so one reel took two of the five places qc_audit.py looks at, and its old hook stayed "used"
+own = f"| {a.date} | {cell(title)} (/temp-"
+if row not in lines:
+    lines = lines[:sep + 1] + [row] + [l for l in lines[sep + 1:] if not l.startswith(own)]
 with open(p, 'w', encoding='utf-8') as f: f.write(''.join(lines))
 memory.log_reel(dict(date=a.date, title=title, brand=a.brand, lang='en', template=job['template'], hook=job['hook'],
                      duration=job['duration'], notes=(f'music {music}. ' + a.notes).strip(),

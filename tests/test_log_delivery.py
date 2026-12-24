@@ -39,6 +39,24 @@ class LogDelivery(unittest.TestCase):
         self.assertEqual(len(self.rows()), 2)
         with open(os.path.join(self.repo, 'memory', 'content_log.json'), encoding='utf-8') as f: self.assertEqual(json.load(f)['reels'][0]['hook'], 'zoom_punch')
 
+    def test_logging_the_same_reel_again_replaces_its_row_instead_of_adding_a_second(self):
+        self.assertEqual(self.run_script(JOB, '--notes', 'v1').returncode, 0)
+        r = self.run_script(dict(JOB, hook='red_wipe'), '--notes', 'v2', '--energy', 'calm'); self.assertEqual(r.returncode, 0, r.stderr)
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)                                             # the older reel's row and this reel's one row
+        self.assertEqual(rows[0], '| 2026-12-18 | Gemini 4 is here (/temp-2) | aiwithrakshith.global / English | calm | `red_wipe` | music Cold_Pursuit, ~20 dB under the voice; v2 |')
+        self.assertIn('Older reel', rows[1])
+
+    def test_logging_exactly_the_same_reel_again_changes_nothing(self):
+        self.run_script(JOB, '--notes', 'v1')
+        with open(self.log, encoding='utf-8') as f: before = f.read()
+        self.run_script(JOB, '--notes', 'v1')
+        with open(self.log, encoding='utf-8') as f: self.assertEqual(f.read(), before)
+
+    def test_another_reel_on_the_same_day_keeps_its_own_row(self):
+        self.run_script(JOB); self.run_script(dict(JOB, title='Gemini 4 is here, part 2', hook='red_wipe'))
+        self.assertEqual(len(self.rows()), 3)
+
     def test_a_title_with_a_pipe_a_backtick_or_a_newline_stays_one_row_with_one_hook(self):
         r = self.run_script(dict(JOB, title='Claude `code` vs Gemini | which wins'), '--notes', 'line one\nline two')
         self.assertEqual(r.returncode, 0, r.stderr)
