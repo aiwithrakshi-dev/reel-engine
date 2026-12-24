@@ -1,5 +1,6 @@
 """Tests for the pure helpers in engine/template_styles_b.py (templates /temp-8 ... /temp-16): pop, squeeze, outline_text, rrect, blob_page and the
-StylesB methods that need no video or fonts (_cache, zone_of, word_for, _t8_zoom, fit, crop_card, _t11_layout).
+StylesB methods that need no video or fonts (_cache, zone_of, word_for, _t8_zoom, fit, crop_card, _t11_layout) and, with text() and comp()
+replaced by recorders, the caption line words_line and the icon dock.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -356,6 +357,191 @@ class T8Zoom(unittest.TestCase):
     def test_with_no_headline_on_screen_there_is_no_zoom(self):
         self.assertEqual(Stand_in(heads=self.HEADS)._t8_zoom(0.5), 1.0)
         self.assertEqual(Stand_in()._t8_zoom(2.0), 1.0)
+
+
+class WordsLine(unittest.TestCase):
+    """words_line with text() and comp() replaced by recorders: a word layer is 10 px a letter plus the 0.45 x size padding on each side,
+    so where each word lands and how it is styled can be read off the calls, with no fonts."""
+    CH = {'words': [('Hello,', 0.0, 0.3), ('world!', 0.3, 0.6), ('now', 0.6, 0.9)]}
+
+    def setUp(self):
+        self.texts, self.comps, self.checks = [], [], []
+        def fake_text(word, spec, size, **kw):
+            self.texts.append((word, spec, size, kw)); return np.zeros((20, 10 * len(word) + 2 * int(size * 0.45), 4), np.uint8)
+        def fake_comp(c, lay, x, y, **kw):
+            self.comps.append((lay.shape, x, y, kw)); return ('box', x)
+        fake = type('T', (), {'text': staticmethod(fake_text), 'comp': staticmethod(fake_comp), 'ease_out': staticmethod(tr.ease_out)})
+        p = mock.patch.object(sb, '_tr', return_value=fake); p.start(); self.addCleanup(p.stop)
+
+    def stand(self, big=()):
+        s = Stand_in(); s.bigset = set(big)
+        s.check = lambda box, what, t, face=True: self.checks.append((box, what, t, face)); return s
+
+    def line(self, t, ch=None, big=(), **kw):
+        kw.setdefault('cy', 1100); kw.setdefault('spec', 'inter:600'); kw.setdefault('size', 40); kw.setdefault('fill', '#FFFFFF')
+        cy = kw.pop('cy'); self.stand(big).words_line(np.zeros((H, W, 3), np.float32), t, ch or self.CH, cy, kw.pop('spec'), kw.pop('size'), kw.pop('fill'), **kw)
+
+    def drawn(self): return [x[0] for x in self.texts]
+
+    def test_a_word_is_drawn_from_its_own_start_time_and_not_before(self):
+        for t, want in ((-0.1, []), (0.0, ['Hello']), (0.29, ['Hello']), (0.3, ['Hello', 'world']), (0.7, ['Hello', 'world', 'now']), (9.0, ['Hello', 'world', 'now'])):
+            with self.subTest(t=t):
+                self.texts.clear(); self.line(t); self.assertEqual(self.drawn(), want)
+
+    def test_with_no_word_started_nothing_is_composited_or_checked(self):
+        self.line(-0.5); self.assertEqual((self.texts, self.comps, self.checks), ([], [], []))
+        self.line(0.0, ch={'words': []}); self.assertEqual((self.texts, self.comps, self.checks), ([], [], []))
+
+    def test_a_comma_full_stop_exclamation_or_question_mark_is_taken_off_the_ends_of_a_word_but_not_an_apostrophe(self):
+        self.line(2.0, ch={'words': [('Hi,', 0, 1), ('there.', 0, 1), ('wow!', 0, 1), ('ok?', 0, 1), ("it's", 0, 1)]})
+        self.assertEqual(self.drawn(), ['Hi', 'there', 'wow', 'ok', "it's"])
+
+    def test_upper_makes_the_words_capitals(self):
+        self.line(2.0, upper=True); self.assertEqual(self.drawn(), ['HELLO', 'WORLD', 'NOW'])
+        self.texts.clear(); self.line(2.0); self.assertEqual(self.drawn(), ['Hello', 'world', 'now'])
+
+    def test_the_words_sit_side_by_side_with_a_gap_of_0_28_of_the_size_and_the_line_is_centred_on_x_512(self):
+        self.line(2.0)                                           # 50 + 50 + 30 px of text and two gaps of int(40 * 0.28) = 11 px
+        left = 512 - (130 + 22) / 2; pad = int(40 * 0.45)
+        self.assertEqual([c[1] + pad for c in self.comps], [left, left + 61, left + 122])
+        self.assertTrue(all(c[2] == 1100 and c[3]['anchor'] == 'l' and c[3]['scale'] == 1.0 for c in self.comps))
+
+    def test_a_line_wider_than_maxw_is_scaled_down_to_fit_and_stays_centred(self):
+        self.line(2.0, maxw=76)                                  # 152 px of line into 76: half size
+        left = 512 - 76 / 2; pad = int(40 * 0.45)
+        self.assertEqual([c[3]['scale'] for c in self.comps], [0.5] * 3)
+        self.assertEqual([c[1] + pad * 0.5 for c in self.comps], [left, left + 30.5, left + 61])
+
+    def test_a_line_that_fits_is_never_scaled_up(self):
+        self.line(2.0, maxw=5000); self.assertEqual([c[3]['scale'] for c in self.comps], [1.0] * 3)
+
+    def test_each_word_fades_in_over_0_1_s_with_an_ease_out(self):
+        self.line(0.3 + 0.05)                                    # 'world' is 0.05 s old, 'Hello' is long past its fade
+        self.assertEqual(len(self.comps), 2); self.assertEqual(self.comps[0][3]['alpha'], 1.0)
+        self.assertAlmostEqual(self.comps[1][3]['alpha'], tr.ease_out(0.5))
+
+    def test_each_word_is_checked_on_its_own_box_with_the_what_the_time_and_the_zone_given(self):
+        self.line(0.4)
+        self.assertEqual(self.checks, [(('box', c[1]), 'caption', 0.4, True) for c in self.comps])
+        self.checks.clear(); self.line(0.4, what='hook', zone=False)
+        self.assertEqual([(x[1], x[3]) for x in self.checks], [('hook', False)] * 2)
+
+    def test_a_headline_word_gets_the_key_style_and_the_rest_the_plain_one(self):
+        self.line(2.0, big=('world',), key_spec='playfair-i:700', key_size=58, key_fill='#FF7A2E')
+        self.assertEqual([(x[0], x[1], x[2], x[3]['fill'], x[3]['grad']) for x in self.texts],
+                         [('Hello', 'inter:600', 40, '#FFFFFF', None), ('world', 'playfair-i:700', 58, '#FF7A2E', None), ('now', 'inter:600', 40, '#FFFFFF', None)])
+
+    def test_the_key_word_is_matched_without_its_punctuation_or_its_case(self):
+        self.line(2.0, ch={'words': [('NOW!', 0, 1), ('"Go,"', 0, 1)]}, big=('now', 'go'), key_spec='k:1', key_size=50, key_fill='#00FF00')
+        self.assertEqual([(x[1], x[2]) for x in self.texts], [('k:1', 50), ('k:1', 50)])
+
+    def test_with_no_key_style_a_headline_word_is_drawn_like_any_other(self):
+        self.line(2.0, big=('world',)); self.assertEqual({(x[1], x[2]) for x in self.texts}, {('inter:600', 40)})
+
+    def test_a_pair_of_colours_for_the_key_word_is_a_gradient_over_a_white_fill(self):
+        self.line(2.0, big=('hello',), key_spec='k:1', key_size=50, key_fill=('#E07BFF', '#7B2CFF'))
+        self.assertEqual((self.texts[0][3]['fill'], self.texts[0][3]['grad']), ('#FFFFFF', ('#E07BFF', '#7B2CFF')))
+        self.assertEqual(self.texts[1][3]['grad'], None)
+
+    def test_the_shadow_goes_from_the_key_word_only_when_it_is_drawn_on_a_box(self):
+        self.line(2.0, big=('hello',), key_spec='k:1', key_size=50, key_fill='#111111')
+        self.assertEqual([x[3]['shadow'] for x in self.texts], [(0, 3, 8, 0.55)] * 3)
+        self.texts.clear(); self.line(2.0, big=('hello',), key_spec='k:1', key_size=50, key_fill='#111111', key_box=(200, 241, 53, 255))
+        self.assertEqual([x[3]['shadow'] for x in self.texts], [None, (0, 3, 8, 0.55), (0, 3, 8, 0.55)])
+        self.texts.clear(); self.line(2.0, shadow=None); self.assertEqual([x[3]['shadow'] for x in self.texts], [None] * 3)
+
+    def test_a_key_word_on_a_box_gets_a_rounded_box_26_px_wider_than_it_drawn_first_and_growing_over_0_18_s(self):
+        for age, grow in ((0.0, 0.0), (0.09, tr.ease_out(0.5)), (0.18, 1.0), (1.0, 1.0)):
+            with self.subTest(age=age):
+                self.comps.clear(); self.line(age, ch={'words': [('Hello', 0.0, 1)]}, big=('hello',), key_spec='k:1', key_size=50, key_fill='#111111', key_box=(200, 241, 53, 255))
+                (bshape, bx, by, bkw), (_, wx, _, _) = self.comps                      # the box first, then the word on top of it
+                self.assertEqual((bshape[1], bshape[0]), (max(2, int((50 + 26) * grow)), int(40 * 1.25)))
+                self.assertEqual((by, bkw['anchor']), (1100, 'l')); self.assertEqual(bx, 512 - 50 / 2 - 13)
+
+    def test_a_line_scaled_down_to_fit_scales_the_key_box_with_it(self):
+        self.line(2.0, ch={'words': [('Hello', 0.0, 1)]}, big=('hello',), key_spec='k:1', key_size=50, key_fill='#111111', key_box=(1, 2, 3, 255), maxw=25)
+        (bshape, _, _, _), _ = self.comps
+        self.assertEqual((bshape[1], bshape[0]), (int(50 * 0.5 + 26), int(40 * 0.5 * 1.25)))
+
+
+class Dock(unittest.TestCase):
+    """dock (the row of icon tiles on a tray) with text() and comp() replaced by recorders. Tiles are 92 px with 20 px between them."""
+    ITEMS = [{'t': 1.0, 'label': 'A', 'color': '#FF0000'}, {'t': 2.0, 'label': 'B', 'color': '#00FF00'}, {'t': 3.0, 'label': 'C'}]
+
+    def setUp(self):
+        self.comps, self.layers, self.checks = [], [], []
+        def fake_text(word, spec, size, **kw): return np.zeros((20, 10 * len(word) + 2 * int(size * 0.45), 4), np.uint8)
+        def fake_comp(c, lay, x, y, **kw): self.comps.append((lay.shape, x, y, kw)); self.layers.append(np.asarray(lay).copy()); return ('box', x)
+        fake = type('T', (), {'text': staticmethod(fake_text), 'comp': staticmethod(fake_comp), 'ease_out': staticmethod(tr.ease_out), 'rgb': staticmethod(tr.rgb)})
+        p = mock.patch.object(sb, '_tr', return_value=fake); p.start(); self.addCleanup(p.stop)
+
+    def dock(self, t, items=None, cy=600, canvas=None, **kw):
+        s = Stand_in(); s.check = lambda box, what, t, face=True: self.checks.append((box, what, t, face))
+        c = np.zeros((H, W, 3), np.float32) if canvas is None else canvas
+        return s.dock(c, t, self.ITEMS if items is None else items, cy, **kw), c
+
+    def tiles(self): return [c for c in self.comps if c[0] == (92, 92, 4)]
+
+    def test_before_the_first_tile_is_due_nothing_is_drawn_and_it_says_so(self):
+        ok, c = self.dock(0.99)
+        self.assertFalse(ok); self.assertEqual((self.comps, self.checks, float(c.max())), ([], [], 0.0))
+        self.assertFalse(self.dock(5.0, items=[])[0])
+
+    def test_once_the_first_tile_is_due_it_says_so(self):
+        self.assertTrue(self.dock(1.0)[0]); self.assertTrue(self.dock(9.0)[0])
+
+    def test_only_the_tiles_that_are_due_are_drawn_and_each_keeps_its_place_in_the_row_of_all_of_them(self):
+        self.dock(2.5, dark=True)                                # A and B are due, C is not; the row is centred as if all three were there
+        first = 512 - (3 * 92 + 2 * 20) / 2 + 92 / 2
+        self.assertEqual([(t[1], t[2]) for t in self.tiles()], [(first, 600), (first + 112, 600)])
+
+    def test_each_tile_pops_in_with_the_scale_of_its_own_age_and_is_checked_as_a_dock_icon(self):
+        self.dock(2.05, dark=True, zone=False)
+        for got, age in zip([t[3]['scale'] for t in self.tiles()], (1.05, 0.05)): self.assertAlmostEqual(got, sb.pop(age))
+        self.assertEqual([(x[1], x[2], x[3]) for x in self.checks], [('dock icon', 2.05, False)] * 2)
+        self.assertEqual([x[0] for x in self.checks], [('box', t[1]) for t in self.tiles()])
+
+    def test_the_dark_tray_is_a_pill_centred_on_x_512_that_grows_to_fit_all_the_tiles_plus_48_px(self):
+        full = 3 * 92 + 2 * 20 + 48
+        for t, grow in ((1.0, tr.ease_out(0.15 / 0.25)), (1.1, tr.ease_out(0.25 / 0.25)), (9.0, 1.0)):
+            with self.subTest(t=t):
+                self.comps.clear(); self.dock(t, dark=True)
+                (shape, x, y, _) = self.comps[0]
+                self.assertEqual((shape[1], shape[0], x, y), (max(60, int(full * grow)), 92 + 36, 512, 600))
+
+    def test_the_dark_tray_has_a_2_px_border_of_its_own_colour_round_a_near_black_fill(self):
+        self.dock(9.0, dark=True); lay = self.layers[0]
+        self.assertEqual((tuple(lay[64, 1]), tuple(lay[64, 2])), ((70, 76, 96, 255), (20, 22, 30, 240)))
+
+    def test_the_frosted_tray_lightens_what_is_behind_it_by_about_14_percent_white_and_adds_an_outline_layer(self):
+        ok, c = self.dock(9.0)
+        self.assertEqual(self.comps[0][0], (92 + 36, 3 * 92 + 2 * 20 + 48, 4))      # the outline layer: a box the size of the tray
+        self.assertEqual(self.comps[0][1:3], (512, 600))
+        self.assertEqual(tuple(self.layers[0][64, 1]), (255, 255, 255, 110))        # white 110-alpha outline, 2 px wide, a clear middle
+        self.assertEqual(self.layers[0][64, 60, 3], 0)
+        self.assertAlmostEqual(float(c[600, 512, 0]), 255 * 0.14, places=3)         # empty page behind it: a veil of 14 % white
+        self.assertEqual(float(c[600, 512 - 300].max()), 0.0)                       # well outside the tray: untouched
+        self.assertEqual(float(c[536, 330, 0]), 0.0)                                # the tray's corner is rounded off: its very corner is not lightened
+        self.assertAlmostEqual(float(c[600, 331, 0]), 255 * 0.14, places=3)         # while the middle of its left end is
+
+    def test_the_frosted_tray_blurs_what_is_behind_it_with_a_16_px_sigma(self):
+        c = np.zeros((H, W, 3), np.float32); c[580:620, 400:620] = 200.0            # a bright 40 px stripe across the middle of the tray
+        self.dock(9.0, canvas=c)
+        self.assertAlmostEqual(float(c[564, 512, 0]), 0.82 * 31.7 + 255 * 0.14, delta=2)   # 16 px above the stripe: about 16 % of its brightness has blurred out to here
+        self.assertLess(float(c[600, 512, 0]), 200 * 0.82 + 255 * 0.14)                   # and the stripe itself has lost some
+
+    def test_without_a_tray_only_the_tiles_are_drawn(self):
+        c = np.zeros((H, W, 3), np.float32); self.dock(9.0, canvas=c, glass=False)
+        self.assertEqual(len(self.comps), 3); self.assertEqual(float(c.max()), 0.0)
+
+    def test_a_plain_tile_is_the_given_colour_and_the_default_one_is_dark_grey(self):
+        captured = []                                           # the tile is drawn with PIL, so look at the layer handed to comp
+        def fake_comp(c, lay, x, y, **kw): captured.append(np.asarray(lay).copy()); return ('box', x)
+        fake = type('T', (), {'text': staticmethod(lambda *a, **k: np.zeros((20, 40, 4), np.uint8)), 'comp': staticmethod(fake_comp), 'ease_out': staticmethod(tr.ease_out), 'rgb': staticmethod(tr.rgb)})
+        with mock.patch.object(sb, '_tr', return_value=fake):
+            s = Stand_in(); s.check = lambda *a, **k: None; s.dock(np.zeros((H, W, 3), np.float32), 9.0, self.ITEMS, 600, glass=False)
+        self.assertEqual([tuple(t[60, 10]) for t in captured], [(255, 0, 0, 255), (0, 255, 0, 255), (51, 51, 51, 255)])
+        self.assertEqual(tuple(captured[0][0, 0]), (0, 0, 0, 0))                    # rounded corner
 
 
 if __name__ == '__main__':
