@@ -189,6 +189,16 @@ class Run(unittest.TestCase):
         code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 4, 'clips': [{'image': clip, 'dur': 1.5, 'in': 0}, {'image': clip, 'dur': 1.5, 'in': 2.0}]}]))
         self.assertEqual(code, 1); self.assertEqual(out.count('-> faces at'), 1); self.assertIn('in 2.0  -> faces at [2.0', out)
 
+    def test_a_clip_without_its_own_image_is_scanned_as_the_scene_image_the_renderer_plays(self):
+        clip = self.clip([40] * 20 + [220] * 40)                          # dark for 2 s, then bright for 4 s
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 4, 'image': clip, 'clips': [{'in': 0, 'dur': 1}, {'in': 2}]}]))   # both clips take the scene's image
+        self.assertEqual(code, 1); self.assertEqual(out.count('-> faces at'), 1); self.assertIn('in 2  -> faces at [2.0', out)   # it was skipped as "a scene without B-roll": CLEAN
+
+    def test_the_last_clip_is_scanned_up_to_the_end_of_its_scene_whatever_dur_it_says(self):
+        dark, clip = self.clip([40] * 40), self.clip([40] * 10 + [220] * 40)   # the second clip has a face from 1 s on
+        code, out, _ = self.scan(self.reel([{'t0': 0, 't1': 4, 'clips': [{'image': dark, 'dur': 1}, {'image': clip, 'dur': 1}]}]))   # it runs 3 s, not the 1 s it names
+        self.assertEqual(code, 1); self.assertIn('-> faces at [1.0', out)
+
     def test_a_plan_that_cannot_be_read_is_reported_and_the_other_reels_are_still_scanned(self):
         broken = os.path.join(self.dir, 'broken'); os.makedirs(broken)
         with open(os.path.join(broken, 'plan.json'), 'w', encoding='utf-8') as f: f.write('{not json')

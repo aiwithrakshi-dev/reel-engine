@@ -67,9 +67,11 @@ for rd in sys.argv[1:]:
     why = shape_problem(p)
     if why: flag += 1; print(f'{rd}  -> not scanned: plan.json {why}'); continue
     for s in p.get('scenes', []):
-        shots, acc = [], s['t0']
-        for c in (s.get('clips') or [s]):
-            du = c.get('dur', s['t1'] - acc); shots.append((c, du)); acc += du
+        shots, acc, clips = [], s['t0'], s.get('clips') or []
+        for k, c in enumerate(clips or [s]):
+            # the renderer (template_t1._t1_shot) plays a clip as the scene updated with the clip's keys, and the last clip runs to the scene's t1
+            du = s['t1'] - acc if clips and k == len(clips) - 1 else c.get('dur', s['t1'] - acc)
+            shots.append(({**s, **c} if clips else c, du)); acc += du
         for c, du in shots:
             ref, hits = c.get('image'), []
             if not ref: continue                          # a scene without B-roll (title card): nothing to scan
