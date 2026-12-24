@@ -9,7 +9,7 @@ drive_publish.py imports the Google client libraries only inside the functions t
 without them and without network, credentials or media (upload() gets a stand-in for googleapiclient.http.MediaFileUpload).
 The point of the checks in publish() is that a bad package is refused before sign-in and before any Drive folder is created.
 """
-import contextlib, io, json, os, sys, tempfile, types, unittest
+import contextlib, io, json, os, subprocess, sys, tempfile, types, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -365,6 +365,29 @@ class SyncMemory(UploadFakes):
         self.assertEqual(doc[1], {'name': 'Reel Engine — Memory', 'parents': ['id1'], 'mimeType': dp.DOC})
         self.assertEqual(self.media[0].path, os.path.join(self.tmp, 'memory', 'CONTEXT.md')); self.assertEqual(self.media[0].mimetype, 'text/plain')
         self.assertIn('memory doc: https://drive/id2', out.getvalue())
+
+
+class CommandLine(unittest.TestCase):
+    """The script's own arguments, run as a program. Every case stops at the argument check, before any Google import or sign-in."""
+
+    def run_script(self, *args):
+        return subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'tools', 'drive_publish.py'), *args], capture_output=True, text=True)
+
+    def test_sync_memory_with_dry_run_is_refused_not_uploaded(self):
+        r = self.run_script('--sync-memory', '--dry-run')   # used to sign in and upload CONTEXT.md although --dry-run means "upload nothing"
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('--sync-memory only uploads memory/CONTEXT.md', r.stderr)
+        self.assertNotIn('Google client libraries', r.stderr)
+
+    def test_sync_memory_with_a_package_folder_is_refused_not_ignored(self):
+        r = self.run_script('--sync-memory', 'pkg/')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('without a package folder', r.stderr)
+
+    def test_no_arguments_asks_for_a_package_folder(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('give the package folder built by tools/reel_package.py', r.stderr)
 
 
 if __name__ == '__main__':

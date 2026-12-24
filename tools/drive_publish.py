@@ -155,6 +155,8 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('pkg', nargs='?', help='package folder built by tools/reel_package.py (it holds manifest.json), e.g. pkg/')
     ap.add_argument('--dry-run', action='store_true', help='only print the Drive path and the files that would be uploaded; upload nothing')
     ap.add_argument('--sync-memory', action='store_true', help='upload memory/CONTEXT.md as the Google Doc "Reel Engine — Memory" (no package needed)'); a = ap.parse_args()
+    if a.sync_memory and (a.dry_run or a.pkg):   # --dry-run says "upload nothing" and a package folder is not used: neither may be ignored silently
+        ap.error('--sync-memory only uploads memory/CONTEXT.md: use it without a package folder and without --dry-run')
     if a.sync_memory: sync_memory()
     elif not a.pkg: ap.error('give the package folder built by tools/reel_package.py (e.g. pkg/), or use --sync-memory')
     else: publish(a.pkg, a.dry_run)
