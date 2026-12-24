@@ -26,6 +26,8 @@ class ClusterCases:
 
     def setUp(self):
         self._saved = kt.regex
+        if self.use_regex and self._saved is None:   # without the module this class would run the fallback and pass for the wrong reason
+            self.skipTest('the regex module is not installed (pip install regex): ClustersWithRegex tests the grapheme-cluster path')
         if not self.use_regex:
             kt.regex = None
 
