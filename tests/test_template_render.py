@@ -3,15 +3,15 @@ grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas),
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
 the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them, Reel.img (picture files and library
 references) and Reel.__init__ (all on a stand-in object or with Source replaced), what render_range and full hand to ffmpeg and to
-the two half renders, what _sample decodes and caches, and what build_audio does with its scratch file (these with ffmpeg, soundfile
-and pyloudnorm replaced by fakes).
+the two half renders, what _sample decodes and caches, what build_audio does with its scratch file (these with ffmpeg, soundfile
+and pyloudnorm replaced by fakes), and the /temp-7 helpers _lavender, _t7_word and flash.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 They need numpy, OpenCV and Pillow, but no fonts, no video and no ffmpeg: font() is run with Pillow's font loader replaced and text() with font()
-replaced by Pillow's built-in font (sized, so Pillow 10.1 or newer: older ones skip those tests); the drawing methods of the Reel class
-need a job, so they are not run here. Nothing is written to disk except, in temporary folders, the one small glossary
+replaced by Pillow's built-in font (sized, so Pillow 10.1 or newer: older ones skip those tests); most drawing methods of the Reel class
+need a job, so they are not run here, but _lavender, _t7_word and flash are, on a stand-in with text() and comp() replaced by recorders. Nothing is written to disk except, in temporary folders, the one small glossary
 JSON, the build_audio scratch file and the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests
 are skipped where it cannot).
 """
@@ -1287,6 +1287,109 @@ class BuildAudioScratchFile(unittest.TestCase):
         self.assertEqual(inputs[0], inputs[1]); self.assertTrue(inputs[0][2].endswith('mix.wav.sfx.wav'))   # vo, music, then the SFX bed, in both
         self.assertTrue(calls[0][-1].endswith('mix.wav'))
         self.assertEqual([os.path.basename(x) for x in calls[1] if os.path.basename(os.path.dirname(x)) == 'stems'], ['vo.wav', 'music.wav', 'sfx.wav'])
+
+
+class ReelTemp7Helpers(unittest.TestCase):
+    """_lavender, _t7_word and flash (the /temp-7 background, kinetic word and flash frame) on a stand-in that has just what they read: the
+    palette, the headlines and words, and a check() that records. text() and comp() are replaced by recorders, so no font is needed and the
+    tests are about which word is drawn, where and at what size, not about how it looks."""
+    PAL = {'bg': '#FFFFFF', 'blob': '#000000', 'accent': '#7C3AED', 'text': '#10102A'}
+    HEADS = [{'label_t': 0.5, 'big_t': 1.0, 'big': 'FIRST'}, {'label_t': 3.0, 'big_t': 3.5, 'big': 'SECOND'}]
+    WORDS = [('Hello,', 0.0, 0.4), ('world.', 0.4, 0.8), ('later', 2.0, 2.4)]
+
+    def stand_in(self, heads=HEADS, words=WORDS):
+        s = types.SimpleNamespace(pal=dict(self.PAL), heads=list(heads), words=list(words), checks=[])
+        s.head_at = lambda t: tr.Reel.head_at(s, t); s.word_at = lambda t: tr.Reel.word_at(s, t)
+        s.check = lambda box, what, t, face=True: s.checks.append((box, what, t, face))
+        return s
+
+    def drawn(self, fn, *args):
+        """fn(*args) with text() and comp() recorded: (what fn returned, [(word, spec, size, kwargs)], [(cx, cy, kwargs)])."""
+        texts, comps = [], []
+        def fake_text(word, spec, size, **kw): texts.append((word, spec, size, kw)); return 'layer'
+        def fake_comp(c, lay, cx, cy, **kw): comps.append((cx, cy, kw)); return (1, 2, 3, 4)
+        with mock.patch.object(tr, 'text', fake_text), mock.patch.object(tr, 'comp', fake_comp):
+            return fn(*args), texts, comps
+
+    def test_lavender_is_the_background_colour_with_three_soft_blobs_pulled_towards_the_blob_colour(self):
+        c = tr.Reel._lavender(self.stand_in())
+        self.assertEqual((c.shape, c.dtype), ((H, W, 3), np.float32))
+        self.assertTrue((c >= 0).all() and (c <= 255).all())                     # white page, black blobs: every value lies between the two
+        for x, y in ((200, 420), (900, 560), (540, 1500)):
+            with self.subTest(centre=(x, y)):
+                self.assertTrue((c[y, x] < 255 * 0.45 + 1).all())                # at the centre a blob takes at least 55 % of the page
+        self.assertGreater(c[0, 540, 0], c[420, 200, 0])                        # the page edge between the blobs is lighter than a blob centre
+
+    def test_lavender_builds_once_and_hands_out_a_copy(self):
+        s = self.stand_in(); a = tr.Reel._lavender(s); a[:] = 0
+        s.pal['bg'] = '#000000'                                                  # a second call does not build it again, whatever the palette says now
+        b = tr.Reel._lavender(s)
+        self.assertGreater(b.mean(), 0); self.assertIsNot(b, s._lav)             # changing what it returned did not change what it keeps
+        self.assertEqual(b.tolist(), s._lav.tolist())
+
+    def test_the_kinetic_word_is_the_headlines_big_word_for_0_9_s_from_its_big_t(self):
+        s = self.stand_in()
+        for t in (1.0, 1.5, 1.89):
+            with self.subTest(t=t):
+                s.checks.clear(); _, texts, comps = self.drawn(tr.Reel._t7_word, s, canvas(), t, 440)
+                self.assertEqual([x[0] for x in texts], ['FIRST']); self.assertEqual(comps[0][:2], (512, 440))
+                self.assertEqual(texts[0][1:3], ('intertight:800', 120)); self.assertEqual(texts[0][3], {'fill': '#10102A', 'maxw': 800})
+
+    def test_after_those_0_9_s_it_is_the_word_being_spoken_with_its_comma_and_full_stop_taken_off(self):
+        s = self.stand_in()
+        for t, want in ((0.1, 'Hello'), (0.5, 'world'), (2.1, 'later')):
+            with self.subTest(t=t):
+                _, texts, _ = self.drawn(tr.Reel._t7_word, s, canvas(), t, 440); self.assertEqual([x[0] for x in texts], [want])
+
+    def test_with_no_big_word_and_no_spoken_word_nothing_is_drawn_or_checked(self):
+        s = self.stand_in()
+        for t in (1.95, 2.9, 5.0):                                                # after the big word's 0.9 s (to 1.9), in a gap between spoken words
+            with self.subTest(t=t):
+                res, texts, comps = self.drawn(tr.Reel._t7_word, s, canvas(), t, 440)
+                self.assertIsNone(res); self.assertEqual((texts, comps, s.checks), ([], [], []))
+
+    def test_the_word_pops_in_at_0_85_then_1_06_then_1_0_over_three_frames_from_when_it_starts(self):
+        s = self.stand_in()
+        for k, want in ((0, 0.85), (1, 1.06), (2, 1.0), (7, 1.0)):
+            with self.subTest(frame=k):
+                _, _, comps = self.drawn(tr.Reel._t7_word, s, canvas(), 1.0 + (k + 0.5) / 30, 440)
+                self.assertEqual(comps[0][2], {'scale': want})
+        _, _, comps = self.drawn(tr.Reel._t7_word, s, canvas(), 2.0 + 0.5 / 30, 440)          # a spoken word pops from its own start
+        self.assertEqual(comps[0][2], {'scale': 0.85})
+
+    def test_the_kinetic_word_is_checked_against_the_safe_zone_and_the_face_unless_told_not_to(self):
+        s = self.stand_in()
+        self.drawn(tr.Reel._t7_word, s, canvas(), 1.2, 440); self.drawn(tr.Reel._t7_word, s, canvas(), 1.2, 440, False)
+        self.assertEqual(s.checks, [((1, 2, 3, 4), 'kinetic word', 1.2, True), ((1, 2, 3, 4), 'kinetic word', 1.2, False)])
+
+    def test_flash_is_an_accent_coloured_page_with_the_big_word_of_the_headline_at_t0(self):
+        s = self.stand_in()
+        for t0, want in ((0.6, 'FIRST'), (3.1, 'SECOND')):
+            with self.subTest(t0=t0):
+                c, texts, comps = self.drawn(tr.Reel.flash, s, t0 + 0.1, t0)
+                self.assertEqual((c.shape, c.dtype), ((H, W, 3), np.float32)); self.assertEqual(c[0, 0].tolist(), [124.0, 58.0, 237.0])
+                self.assertEqual(c[-1, -1].tolist(), [124.0, 58.0, 237.0])
+                self.assertEqual([x[0] for x in texts], [want]); self.assertEqual(texts[0][1:], ('intertight:800', 130, {'maxw': 800}))
+                self.assertEqual(comps[0][:2], (512, 960))
+
+    def test_flash_takes_the_word_from_the_headline_at_t0_even_when_that_headline_has_ended_by_the_frame_drawn(self):
+        s = self.stand_in(heads=[{'label_t': 0.5, 'until': 0.65, 'big_t': 0.6, 'big': 'GONE'}, {'label_t': 0.65, 'big_t': 0.7, 'big': 'NEXT'}])
+        _, texts, _ = self.drawn(tr.Reel.flash, s, 0.7 + 0.5 / 30, 0.55)
+        self.assertEqual([x[0] for x in texts], ['GONE'])
+
+    def test_flash_says_now_when_no_headline_has_started_by_t0(self):
+        _, texts, _ = self.drawn(tr.Reel.flash, self.stand_in(), 0.3, 0.2)
+        self.assertEqual([x[0] for x in texts], ['NOW'])
+        _, texts, _ = self.drawn(tr.Reel.flash, self.stand_in(heads=[]), 5.0, 4.9)
+        self.assertEqual([x[0] for x in texts], ['NOW'])
+
+    def test_the_flash_word_pops_in_like_the_kinetic_word_and_is_checked_against_the_safe_zone_only(self):
+        s = self.stand_in()
+        for k, want in ((0, 0.85), (1, 1.06), (2, 1.0), (9, 1.0)):
+            with self.subTest(frame=k):
+                s.checks.clear(); t = 3.1 + (k + 0.5) / 30
+                _, _, comps = self.drawn(tr.Reel.flash, s, t, 3.1)
+                self.assertEqual(comps[0][2], {'scale': want}); self.assertEqual(s.checks, [((1, 2, 3, 4), 'flash word', t, False)])
 
 
 if __name__ == '__main__':
