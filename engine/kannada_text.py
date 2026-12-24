@@ -104,7 +104,7 @@ def render_text(text: str, size: float = 52, color: Sequence[int] = (255, 255, 2
         sh = Image.new('RGBA', im.size, (0, 0, 0, 0)); draw(sh, 2, 4, (0, 0, 0, 160)); im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(3)))
     draw(im, 0, 0, tuple(color) + (255,), stroke)
     if shear:
-        k = np.tan(np.radians(shear)); ow = int(w + h * k)   # top leans right, baseline row stays put
+        k = np.tan(np.radians(shear)); ow = int(w + h * k)   # the layer's bottom edge stays put and the top leans right: a row moves right by k * its height above the bottom, so the baseline moves by (descent + pad) * tan(shear)
         im = im.transform((ow, h), Image.AFFINE, (1, k, -k * h, 0, 1, 0), resample=Image.BICUBIC)
     return np.asarray(im).astype(np.float32) / 255
 
