@@ -358,7 +358,7 @@ cd reel-engine
 ./setup.sh              # pip deps, 11 OFL fonts, RVM matte model, then tools/doctor.py (must print READY)
 ./setup.sh --no-model   # templates 2-7 only (no matting needed)
 ```
-Needs Python 3.9+ and ffmpeg with libx264 (`apt install ffmpeg` / `brew install ffmpeg`). Works on Linux, macOS and WSL.
+Needs Python 3.9+, ffmpeg with libx264 and the `loudnorm` and `sidechaincompress` filters, and ffprobe (`apt install ffmpeg` / `brew install ffmpeg` bring all of them; `tools/doctor.py` checks each). Works on Linux, macOS and WSL.
 
 > **Paths:** every path comes from `engine/paths.py`. Defaults live inside the repo (`work/`, `work/fonts`,
 > `work/models`); override with `REEL_WORK`, `REEL_FONTS`, `REEL_MODELS`, `REEL_ASSETS` (the pulled asset library,
