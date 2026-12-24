@@ -775,7 +775,7 @@ class Reel(StylesB, StyleT1):
 
     def _t7_word(self, c: np.ndarray, t: float, cy: float, check_face: bool = True) -> None:
         """/temp-7 kinetic word centred at y = `cy`: the headline's big word for 0.9 s from big_t, otherwise the word being spoken, popping in at
-        0.85x, 1.06x and 1.0x over three frames."""
+        0.85x for the first 1/30 s, 1.06x for the next 1/30 s, then 1.0x (three steps of 1/30 s, so two frames each at 60 fps)."""
         hh = self.head_at(t); w = self.word_at(t)
         if hh and hh[1]['big_t'] <= t < hh[1]['big_t'] + 0.9:
             s, word = hh[1]['big_t'], hh[1]['big']
@@ -812,7 +812,7 @@ class Reel(StylesB, StyleT1):
         return c
 
     def flash(self, t: float, t0: float) -> np.ndarray:
-        """/temp-7 flash frame at `t`: an accent-colour page with the big word of the headline at `t0` (default 'NOW') popping in over three frames."""
+        """/temp-7 flash frame at `t`: an accent-colour page with the big word of the headline at `t0` (default 'NOW') popping in at 0.85x, 1.06x, then 1.0x (three steps of 1/30 s, two frames each at 60 fps)."""
         c = np.full((H, W, 3), rgb(self.pal['accent']), np.float32); hh = self.head_at(t0 + 0.01)
         word = hh[1]['big'] if hh else 'NOW'; b = t - t0
         box = comp(c, text(word, 'intertight:800', 130, maxw=800), 512, 960, scale=[0.85, 1.06, 1.0][min(2, int(b * 30))]); self.check(box, 'flash word', t, face=False)
