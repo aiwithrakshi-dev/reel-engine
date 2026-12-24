@@ -205,7 +205,7 @@ reel-engine/
 ├── skill/
 │   ├── aiwithrakshith-kinetic-reel-editor/
 │   │   ├── SKILL.md              ← the full editing rulebook (v6): the source of truth
-│   │   └── references/           ← one .md per topic (generated from SKILL.md) + hook_log.md
+│   │   └── references/           ← one .md per topic (generated from SKILL.md) + the hand-kept hook_log.md and instagram_reels_guidelines.md
 │   └── aiwithrakshith-reel-templates/SKILL.md          ← the /temp-N template router
 ├── prompts/universal_system_prompt.md                  ← paste into ChatGPT / Gemini / Claude / any chat LLM
 ├── engine/                       ← reusable Python engine (NumPy / OpenCV / Pillow + ffmpeg), listed below
