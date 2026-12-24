@@ -9,7 +9,7 @@ Run from the repo root:
 They need only the standard library (reel_package.py imports engine/templates.py, which is plain Python): no fonts,
 media, ffmpeg or Drive, and nothing is written to disk except a few files in a temporary folder.
 """
-import argparse, contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
+import argparse, contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -453,6 +453,35 @@ class TextInputCheck(MainChecks):
         cap = os.path.join(self.dir, 'cap.txt'); _write(cap, 'ಕನ್ನಡ caption'); qc = os.path.join(self.dir, 'qc.md'); _write(qc, '| a | ok |\n')
         with self.assertRaises(self.Reached):
             self.run_main(self.probe(stdout='12.5\n', code=0), '--qc', qc)
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'needs ffmpeg and ffprobe')
+class CoverFormat(unittest.TestCase):
+    """The whole script on a 1 s clip: whatever format --thumb is in, <slug>_thumbnail.jpg and the grid copy are JPEG files, as the manifest says."""
+
+    def run_script(self, cover_name, fmt):
+        from PIL import Image
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); d = tmp.name
+        video = os.path.join(d, 'reel.mp4')
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=1080x1920:r=30:d=1', '-pix_fmt', 'yuv420p', video], check=True)
+        cover = os.path.join(d, cover_name); Image.new('RGB', (1080, 1920), (200, 30, 30)).save(cover, fmt)
+        _write(os.path.join(d, 'cap.txt'), 'a caption')
+        r = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'tools', 'reel_package.py'), '--video', video, '--template', '2', '--title', 'Cover test',
+                            '--caption', os.path.join(d, 'cap.txt'), '--thumb', cover, '--out', os.path.join(d, 'pkg')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = []
+        for name in ('cover_test_thumbnail.jpg', 'cover_test_thumbnail_grid.jpg'):
+            with Image.open(os.path.join(d, 'pkg', name)) as im: out.append((im.format, im.size))
+        with open(cover, 'rb') as f1, open(os.path.join(d, 'pkg', 'cover_test_thumbnail.jpg'), 'rb') as f2: self.same_bytes = f1.read() == f2.read()
+        return out
+
+    def test_a_png_cover_is_converted_to_jpeg_not_copied_under_a_jpg_name(self):
+        self.assertEqual(self.run_script('cover.png', 'PNG'), [('JPEG', (1080, 1920)), ('JPEG', (1080, 1440))])   # the first was 'PNG'
+        self.assertFalse(self.same_bytes)
+
+    def test_a_jpeg_cover_is_copied_byte_for_byte(self):
+        self.assertEqual(self.run_script('cover.jpg', 'JPEG'), [('JPEG', (1080, 1920)), ('JPEG', (1080, 1440))])
+        self.assertTrue(self.same_bytes)
 
 
 class SameFileCheck(MainChecks):

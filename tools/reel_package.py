@@ -200,7 +200,7 @@ def main() -> None:
     if a.thumb:   # an unreadable or too small cover used to be copied into --out first and then end in a CalledProcessError from the grid crop
         from PIL import Image
         try:
-            with Image.open(a.thumb) as im: cw, ch = im.size
+            with Image.open(a.thumb) as im: cw, ch, thumb_format = *im.size, im.format
         except OSError as e: ap.error(f'--thumb {a.thumb} is not an image Pillow can read ({e})')
         if cw < 1080 or ch < 1440: ap.error(f'--thumb {a.thumb} is {cw}x{ch}: the 1080x1440 profile-grid crop needs at least that much (the cover is 1080x1920)')
     if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
@@ -237,7 +237,10 @@ def main() -> None:
     except OSError as e: ap.error(f"--out {a.out!r} is not a folder I can write the package into ({e.strerror}): give a folder name")
     shutil.copy(a.video, vid)
     if not job.get('duration'): job['duration'] = dur
-    if a.thumb: shutil.copy(a.thumb, th); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', th, '-vf', 'crop=1080:1440:0:240', tg], check=True)
+    if a.thumb:
+        if thumb_format == 'JPEG': shutil.copy(a.thumb, th)
+        else: subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', a.thumb, '-q:v', '2', th], check=True)   # a PNG copied to *_thumbnail.jpg stayed a PNG, listed as image/jpeg in the manifest
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', th, '-vf', 'crop=1080:1440:0:240', tg], check=True)
     else:
         t = a.thumb_t if a.thumb_t is not None else (job['headlines'][-1]['big_t'] + 0.6 if job.get('headlines') else dur * 0.4)
         thumbnail(vid, min(t, dur - 0.1), th, tg)
