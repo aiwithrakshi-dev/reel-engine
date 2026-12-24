@@ -265,7 +265,7 @@ replace the segment blocks for the new video. `render_day4.py` next to it is the
 | `hook_preview.py` | Previews every hook on a reel's own frames |
 | `safe_zone_check.py` | Instagram safe-zone audit sheets for any reel |
 | `qc_audit.py` | One-command delivery audit → `qc_report.md` |
-| `batch_audit.py` | Audit gate for a finished template reel: `qc_audit.py`, a Whisper dialogue check on the final mix, and visual sheets |
+| `batch_audit.py` | Audit gate for a finished template reel: `qc_audit.py`, a Whisper dialogue check on the final mix, `audio_audit.py` (voice, music, SFX and the mix measured apart) and visual sheets |
 | `audio_audit.py` | Audio audit for a template reel: voice, music and SFX stems measured separately, then the final mix |
 | `remix_audio.py` | Re-mixes only the audio of a rendered reel, without re-rendering the picture |
 | `reel_outputs.py`, `dm_doc.js` | The five final outputs: thumbnail, 4K master, caption, DM reply and the watermarked DM document |
