@@ -80,6 +80,46 @@ class FrameCount(unittest.TestCase):
                 hp.frame_count(bad)
 
 
+class StartSecond(unittest.TestCase):
+    """--start: a time in seconds from the start of the reel, 0 or more. ffmpeg's -ss took a negative number as typed."""
+    def test_zero_and_positive_times_pass_as_floats(self):
+        for text, want in (('0', 0.0), ('0.25', 0.25), ('12', 12.0), ('1e1', 10.0)):
+            with self.subTest(text):
+                got = hp.start_second(text)
+                self.assertEqual(got, want); self.assertIsInstance(got, float)
+
+    def test_negative_nan_and_infinite_times_are_rejected_and_the_message_quotes_the_value(self):
+        for bad in ('-1', '-0.5', 'nan', 'inf', '-inf'):
+            with self.subTest(bad), self.assertRaises(argparse.ArgumentTypeError) as cm:
+                hp.start_second(bad)
+            self.assertIn(f'{bad} s', str(cm.exception)); self.assertIn('0 or more', str(cm.exception))
+
+    def test_not_a_number_is_a_valueerror_which_argparse_reports(self):
+        for bad in ('abc', ''):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                hp.start_second(bad)
+
+    def run_main(self, start):
+        """main() with `--start start` and read_frames faked to stop the run there; returns (exit code or None, stderr, the --start read_frames got)."""
+        err = io.StringIO(); seen = []
+        def read_frames(path, start, n): seen.append(start); raise RuntimeError('reached read_frames')
+        with mock.patch.object(sys, 'argv', ['hook_preview.py', 'reel.mp4', '--start', start]), \
+             mock.patch.object(hp, 'read_frames', read_frames), contextlib.redirect_stderr(err):
+            try: hp.main()
+            except SystemExit as e: return e.code, err.getvalue(), seen
+            except RuntimeError: return None, err.getvalue(), seen
+
+    def test_main_stops_on_a_negative_start_before_any_frame_is_read(self):
+        code, err, seen = self.run_main('-1')
+        self.assertEqual((code, seen), (2, []))
+        self.assertIn('argument --start: -1 s', err)
+
+    def test_main_passes_a_good_start_on_to_read_frames(self):
+        for text, want in (('0', 0.0), ('2.5', 2.5)):
+            with self.subTest(text):
+                self.assertEqual(self.run_main(text), (None, '', [want]))
+
+
 class WiredIntoArgparse(unittest.TestCase):
     def test_defaults_go_through_the_same_checks(self):
         a = parser().parse_args([])

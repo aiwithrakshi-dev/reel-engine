@@ -48,11 +48,19 @@ def frame_count(s: str) -> int:
     return n
 
 
+def start_second(s: str) -> float:
+    """argparse type for --start: a time in seconds from the start of the reel, 0 or more. A negative time (or nan / inf) used to go
+    to ffmpeg's -ss as it was typed: "--start -1" still wrote a preview, from a place nobody asked for. A non-number is argparse's own error."""
+    t = float(s)
+    if not 0 <= t < float('inf'): raise argparse.ArgumentTypeError(f'{s} s: --start is a time in seconds from the start of the reel, 0 or more')
+    return t
+
+
 def main() -> None:
     """Read --seg frames of the reel from --start, run each hook in engine/hooks.py over them with the face at --face,
     pipe the labelled frames to ffmpeg as --out, and save a PNG strip of ten frames per hook next to it."""
     ap = argparse.ArgumentParser(); ap.add_argument('video', help='the 60 fps reel whose frames every hook is drawn over')
-    ap.add_argument('--start', type=float, default=0.25, help='second of the reel where the background frames start (default 0.25)')
+    ap.add_argument('--start', type=start_second, default=0.25, help='second of the reel where the background frames start (default 0.25)')
     ap.add_argument('--face', type=xy, default='540,760', help='face centre X,Y on the 1080x1920 frame (default 540,760)')
     ap.add_argument('--seg', type=frame_count, default=66, help='frames per hook (default 66 = 1.1 s at 60 fps)')
     ap.add_argument('--out', default='hooks_preview.mp4', help='MP4 to write (default hooks_preview.mp4); the strip PNG goes next to it as <name>_strip.png')
