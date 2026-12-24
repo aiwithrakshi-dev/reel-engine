@@ -109,7 +109,7 @@ Every reel ends with five outputs (`tools/reel_package.py --post post.json`, or 
 | 5 | DM document (checklist/guide), "AI with Rakshith" watermark on every page | `*_dm_*.docx` + `.pdf` (`tools/dm_doc.js`) |
 
 `post.json` holds the caption lines, hashtags, alt text, pinned comment, DM text and the DM document content —
-see `examples/day24_gemini4/post.json`. Needs Node + `docx` and LibreOffice (`./setup.sh` checks).
+see `examples/day24_gemini4/post.json`. Needs Node + `docx`, LibreOffice and `zip` (`./setup.sh` checks).
 
 ## Asset library (Magnific / Freepik) — Drive first
 
