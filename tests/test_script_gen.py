@@ -769,6 +769,17 @@ class Main(TempDir):
         code, _, err = self.run_main('--words', words, '--glossary', lst)
         self.assertEqual(code, 2); self.assertIn(f'--glossary {lst} must be one JSON object', err)
 
+    def test_a_glossary_spelling_that_is_not_text_is_named_not_a_traceback(self):
+        words = self.good_words()
+        for name, text in (('a number', '{"hello": "Hi", "Juni": 5}'), ('null', '{"Juni": null}'), ('a list', '{"Juni": ["Junie"]}')):
+            with self.subTest(name):
+                path = self.path('gl.json', text)
+                code, _, err = self.run_main('--words', words, '--glossary', path)
+                self.assertEqual(code, 2); self.assertIn(f'--glossary {path}: "Juni" must map to its verified spelling as text', err)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
+        code, _, _ = self.run_main('--words', words, '--glossary', self.path('gl.json', '{"hello": "Hi"}'))
+        self.assertIsNone(code)
+
     def test_an_islands_file_that_cannot_be_used_is_named_not_a_traceback(self):
         words, gone = self.good_words(), os.path.join(self.dir, 'gone.py')
         code, _, err = self.run_main('--words', words, '--islands', gone)

@@ -411,6 +411,8 @@ def main() -> None:
     except (ValueError, TypeError, SyntaxError) as e: ap.error(f'--islands {a.islands} is not a valid islands file ({e}): expected a JSON list or ISL = [(a, b), ...] of start, end seconds')
     gl = read_input('--glossary', a.glossary) if a.glossary else {}
     if not isinstance(gl, dict): ap.error(f'--glossary {a.glossary} must be one JSON object of verified spellings, like {{"Juni": "Junie"}}')
+    bad = next((k for k, v in gl.items() if not isinstance(v, str)), None)   # a number, null or list as the spelling was a TypeError, but only once a caption held the key
+    if bad is not None: ap.error(f'--glossary {a.glossary}: "{bad}" must map to its verified spelling as text, like {{"Juni": "Junie"}}')
     if a.lang == 'kn':
         ph = read_rows('--phrases', a.phrases, '[[kannada, english, start, end], ...] (kannada and english are text, start and end are seconds)', 'ttnn'); ph = [(kn, en, to_reel(s, isl), to_reel(e, isl) or to_reel(s, isl) + 0.3) for kn, en, s, e in ph if to_reel(s, isl) is not None]
         chunks, words = [], []
