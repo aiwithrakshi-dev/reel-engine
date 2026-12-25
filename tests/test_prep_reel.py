@@ -246,6 +246,11 @@ class Run(unittest.TestCase):
         code, out, _ = self.prep(*self.SPEECH, faces=[]); p = self.read('prep.json')
         self.assertEqual(code, 0); self.assertEqual(p['face_src'], dict(cap_top=465.0, chin=1030.0, x0=350.0, x1=730.0)); self.assertEqual((p['dy'], p['n_face_frames']), (40, 0))
 
+    def test_a_default_box_is_a_warning_on_stderr_and_a_measured_one_is_not(self):
+        code, _, err = self.prep(*self.SPEECH, faces=[])
+        self.assertEqual(code, 0); self.assertIn('warning: no face found in the 9 frames sampled', err); self.assertIn('not a measurement', err)
+        code, _, err = self.prep(*self.SPEECH); self.assertEqual((code, err), (0, ''))
+
     def test_a_video_without_sound_stops_before_the_out_folder_is_made(self):
         code, _, err = self.prep(*self.SPEECH, raw=self.silent)
         self.assertEqual(code, 1); self.assertEqual(err.strip(), f'{self.silent} has no audio stream'); self.assertFalse(os.path.exists(self.out))

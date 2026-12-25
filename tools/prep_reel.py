@@ -9,7 +9,7 @@ asr.json = faster-whisper output {segments: [{words: [{w, s, e}]}]} on the RAW f
 A pause is kept whole while the silence left after padding each word by --pad is at most --gap (a pause up to 0.54 s with the
 defaults); a longer one is cut down to 2 x --pad + 0.02 s (0.22 s). Every resulting jump cut is listed in prep.json['cuts'] so the
 render can hide it (punch-in alternation / transition). Face: OpenCV Haar on 9 frames, head box = face box widened
-to the cap and chin (verify on the contact sheet before rendering).
+to the cap and chin (verify on the contact sheet before rendering); when no face is found a stored default box is used and a warning is printed.
 """
 from __future__ import annotations
 import sys, os, json, subprocess, argparse, shutil
@@ -135,6 +135,8 @@ if boxes:
     cap_top = fy - 0.36 * fh; chin = fy + 1.0 * fh; x0 = fx - 0.10 * fw; x1 = fx + fw * 1.10   # calibrated on his cap/beard (24 Nov 2026)
 else:
     cap_top, chin, x0, x1 = 465.0, 1030.0, 350.0, 730.0
+    print(f'warning: no face found in the 9 frames sampled from {a.raw}: face_src is the stored default box (cap_top {cap_top:g}, chin {chin:g}, '
+          f'x {x0:g}-{x1:g}), not a measurement. Check it on the contact sheet, or set face_src and dy in prep.json by hand', file=sys.stderr)
 face_c = ((x0 + x1) / 2, (cap_top + chin) / 2)
 dy = int(max(0, min(505 - cap_top, 1100 - chin)))          # cap >= 505 and chin <= 1100 after the shift
 prep = dict(raw=a.raw, fps=fps, src_duration=dur, duration=round(D, 3), islands=[[round(x, 4), round(y, 4)] for x, y in isl],
