@@ -12,7 +12,7 @@ render can hide it (punch-in alternation / transition). Face: OpenCV Haar on 9 f
 to the cap and chin (verify on the contact sheet before rendering); when no face is found a stored default box is used and a warning is printed.
 """
 from __future__ import annotations
-import sys, os, json, subprocess, argparse, shutil
+import sys, os, json, math, subprocess, argparse, shutil
 import numpy as np, cv2
 
 ap = argparse.ArgumentParser(); ap.add_argument('raw', help='the raw talking-head video'); ap.add_argument('asr', help='faster-whisper output on the raw file: {"segments": [{"words": [{"w", "s", "e"}]}]}')
@@ -63,7 +63,10 @@ def load_words(path: str) -> list[tuple[str, float, float]]:
                 sys.exit(f'{path}: segment {i} has a word with keys {got}; every word needs w (text), s and e (start, end in seconds)')
             if not isinstance(w['w'], str): sys.exit(f'{path}: segment {i} has a word that is not text ({w["w"]!r}); w is the spoken word, s and e its start and end in seconds')   # was an AttributeError on .strip()
             if w['w'].strip():
-                try: out.append((w['w'].strip(), float(w['s']), float(w['e'])))
+                try:
+                    s_, e_ = float(w['s']), float(w['e'])
+                    if not (math.isfinite(s_) and math.isfinite(e_)): raise ValueError   # NaN and infinity passed every comparison below and went into words.json as they were
+                    out.append((w['w'].strip(), s_, e_))
                 except (TypeError, ValueError): sys.exit(f'{path}: segment {i}, word {w["w"].strip()!r}: s and e must be numbers of seconds (got s={w["s"]!r}, e={w["e"]!r})')   # was a ValueError / TypeError from float()
     if not out: sys.exit(f'{path} has no words: transcribe the raw file with word timestamps (faster-whisper word_timestamps=True)')
     return out

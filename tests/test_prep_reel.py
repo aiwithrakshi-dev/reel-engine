@@ -9,7 +9,7 @@ LoadWords takes only load_words out of the file with `ast` and runs that (nothin
 MissingTools and Run run the whole script in a subprocess; Run needs ffmpeg, ffprobe, NumPy and OpenCV, makes a 5 s test-pattern
 clip with ffmpeg and stands in for the face model, so no real footage or model file is involved.
 """
-import ast, importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
+import ast, importlib.util, json, math, os, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -18,7 +18,7 @@ def _load():
     path = os.path.join(ROOT, 'tools', 'prep_reel.py')
     with open(path, encoding='utf-8') as f: tree = ast.parse(f.read(), path)
     keep = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'load_words']
-    ns = {'json': json, 'sys': sys, 'annotations': None}
+    ns = {'json': json, 'math': math, 'sys': sys, 'annotations': None}
     exec(compile(ast.Module(keep, []), path, 'exec'), ns)
     return ns['load_words']
 
@@ -68,7 +68,7 @@ class LoadWords(unittest.TestCase):
                 self.fails('segment 1 has a word that is not text'); self.fails(repr(w))
 
     def test_a_start_or_end_that_is_not_a_number_is_named_with_the_word(self):
-        for s, e in (('x', 1), (None, 1), (0.1, [1]), (0.1, {}), ('', 1)):
+        for s, e in (('x', 1), (None, 1), (0.1, [1]), (0.1, {}), ('', 1), (float('nan'), 1), (0.1, float('inf')), ('nan', 1), (-float('inf'), 1)):
             with self.subTest(s=s, e=e):
                 self.write({'segments': [{'words': [{'w': ' Android ', 's': s, 'e': e}]}]})
                 self.fails("segment 0, word 'Android': s and e must be numbers of seconds"); self.fails(f's={s!r}, e={e!r}')
