@@ -13,7 +13,7 @@ Writes pkg/:
   manifest.json             what drive_publish.py uploads and where
 """
 from __future__ import annotations
-import os, sys, json, re, shutil, argparse, subprocess, datetime, html
+import os, sys, json, math, re, shutil, argparse, subprocess, datetime, html
 from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
 from templates import TEMPLATES
@@ -146,7 +146,7 @@ def job_problems(job: dict[str, Any]) -> list[str]:
     list of seconds, a duration that is not a number, words that are not a path or [word, start, end] rows, a glossary that
     is not a path or {word: spelling}. Only the keys reel_package reads are looked at; whether a words or glossary path exists is not."""
     out: list[str] = []
-    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)   # NaN and infinity (json.load takes both) ended in fmt() as a ValueError / OverflowError
     show = lambda v: repr(v)[:30]
 
     def item_list(key: str, needs: str) -> list[tuple[str, dict[str, Any]]]:

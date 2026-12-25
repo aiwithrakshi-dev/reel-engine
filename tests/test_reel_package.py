@@ -198,7 +198,7 @@ class JobProblems(unittest.TestCase):
                 self.assertEqual(self.problems(scenes=[scene]), [f'scenes[0] has no {key}'])
 
     def test_times_must_be_numbers_and_a_bool_is_not_a_number(self):
-        for bad in ('1.5', None, True, [1]):
+        for bad in ('1.5', None, True, [1], float('nan'), float('inf')):   # json.load takes NaN and Infinity; fmt() then failed on int(nan // 60)
             with self.subTest(bad=bad):
                 found = self.problems(headlines=[dict(self.JOB['headlines'][0], big_t=bad)], scenes=[dict(self.JOB['scenes'][0], t1=bad)],
                                       flash=[bad], banner=[bad, 7, 'T', 'S'])
@@ -238,6 +238,8 @@ class JobProblems(unittest.TestCase):
     def test_a_duration_must_be_a_number_unless_it_is_empty(self):
         self.assertEqual(self.problems(duration='abc'), ["duration must be a number of seconds (got 'abc')"])
         self.assertEqual(self.problems(duration='2.5'), ["duration must be a number of seconds (got '2.5')"])
+        self.assertEqual(self.problems(duration=float('nan')), ['duration must be a number of seconds (got nan)'])
+        self.assertEqual(self.problems(duration=float('inf')), ['duration must be a number of seconds (got inf)'])
         for ok in (2.5, 3, 0, None):
             with self.subTest(ok=ok):
                 self.assertEqual(self.problems(duration=ok), [])
