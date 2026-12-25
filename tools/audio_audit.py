@@ -39,6 +39,14 @@ if isinstance(job['words'], str):
 else: words = job['words']
 try: spans = [(float(w[1]), float(w[2])) for w in words]   # a row without both times was an IndexError after the mix was rebuilt
 except (IndexError, KeyError, TypeError, ValueError): sys.exit(f"{rd}/job.json: words must be [[word, start, end], ...] with start and end in seconds: nothing was audited")
+# prep.json lists the silence-cut joins to check: read before qc/ is made and the mix is rebuilt (a broken one used to stop the audit only after that)
+joins: list[float] = []
+if os.path.exists('prep.json'):
+    try:
+        with open('prep.json', encoding='utf-8') as f: prep = json.load(f)
+    except ValueError as e: sys.exit(f'{rd}/prep.json is not valid JSON ({e}): the silence-cut joins cannot be checked, nothing was audited')
+    try: joins = [float(c) for c in prep.get('cuts', [])]   # a list instead of the object, or a "cuts" that is not a list of seconds, was an AttributeError / TypeError
+    except (AttributeError, TypeError, ValueError): sys.exit(f'{rd}/prep.json must be the object tools/prep_reel.py wrote, with "cuts" a list of seconds: nothing was audited')
 qc = os.path.join(rd, 'qc'); st = os.path.join(qc, 'stems'); os.makedirs(st, exist_ok=True)
 build_audio(job, spec, os.path.join(st, 'mix_check.wav'), stems_dir=st)
 
@@ -91,12 +99,6 @@ Lv = integ(vo, speech); Lm_s = integ(mu, speech); Lm_g = integ(mu, gap) if gap.s
 # ---- VOICE
 clip = float(np.mean(np.abs(vo) > 0.985)) * 100
 row('Voice', 'no clipping', clip < 0.01, f'{clip:.3f} % samples at full scale')
-prep = {}
-if os.path.exists('prep.json'):
-    try:
-        with open('prep.json', encoding='utf-8') as f: prep = json.load(f)
-    except ValueError as e: sys.exit(f'{rd}/prep.json is not valid JSON ({e}): the silence-cut joins cannot be checked')
-joins = [float(c) for c in prep.get('cuts', [])]
 from scipy.signal import butter, sosfilt
 hp = sosfilt(butter(4, 4000, 'hp', fs=sr, output='sos'), vo)
 bad = []

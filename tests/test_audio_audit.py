@@ -1,5 +1,5 @@
 """Tests for the early exits of tools/audio_audit.py: what it says, and that it makes nothing, when it is given no reel folder,
-a folder without job.json, or a machine without ffmpeg.
+a folder without job.json, a machine without ffmpeg, or a prep.json it cannot use.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -57,6 +57,38 @@ class WordRows(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, 'qc')))
         self.assertEqual(r.returncode, 1)
         self.assertIn('words must be [[word, start, end], ...]', r.stderr)
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')), 'needs NumPy, OpenCV and Pillow (template_render imports them)')
+class PrepJson(unittest.TestCase):
+    """A broken prep.json must stop the audit before qc/ is made and the mix rebuilt. soundfile and pyloudnorm are stand-in (empty)
+    modules put first on PYTHONPATH: the exit comes before anything uses them, and without the early check the rebuild starts and fails on them."""
+    JOB = {'duration': 3, 'template': 1, 'words': [['hi', 0.2, 0.5]], 'vo': 'vo.wav', 'music': 'music.wav'}
+
+    def audit(self, prep_text):
+        with tempfile.TemporaryDirectory() as tmp:
+            stubs = os.path.join(tmp, 'stubs'); os.mkdir(stubs); reel = os.path.join(tmp, 'reel'); os.mkdir(reel)
+            for m in ('soundfile', 'pyloudnorm'): open(os.path.join(stubs, m + '.py'), 'w').close()
+            with open(os.path.join(reel, 'job.json'), 'w', encoding='utf-8') as f: json.dump(self.JOB, f)
+            with open(os.path.join(reel, 'prep.json'), 'w', encoding='utf-8') as f: f.write(prep_text)
+            env = {**os.environ, 'PYTHONPATH': stubs + os.pathsep + os.environ.get('PYTHONPATH', '')}
+            r = subprocess.run([sys.executable, SCRIPT, reel], capture_output=True, text=True, env=env)
+            return r, os.path.exists(os.path.join(reel, 'qc'))
+
+    def stops(self, prep_text, said):
+        r, made_qc = self.audit(prep_text)
+        self.assertEqual(r.returncode, 1); self.assertIn(said, r.stderr); self.assertIn('nothing was audited', r.stderr)
+        self.assertFalse(made_qc)
+
+    def test_a_prep_json_that_is_not_json_stops_before_the_mix_is_rebuilt(self):
+        self.stops('{bad', 'prep.json is not valid JSON')
+
+    def test_a_prep_json_that_is_not_an_object_stops_in_one_line_not_an_attribute_error(self):
+        self.stops('[0.5, 1.0]', 'prep.json must be the object tools/prep_reel.py wrote')
+
+    def test_cuts_that_are_not_a_list_of_seconds_stop_in_one_line(self):
+        self.stops('{"cuts": 3}', '"cuts" a list of seconds')
+        self.stops('{"cuts": ["x"]}', '"cuts" a list of seconds')
 
 
 if __name__ == '__main__':
