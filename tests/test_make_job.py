@@ -126,7 +126,8 @@ class Inputs(Base):
         self.write('words.json', [['a', 1]]); self.fails('must be a list of [word, start, end]')
 
     def test_a_word_that_is_not_text_or_a_time_that_is_not_a_number_is_named_not_a_traceback(self):
-        for what, words in (('word', [[1, 0.1, 0.5]]), ('start', [['a', '0.1', 0.5]]), ('end', [['a', 0.1, None]]), ('bool', [['a', True, 0.5]])):
+        for what, words in (('word', [[1, 0.1, 0.5]]), ('start', [['a', '0.1', 0.5]]), ('end', [['a', 0.1, None]]), ('bool', [['a', True, 0.5]]),
+                            ('nan', [['a', float('nan'), 0.5]]), ('infinity', [['a', 0.1, float('inf')]])):
             with self.subTest(what):
                 self.write('words.json', words); self.fails('must be a list of [word, start, end]', 'two times in seconds')
 
@@ -134,7 +135,9 @@ class Inputs(Base):
         face = dict(PREP['face_src'])
         for said, bad in (('fps is not a number', {'fps': '30'}), ('dy is not a number', {'dy': None}), ('face_src.chin is not a number', {'face_src': dict(face, chin='1030')}),
                           ('face_src.x0 is not a number', {'face_src': dict(face, x0=None)}), ('cuts is not a list of seconds', {'cuts': ['a']}),
-                          ('cuts is not a list of seconds', {'cuts': 3}), ('face_src_c is not [x, y]', {'face_src_c': [540]}), ('face_src_c is not [x, y]', {'face_src_c': 'ab'})):
+                          ('cuts is not a list of seconds', {'cuts': 3}), ('face_src_c is not [x, y]', {'face_src_c': [540]}), ('face_src_c is not [x, y]', {'face_src_c': 'ab'}),
+                          ('fps is not a number', {'fps': float('nan')}), ('dy is not a number', {'dy': float('inf')}), ('cuts is not a list of seconds', {'cuts': [1.0, float('inf')]}),
+                          ('face_src.chin is not a number', {'face_src': dict(face, chin=float('nan'))})):
             with self.subTest(said=said, bad=bad):
                 self.write('prep.json', dict(PREP, **bad)); err = self.fails('prep.json:', said, 'tools/prep_reel.py writes it')
                 self.assertEqual(err.count('is not'), 1)   # only the one key that is wrong
@@ -163,11 +166,12 @@ class PlanProblems(Base):
 
     def test_times_and_scales_that_are_text_null_or_true_are_named(self):
         head = dict(PLAN['headlines'][0])
-        for key, value in (('label_t', '0.1'), ('big_t', None), ('label_t', True)):
+        for key, value in (('label_t', '0.1'), ('big_t', None), ('label_t', True), ('big_t', float('nan')), ('label_t', float('inf'))):
             with self.subTest(key=key): self.fails(f'headlines[0].{key} is not a number', plan=dict(PLAN, headlines=[dict(head, **{key: value})]))
         self.fails('scenes[0].t0 is not a number', 'scenes[0].t1 is not a number', plan=dict(PLAN, scenes=[{'t0': 'a', 't1': None}]))
         for key in ('punch_scale', 'music_db', 'caption_px'):
             with self.subTest(key=key): self.fails(f'{key} is not a number', plan=dict(PLAN, **{key: '1'}))
+            with self.subTest(key=key, value='nan'): self.fails(f'{key} is not a number', plan=dict(PLAN, **{key: float('nan')}))
 
     def test_a_punch_scale_under_1_or_a_caption_size_of_0_or_less_is_refused(self):
         for value in (0.5, 0, -3):   # 0.5 gave a face zone smaller than the face and -3 put the chin above the cap, with exit 0

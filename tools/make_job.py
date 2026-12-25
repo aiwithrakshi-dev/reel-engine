@@ -32,7 +32,7 @@ if missing: sys.exit(f"{' and '.join(missing)} not found: run tools/prep_reel.py
 if not os.path.isfile(planp): sys.exit(f'{planp} not found')
 prep = load(os.path.join(rd, 'prep.json')); plan = load(planp)
 words = load(os.path.join(rd, 'words.json'))
-isnum = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+isnum = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)   # json.load takes NaN, Infinity and 1e999: a NaN fps or time went into job.json as it was
 # prep.json and words.json are read by key and index below: a file that is not tools/prep_reel.py's output (an older run, another JSON file)
 # used to end in a KeyError, TypeError or IndexError with no hint of which file or key
 if not isinstance(prep, dict): prep_bad = ['it is not a JSON object']
