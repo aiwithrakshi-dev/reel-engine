@@ -47,6 +47,19 @@ class ReelFolderChecks(unittest.TestCase):
                 self.job(text); err = self.run_script()
                 self.assertIn(said, err); self.assertIn('reel.mp4 was not changed', err)
 
+    def test_a_duration_that_is_not_a_length_in_seconds_is_named(self):
+        for dur in ('"3"', 'null', '-2', '0', 'true', '[]', 'NaN', 'Infinity'):
+            with self.subTest(duration=dur):
+                self.job('{"template": 1, "duration": %s, "vo": "v.wav", "music": "m.mp3"}' % dur); err = self.run_script()
+                self.assertIn('duration must be the reel\'s length in seconds', err); self.assertIn('reel.mp4 was not changed', err)
+
+    def test_a_vo_or_music_that_is_not_a_file_name_is_named(self):
+        for text, said in (('{"template": 1, "duration": 2.5, "vo": 5, "music": "m.mp3"}', 'vo must be the file name of the voice'),
+                           ('{"template": 1, "duration": 2.5, "vo": "v.wav", "music": null}', 'music must be the file name of the music')):
+            with self.subTest(text=text):
+                self.job(text); err = self.run_script()
+                self.assertIn(said, err); self.assertIn('reel.mp4 was not changed', err)
+
 
 if __name__ == '__main__':
     unittest.main()
