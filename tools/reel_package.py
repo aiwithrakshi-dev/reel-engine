@@ -57,6 +57,14 @@ def thumbnail(video: str, t: float, out: str, grid_out: str) -> None:
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', grid_out], check=True)
 
 
+def frame_size(video: str) -> tuple[int, int] | None:
+    """(width, height) of the first video stream of `video` in pixels, or None when ffprobe does not say."""
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', video],
+                       capture_output=True, text=True)
+    try: w, h = (int(v) for v in r.stdout.strip().split('x')); return w, h
+    except ValueError: return None
+
+
 def caption_html(title: str, caption: str, meta: dict[str, Any]) -> str:
     """The caption Doc (HTML that drive_publish.py uploads as a Google Doc): the caption text line by line to copy-paste, a
     PASS/CHECK table (2-4 text lines, first line <= 125 characters, 3-5 hashtags, all lowercase) and the meta table."""
@@ -206,6 +214,11 @@ def main() -> None:
     pr = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.video], capture_output=True, text=True)
     try: dur = float(pr.stdout)
     except ValueError: ap.error(f"--video {a.video} cannot be read as a video ({(pr.stderr.strip().splitlines() or ['ffprobe found no duration'])[-1]})")
+    # without --thumb the cover is a frame of the reel: a reel under 1080x1440 (a 720x1280 export) was copied into --out, then ended in a
+    # CalledProcessError from the 1080x1440 grid crop, leaving the copy and the cover behind
+    size = None if a.thumb else frame_size(a.video)
+    if size and (size[0] < 1080 or size[1] < 1440):
+        ap.error(f'--video {a.video} is {size[0]}x{size[1]}: the cover is a frame of the reel and its 1080x1440 profile-grid crop needs at least that much (the reel is 1080x1920); give --thumb to use another cover')
     if a.thumb:   # an unreadable or too small cover used to be copied into --out first and then end in a CalledProcessError from the grid crop
         from PIL import Image
         try:

@@ -275,12 +275,15 @@ class MainChecks(unittest.TestCase):
         self.video = os.path.join(self.dir, 'reel.mp4'); self.out = os.path.join(self.dir, 'pkg')
         _write(self.video, 'not really a video'); _write(os.path.join(self.dir, 'cap.txt'), 'a caption')
 
-    def run_main(self, probe_result, *extra, installed=('ffprobe', 'ffmpeg')):
+    def run_main(self, probe_result, *extra, installed=('ffprobe', 'ffmpeg'), size=None):
         """main with the fake ffprobe answer `probe_result` (a CompletedProcess) and `extra` command-line arguments; (exit code, stderr text, ffprobe calls).
-        `installed` names the tools shutil.which finds, so the tests do not depend on what this machine has."""
+        `installed` names the tools shutil.which finds, so the tests do not depend on what this machine has. `size` (such as '720x1280') is what the
+        ffprobe call for the frame size answers; without it that call gets `probe_result` too, which is no size."""
         calls, err = [], io.StringIO()
         def run(cmd, **kw):
-            calls.append(cmd); return probe_result
+            calls.append(cmd)
+            if size and 'stream=width,height' in cmd: return self.probe(stdout=size + '\n', code=0)
+            return probe_result
         argv = ['reel_package.py', '--video', self.video, '--title', 'T', '--caption', os.path.join(self.dir, 'cap.txt'), '--out', self.out, *extra]
         with mock.patch.object(sys, 'argv', argv), mock.patch.object(reel_package.subprocess, 'run', run), \
                 mock.patch.object(reel_package.shutil, 'which', lambda tool: tool if tool in installed else None), \
@@ -368,6 +371,28 @@ class ThumbCheck(MainChecks):
     def test_no_thumb_means_no_image_check(self):
         with self.assertRaises(self.Reached):
             self.run_main(self.probe(stdout='12.5\n', code=0))
+
+
+class FrameSizeCheck(MainChecks):
+    """Without --thumb the cover is a frame of the reel, so a reel under 1080x1440 is refused before the copy (the grid crop would fail after it)."""
+
+    def test_a_reel_under_1080x1440_is_a_usage_error_before_anything_is_copied(self):
+        for size in ('720x1280', '1080x1200', '540x960'):
+            with self.subTest(size=size):
+                code, err, _ = self.run_main(self.probe(stdout='12.5\n', code=0), size=size)   # Reached would be raised if the copy began
+                self.assertEqual(code, 2); self.assertIn(f'--video {self.video} is {size}: the cover is a frame of the reel', err)
+                self.assertIn('give --thumb to use another cover', err); self.assertFalse(os.path.exists(self.out))
+
+    def test_a_1080x1920_or_bigger_reel_goes_on_to_build_the_package(self):
+        for size in ('1080x1920', '1080x1440', '2160x3840'):
+            with self.subTest(size=size), self.assertRaises(self.Reached):
+                self.run_main(self.probe(stdout='12.5\n', code=0), size=size)
+
+    def test_a_small_reel_is_fine_when_a_cover_image_is_given(self):
+        from PIL import Image
+        cover = os.path.join(self.dir, 'cover.jpg'); Image.new('RGB', (1080, 1920)).save(cover)
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0), '--thumb', cover, size='720x1280')
 
 
 class ThumbTCheck(MainChecks):
