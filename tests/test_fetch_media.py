@@ -214,6 +214,16 @@ class Run(unittest.TestCase):
         self.assertEqual(len(self.sources()), 3)             # nothing new: the three are already there and the others are under 1000 px
         self.assertEqual(self.media(), ['m00.jpg', 'm01.jpg', 'm03.jpg'])
 
+    def test_a_wide_strip_a_few_pixels_high_is_kept_and_sheeted_not_a_resize_error(self):
+        # 360 * 2 / 2000 rounds to 0: the sheet's thumbnail would be 0 px high, and cv2.resize raises on that
+        rng = np.random.default_rng(7); path = os.path.join(self.dir, 'strip.jpg'); cv2.imwrite(path, rng.integers(0, 256, (2, 2000, 3), dtype=np.uint8))
+        self.routes['https://shop.test/img/strip.jpg'] = path
+        self.serve(PAGE_URL, 'page.html', b'<html><body><img src="/img/strip.jpg"><img src="/img/hero.jpg"><!-- ' + b'x' * 3000 + b' --></body></html>')
+        code, out, err = self.run_fetch()
+        self.assertNotIn('Traceback', err); self.assertEqual(code, 0, err)
+        self.assertEqual(self.media(), ['m00.jpg', 'm01.jpg']); self.assertTrue(out.startswith('2 files ->'))
+        self.assertTrue(os.path.getsize(os.path.join(self.out, 'sheet.jpg')) > 0)
+
     def test_max_stops_after_that_many_kept_files(self):
         code, out, _ = self.run_fetch('--max', '2')
         self.assertEqual(code, 0); self.assertEqual(self.media(), ['m00.jpg', 'm01.jpg']); self.assertTrue(out.startswith('2 files ->'))

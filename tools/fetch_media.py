@@ -109,7 +109,7 @@ for i, u in enumerate(urls):
         ok = im is not None
     if not ok or im is None or im.shape[1] < a.minw: os.remove(p); continue
     rows.append((os.path.basename(p), u, a.url, im.shape[1], im.shape[0]))
-    t = cv2.resize(im, (360, int(360 * im.shape[0] / im.shape[1])))[:300]
+    t = cv2.resize(im, (360, max(1, int(360 * im.shape[0] / im.shape[1]))))[:300]   # max(1, ..): a wide strip (2000 x 2 px) rounded to 0 px high, and cv2.resize raised
     t = cv2.copyMakeBorder(t, 0, 300 - t.shape[0], 0, 0, cv2.BORDER_CONSTANT); cv2.putText(t, os.path.basename(p), (8, 28), 0, 0.8, (0, 255, 255), 2)
     thumbs.append(t)
 with open(os.path.join(a.out, 'sources.csv'), 'a', newline='', encoding='utf-8') as f: csv.writer(f).writerows(rows)   # UTF-8: page and file URLs can hold non-ASCII text
