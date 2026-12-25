@@ -1,7 +1,7 @@
 // DM document renderer (lead magnet sent when someone comments the keyword).
 // node tools/dm_doc.js <spec.json> <watermark.png> <out.docx>
 // spec: { title, subtitle, checked, brand, handle, intro, sections: [ {heading, paragraphs:[], checklist:[], bullets:[],
-//         table:{header:[], rows:[[...]], widths:[dxa...]}, note } ], sources:[{title,url}], disclaimer }
+//         table:{header:[], rows:[[...]], widths:[dxa, one per header column]}, note } ], sources:[{title,url}], disclaimer }
 // Every page carries the "AI with Rakshith" watermark (floating image behind the text in the header), a brand header and
 // a page-numbered footer.
 const fs = require('fs');
@@ -37,6 +37,10 @@ function specProblem(s) {
     const t = sec.table;
     if (t && !(Array.isArray(t.header) && t.header.length && Array.isArray(t.rows) && t.rows.every(r => Array.isArray(r) && r.length <= t.header.length)))
       return `${at}.table needs "header" (a list) and "rows" (lists no longer than the header)`;
+    // widths too short, not a list or below 0 used to stop in docx's own stack trace (or "100" in a TypeError from reduce); one per header column
+    if (t && t.widths !== undefined && t.widths !== null
+        && !(Array.isArray(t.widths) && t.widths.length === t.header.length && t.widths.every(w => typeof w === 'number' && Number.isFinite(w) && w > 0)))
+      return `${at}.table.widths must be one number above 0 (in dxa, 1/20 pt) for each of the ${t.header.length} header columns`;
   }
   if (!listOf(s.sources, v => isObject(v) && isText(v.title) && isText(v.url))) return '"sources" must be a list of {title, url}';
   return '';
