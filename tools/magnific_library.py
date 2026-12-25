@@ -262,8 +262,9 @@ if __name__ == '__main__':
     ap.add_argument('--max-mb', type=float, default=25, help='upload: split a theme into several ZIPs so none is larger than this many MB (default 25)')
     a = ap.parse_args()
     # each of these was accepted: --sleep -1 ended in a ValueError after the first download, --max -1 downloaded nothing without saying so,
-    # --max-mb 0 or less made one ZIP per file
+    # --max-mb 0 or less made one ZIP per file. nan and inf passed these comparisons too: time.sleep(nan) is a ValueError and time.sleep(inf)
+    # an OverflowError after the first download, and --max-mb nan or inf never split a theme at all
     if a.max < 0: ap.error(f'--max must be 0 or more downloads (got {a.max})')
-    if a.sleep < 0: ap.error(f'--sleep must be 0 or more seconds (got {a.sleep:g})')
-    if a.max_mb <= 0: ap.error(f'--max-mb must be above 0 (got {a.max_mb:g})')
+    if not 0 <= a.sleep < float('inf'): ap.error(f'--sleep must be 0 or more seconds (got {a.sleep:g})')
+    if not 0 < a.max_mb < float('inf'): ap.error(f'--max-mb must be above 0 (got {a.max_mb:g})')
     {'build': build, 'upload': upload, 'pull': pull, 'index': lambda a: print(index())}[a.cmd](a)

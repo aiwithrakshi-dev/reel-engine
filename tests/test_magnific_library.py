@@ -471,7 +471,11 @@ class CommandLine(unittest.TestCase):
         for args, message in ((('build', '--sleep', '-1'), '--sleep must be 0 or more seconds (got -1)'),
                               (('build', '--max', '-1'), '--max must be 0 or more downloads (got -1)'),
                               (('upload', '--max-mb', '0'), '--max-mb must be above 0 (got 0)'),
-                              (('upload', '--max-mb', '-3'), '--max-mb must be above 0 (got -3)')):
+                              (('upload', '--max-mb', '-3'), '--max-mb must be above 0 (got -3)'),
+                              (('build', '--sleep', 'nan'), '--sleep must be 0 or more seconds (got nan)'),
+                              (('build', '--sleep', 'inf'), '--sleep must be 0 or more seconds (got inf)'),
+                              (('upload', '--max-mb', 'nan'), '--max-mb must be above 0 (got nan)'),
+                              (('upload', '--max-mb', 'inf'), '--max-mb must be above 0 (got inf)')):
             with self.subTest(args=args):
                 code, err = self.run_script(*args)
                 self.assertEqual(code, 2); self.assertIn(message, err)
