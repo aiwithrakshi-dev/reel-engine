@@ -125,6 +125,20 @@ class Inputs(Base):
     def test_words_json_must_be_a_list_of_word_start_end(self):
         self.write('words.json', [['a', 1]]); self.fails('must be a list of [word, start, end]')
 
+    def test_a_word_that_is_not_text_or_a_time_that_is_not_a_number_is_named_not_a_traceback(self):
+        for what, words in (('word', [[1, 0.1, 0.5]]), ('start', [['a', '0.1', 0.5]]), ('end', [['a', 0.1, None]]), ('bool', [['a', True, 0.5]])):
+            with self.subTest(what):
+                self.write('words.json', words); self.fails('must be a list of [word, start, end]', 'two times in seconds')
+
+    def test_numbers_in_prep_json_that_are_text_or_null_are_named_with_their_key(self):
+        face = dict(PREP['face_src'])
+        for said, bad in (('fps is not a number', {'fps': '30'}), ('dy is not a number', {'dy': None}), ('face_src.chin is not a number', {'face_src': dict(face, chin='1030')}),
+                          ('face_src.x0 is not a number', {'face_src': dict(face, x0=None)}), ('cuts is not a list of seconds', {'cuts': ['a']}),
+                          ('cuts is not a list of seconds', {'cuts': 3}), ('face_src_c is not [x, y]', {'face_src_c': [540]}), ('face_src_c is not [x, y]', {'face_src_c': 'ab'})):
+            with self.subTest(said=said, bad=bad):
+                self.write('prep.json', dict(PREP, **bad)); err = self.fails('prep.json:', said, 'tools/prep_reel.py writes it')
+                self.assertEqual(err.count('is not'), 1)   # only the one key that is wrong
+
 
 class PlanProblems(Base):
     def test_a_plan_that_is_not_one_object_is_refused(self):

@@ -32,6 +32,7 @@ if missing: sys.exit(f"{' and '.join(missing)} not found: run tools/prep_reel.py
 if not os.path.isfile(planp): sys.exit(f'{planp} not found')
 prep = load(os.path.join(rd, 'prep.json')); plan = load(planp)
 words = load(os.path.join(rd, 'words.json'))
+isnum = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
 # prep.json and words.json are read by key and index below: a file that is not tools/prep_reel.py's output (an older run, another JSON file)
 # used to end in a KeyError, TypeError or IndexError with no hint of which file or key
 if not isinstance(prep, dict): prep_bad = ['it is not a JSON object']
@@ -39,14 +40,18 @@ else:
     prep_bad = [f'missing {k}' for k in ('fps', 'cuts', 'dy', 'face_src', 'face_src_c') if k not in prep]
     if isinstance(prep.get('face_src'), dict): prep_bad += [f'missing face_src.{k}' for k in ('cap_top', 'chin', 'x0', 'x1') if k not in prep['face_src']]
     elif 'face_src' in prep: prep_bad.append('face_src is not an object with cap_top, chin, x0 and x1')
+    # the numbers are compared and added below: a text or null one (a hand edit, another tool's file) was a TypeError with no file or key named
+    prep_bad += [f'{k} is not a number' for k in ('fps', 'dy') if k in prep and not isnum(prep[k])]
+    if isinstance(prep.get('face_src'), dict): prep_bad += [f'face_src.{k} is not a number' for k in ('cap_top', 'chin', 'x0', 'x1') if k in prep['face_src'] and not isnum(prep['face_src'][k])]
+    if 'cuts' in prep and not (isinstance(prep['cuts'], list) and all(isnum(c) for c in prep['cuts'])): prep_bad.append('cuts is not a list of seconds')
+    if 'face_src_c' in prep and not (isinstance(prep['face_src_c'], list) and len(prep['face_src_c']) == 2 and all(isnum(c) for c in prep['face_src_c'])): prep_bad.append('face_src_c is not [x, y]')
 if prep_bad: sys.exit(f"{os.path.join(rd, 'prep.json')}:\n  " + '\n  '.join(prep_bad) + f'\n(tools/prep_reel.py writes it: run it again on the raw video to rebuild {rd})')
-if not (isinstance(words, list) and all(isinstance(w, list) and len(w) >= 3 for w in words)):
-    sys.exit(f"{os.path.join(rd, 'words.json')} must be a list of [word, start, end] entries, as tools/prep_reel.py writes it: run it again on the raw video")
+if not (isinstance(words, list) and all(isinstance(w, list) and len(w) >= 3 and isinstance(w[0], str) and isnum(w[1]) and isnum(w[2]) for w in words)):
+    sys.exit(f"{os.path.join(rd, 'words.json')} must be a list of [word, start, end] entries (text, then two times in seconds), as tools/prep_reel.py writes it: run it again on the raw video")
 # plan.json that is valid JSON of another shape (a list, a string, null, "headlines" as text, a word_fix list) used to end in an
 # AttributeError or TypeError from the lines below, with no hint of which file or key
 if not isinstance(plan, dict): sys.exit(f'{planp} must hold one JSON object ({{"hook": ..., "music": ..., "headlines": [...]}}): run tools/make_job.py with no arguments for the format')
 objects = lambda v: isinstance(v, list) and all(isinstance(x, dict) for x in v)
-isnum = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
 shape = [f'{k} must be a list of objects' for k in ('headlines', 'scenes') if k in plan and not objects(plan[k])]
 if 'word_fix' in plan and not isinstance(plan['word_fix'], dict): shape.append('word_fix must be an object: {"<word index>": "text"}')
 if shape: sys.exit(f'{planp}:\n  ' + '\n  '.join(shape) + '\n(plan.json format: run tools/make_job.py with no arguments)')
