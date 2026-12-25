@@ -218,6 +218,13 @@ class WriteContext(unittest.TestCase):
         self.assertIn(f'| {title} |', text)
         self.assertIn('| https://drive.example/folder1 |', text)
 
+    def test_a_pipe_or_a_line_break_in_a_title_cannot_split_or_end_its_table_row(self):
+        self.log([self.reel(0, title='GPT | Claude\nvs  Gemini', brand='A|B', drive={'folder': 'https://drive.example/f|1'}), self.reel(1, title='Plain title')])
+        rows = [l for l in self.context().splitlines() if l.startswith('| 2026-11-')]
+        self.assertEqual(rows[0], '| 2026-11-30 | GPT \\| Claude vs Gemini | A\\|B | 1 | `neg_flash` | https://drive.example/f\\|1 |')
+        self.assertEqual(rows[1], '| 2026-11-29 | Plain title |  | 1 | `neg_flash` |  |')   # an ordinary reel is written exactly as before
+        self.assertEqual(len(rows), 2)
+
     def test_the_hooks_of_the_last_five_reels_are_listed_as_blocked(self):
         self.log([self.reel(n, hook=h) for n, h in enumerate(['a_hook', 'b_hook', 'c_hook', 'd_hook', 'e_hook', 'f_hook'])])
         line = next(l for l in self.context().splitlines() if l.startswith('- Blocked hooks'))
@@ -314,6 +321,27 @@ class CommandNeedsItsArgument(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn('error: lesson needs the lesson text', r.stderr); self.assertIn('tools/memory.py lesson "text"', r.stderr)
                 self.assertNotIn('Traceback', r.stderr)
+
+
+class LessonCommand(unittest.TestCase):
+    """`memory.py lesson "text"` run from a copy in a temporary folder (with an empty memory/ and the repo's engine/ linked in), so the real
+    memory/ is never written."""
+
+    def lesson(self, text):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        os.makedirs(os.path.join(tmp.name, 'tools')); os.makedirs(os.path.join(tmp.name, 'memory')); os.symlink(os.path.join(ROOT, 'engine'), os.path.join(tmp.name, 'engine'))
+        script = os.path.join(tmp.name, 'tools', 'memory.py'); shutil.copy(memory.__file__, script)
+        r = subprocess.run([sys.executable, script, 'lesson', text], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(tmp.name, 'memory', 'lessons.md'), encoding='utf-8') as f: return f.read()
+
+    def test_a_lesson_is_one_dated_bullet_line(self):
+        lines = self.lesson('keep the hook short').splitlines()
+        self.assertEqual(len(lines), 1); self.assertRegex(lines[0], r'^- \d{4}-\d{2}-\d{2}: keep the hook short$')
+
+    def test_line_breaks_in_the_text_do_not_leave_lines_outside_the_list(self):
+        lines = self.lesson('first point\nsecond point\r\n\n  third  ').splitlines()
+        self.assertEqual(len(lines), 1); self.assertTrue(lines[0].endswith(': first point second point third'), lines[0])
 
 
 if __name__ == '__main__':

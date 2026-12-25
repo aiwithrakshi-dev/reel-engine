@@ -72,6 +72,12 @@ def suggest(energy: str = 'high', recent: Iterable[str] | None = None) -> dict[s
     return dict(templates=temps[:3], hooks=hooks[:4], blocked_hooks=sorted(blocked))
 
 
+def cell(v: object) -> str:
+    """`v` as the text of one markdown table cell: a `|` would start another column and a line break would end the row, so `|` is
+    escaped as `\\|` and every run of whitespace (a line break too) becomes one space."""
+    return ' '.join(str(v).split()).replace('|', '\\|')
+
+
 def write_context() -> str:
     """Rebuild memory/CONTEXT.md, the digest agents read first (rules, templates, Drive layout, the 15 newest reels,
     blocked and free hooks, lessons.md), and return its path."""
@@ -97,7 +103,7 @@ def write_context() -> str:
     L += ['', '## Recent reels (newest first)', '| date | title | brand | template | hook | Drive |', '|---|---|---|---|---|---|']
     for r in reels[:15]:
         link = (r.get('drive') or {}).get('folder') or ''
-        L.append(f"| {r.get('date')} | {r.get('title')} | {r.get('brand') or ''} | {r.get('template') or ''} | `{r.get('hook')}` | {link} |")
+        L.append(f"| {cell(r.get('date'))} | {cell(r.get('title'))} | {cell(r.get('brand') or '')} | {cell(r.get('template') or '')} | `{cell(r.get('hook'))}` | {cell(link)} |")
     L += ['', '## Next reel', f"- Blocked hooks (last 5): {', '.join(f'`{h}`' for h in s['blocked_hooks']) or 'none'}",
           f"- Least-used templates lately: {', '.join(f'/temp-{t}' for t in s['templates'])}",
           f"- Free hooks: {', '.join(f'`{h}`' for h in s['hooks'])} (run `tools/memory.py suggest --energy high|medium|calm`)", '',
@@ -132,5 +138,6 @@ if __name__ == '__main__':
         if lack: ap.error(f"{a.arg} has no {', '.join(lack)}: it is not the manifest.json tools/reel_package.py wrote")
         log_reel(manifest); print(write_context())
     else:
-        with open(LESSONS, 'a', encoding='utf-8') as f: f.write(f'- {datetime.date.today()}: {a.arg}\n')
+        # one line per lesson: a line break in the text left its later lines without the "- " and outside the list in lessons.md and CONTEXT.md
+        with open(LESSONS, 'a', encoding='utf-8') as f: f.write(f"- {datetime.date.today()}: {' '.join(a.arg.split())}\n")
         print(write_context())
