@@ -42,6 +42,11 @@ def thumbnail(video: str, out_jpg: str, out_grid: str, t: float | None = None, s
         if os.path.exists(out_jpg): os.remove(out_jpg)   # ffmpeg writes nothing for a time past the end: a cover left by an earlier run must not pass for this one
         sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out_jpg])
         if not os.path.exists(out_jpg): sys.exit(f'no frame at {t} s in {video}: --thumb-t is past the end of the reel')   # was a CalledProcessError from the crop step
+    try:
+        with Image.open(out_jpg) as im: cw, ch = im.size
+    except OSError: cw = ch = None   # not an image Pillow can read: ffmpeg's crop below has the say
+    if cw is not None and ch is not None and (cw < 1080 or ch < 1440):   # a 720x1280 reel (or cover) ended in a CalledProcessError from the crop, with --out already made
+        os.remove(out_jpg); sys.exit(f"the cover from {src or video} is {cw}x{ch}: the 1080x1440 profile-grid crop needs at least that much (the cover is 1080x1920)")
     sh(['ffmpeg', '-v', 'error', '-y', '-i', out_jpg, '-vf', 'crop=1080:1440:0:240', '-q:v', '2', out_grid])
 
 

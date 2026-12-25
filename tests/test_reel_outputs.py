@@ -212,6 +212,31 @@ class Thumbnail(unittest.TestCase):
         self.assertEqual(len(self.cmds), 2); self.assertEqual(self.cmds[0][self.cmds[0].index('-ss') + 1], '2.0')
         self.assertIn('crop=1080:1440:0:240', self.cmds[1])
 
+    def run_sized(self, size, **kw):
+        """thumbnail with a stand-in ffmpeg that writes a real JPEG of `size` (width, height) as the cover."""
+        def fake(cmd):
+            self.cmds.append(cmd)
+            if cmd[-1] == self.jpg: Image.new('RGB', size).save(self.jpg)
+        with mock.patch.object(ro, 'sh', fake): ro.thumbnail('reel.mp4', self.jpg, self.grid, **kw)
+
+    def test_a_cover_under_1080x1440_is_one_line_and_is_not_left_behind(self):
+        # a 720x1280 reel gave a CalledProcessError from the grid crop, after --out and the small cover were made
+        for size in ((720, 1280), (1080, 1200), (1000, 1920)):
+            with self.subTest(size=size):
+                self.cmds.clear()
+                with self.assertRaises(SystemExit) as cm: self.run_sized(size, t=2.0)
+                self.assertEqual(str(cm.exception), f'the cover from reel.mp4 is {size[0]}x{size[1]}: the 1080x1440 profile-grid crop needs at least that much (the cover is 1080x1920)')
+                self.assertEqual(len(self.cmds), 1); self.assertFalse(os.path.exists(self.jpg))
+
+    def test_a_given_cover_image_that_is_too_small_is_named_by_its_path(self):
+        with self.assertRaises(SystemExit) as cm: self.run_sized((800, 800), src='my_cover.png')
+        self.assertIn('the cover from my_cover.png is 800x800', str(cm.exception))
+
+    def test_a_1080x1440_or_bigger_cover_goes_on_to_the_crop(self):
+        for size in ((1080, 1440), (1080, 1920), (2160, 3840)):
+            with self.subTest(size=size):
+                self.cmds.clear(); self.run_sized(size, t=2.0); self.assertEqual(len(self.cmds), 2)
+
     def test_a_given_cover_image_is_not_checked_against_the_reel_length(self):
         self.run_thumb(True, t=99.0, src='cover.png')
         self.assertNotIn('-ss', self.cmds[0]); self.assertEqual(self.cmds[0][self.cmds[0].index('-i') + 1], 'cover.png')
