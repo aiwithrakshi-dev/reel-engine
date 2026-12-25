@@ -748,6 +748,19 @@ class Main(TempDir):
                 code, _, err = self.run_main('--words', path)
                 self.assertEqual(code, 2); self.assertIn(f'--words {path} must be [[word, start, end], ...] (word is text, start and end are seconds)', err)
 
+    def test_a_time_of_nan_or_infinity_says_the_shape_not_a_traceback(self):
+        # the JSON reader accepts NaN, Infinity and 1e999; each of these was a ValueError or OverflowError from int() deep in the planner
+        for text in ('[["hi", NaN, 1.0], ["there", 1.0, 2.0]]', '[["hi", 0, Infinity]]', '[["hi", 1e999, 1e999]]', '[["hi", -Infinity, 1.0]]'):
+            with self.subTest(text=text):
+                path = self.path('words.json', text)
+                code, _, err = self.run_main('--words', path)
+                self.assertEqual(code, 2); self.assertIn(f'--words {path} must be [[word, start, end], ...] (word is text, start and end are seconds)', err)
+
+    def test_phrases_with_a_time_of_nan_say_the_shape_too(self):
+        path = self.path('phrases.json', '[["ಕನ್ನಡ", "Kannada", NaN, 2.0]]')
+        code, _, err = self.run_main('--lang', 'kn', '--phrases', path)
+        self.assertEqual(code, 2); self.assertIn(f'--phrases {path} must be [[kannada, english, start, end], ...]', err)
+
     def test_whole_second_times_are_numbers_too(self):
         code, _, _ = self.run_main('--words', self.path('words.json', '[["hello", 1, 2], ["world.", 2, 3]]'))
         self.assertIsNone(code)

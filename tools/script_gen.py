@@ -401,8 +401,9 @@ def main() -> None:
         rows = read_input(flag, path)
         def fits(v: Any, k: str) -> bool:
             """Whether the value `v` is what the letter `k` of `kinds` asks for: 't' is a string, any other letter ('n') is a number, an int or a
-            float but not true / false (bool is an int in Python, so it is ruled out by name)."""
-            return isinstance(v, str) if k == 't' else isinstance(v, (int, float)) and not isinstance(v, bool)
+            float but not true / false (bool is an int in Python, so it is ruled out by name) and not NaN or infinity (the JSON reader takes NaN,
+            Infinity and 1e999, and they ended in a ValueError or OverflowError when a time was turned into a frame)."""
+            return isinstance(v, str) if k == 't' else isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
         if not (isinstance(rows, list) and all(isinstance(r, list) and len(r) == len(kinds) and all(map(fits, r, kinds)) for r in rows)): ap.error(f'{flag} {path} must be {shape}')
         return rows
     try: isl = load_islands(a.islands)
