@@ -114,6 +114,15 @@ def iso_date(s: str) -> str:
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a date in the form YYYY-MM-DD')
 
 
+def thumb_second(s: str) -> float:
+    """argparse type for --thumb-t: a time in seconds from the start of the reel, 0 or more. nan and inf used to go to ffmpeg's -ss as they were
+    typed and end in a CalledProcessError traceback after the reel was copied into --out, and a negative time quietly gave the first frame.
+    A non-number is argparse's own error."""
+    t = float(s)
+    if not 0 <= t < float('inf'): raise argparse.ArgumentTypeError(f'{s} s: --thumb-t is a time in seconds from the start of the reel, 0 or more')
+    return t
+
+
 def qc_html(md: str) -> str:
     """The table of qc_report.md as HTML for the timeline Doc: a heading made from the line containing 'Result', then one row
     per table row (the header row and the |---| rule are skipped)."""
@@ -178,7 +187,7 @@ def main() -> None:
     ap.add_argument('--qc', help='qc_report.md: copied into the package, its table is also embedded in the timeline Doc')
     ap.add_argument('--post', help='post.json: SEO caption, alt text, pinned comment, DM message + DM document spec (tools/reel_outputs.py)')
     ap.add_argument('--no-4k', action='store_true', help='with --post, skip the 4K 60 fps master (it is the slow step)')
-    ap.add_argument('--thumb-t', type=float, help="second of the reel to take the thumbnail frame from (default: 0.6 s after the last headline's big word, else 40 percent of the way into the reel)")
+    ap.add_argument('--thumb-t', type=thumb_second, help="second of the reel to take the thumbnail frame from (default: 0.6 s after the last headline's big word, else 40 percent of the way into the reel)")
     ap.add_argument('--thumb', help='cover image (1080x1920) to use as the thumbnail instead of a frame of the reel')
     ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat(), help='delivery date as YYYY-MM-DD (default: today); it picks the Drive day folder')
     ap.add_argument('--brand', default='global', help='brand written into the post details and the manifest (default global)')

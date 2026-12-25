@@ -370,6 +370,22 @@ class ThumbCheck(MainChecks):
             self.run_main(self.probe(stdout='12.5\n', code=0))
 
 
+class ThumbTCheck(MainChecks):
+    """--thumb-t is a time in the reel, 0 or more: anything else is a usage line before the reel is copied."""
+
+    def test_a_thumb_t_that_is_not_a_time_in_the_reel_is_a_usage_error_before_anything_is_copied(self):
+        for bad in ('nan', 'inf', '-1', '-0.5', 'abc'):
+            with self.subTest(thumb_t=bad):
+                code, err, calls = self.run_main(self.probe(stdout='12.5\n', code=0), f'--thumb-t={bad}')   # Reached would be raised if the copy began
+                self.assertEqual(code, 2); self.assertIn('--thumb-t', err)
+                self.assertEqual(calls, []); self.assertFalse(os.path.exists(self.out))
+
+    def test_0_and_later_go_on_to_build_the_package(self):
+        for good in ('0', '2', '12.6'):
+            with self.subTest(thumb_t=good), self.assertRaises(self.Reached):
+                self.run_main(self.probe(stdout='12.5\n', code=0), f'--thumb-t={good}')
+
+
 class JobCheck(MainChecks):
     """--job must be the render's job.json: a JSON object with a known template and its words, checked before anything is copied."""
 
