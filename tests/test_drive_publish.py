@@ -135,15 +135,19 @@ class SignInFailures(unittest.TestCase):
     class RefreshError(Exception):
         pass
 
+    def load_token(self, path, scopes):
+        if isinstance(self.saved, Exception): raise self.saved   # what the Google library does with a file it cannot parse
+        return self.saved
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.cfg = tmp.name
-        self.saved = None                       # what token.json loads as
+        self.saved = None                       # what token.json loads as (an exception: it fails to load)
         refresh_error = self.RefreshError
         def module(**names):
             m = types.ModuleType('fake'); m.__dict__.update(names); return m
         fakes = {'google': module(), 'google.auth': module(), 'google.oauth2': module(), 'google.auth.transport': module(),
                  'google.auth.transport.requests': module(Request=object), 'google.auth.exceptions': module(RefreshError=refresh_error),
-                 'google.oauth2.credentials': module(Credentials=types.SimpleNamespace(from_authorized_user_file=lambda p, s: self.saved)),
+                 'google.oauth2.credentials': module(Credentials=types.SimpleNamespace(from_authorized_user_file=self.load_token)),
                  'google.oauth2.service_account': module(), 'google_auth_oauthlib': module(),
                  'google_auth_oauthlib.flow': module(InstalledAppFlow=None),
                  'googleapiclient': module(), 'googleapiclient.discovery': module(build=None)}
@@ -161,6 +165,13 @@ class SignInFailures(unittest.TestCase):
     def test_a_service_account_path_that_is_not_a_file_is_named(self):
         os.environ['REEL_DRIVE_SA'] = os.path.join(self.cfg, 'nope.json')
         self.assertIn('nope.json, which is not a file', self.stop())
+
+    def test_a_token_json_that_cannot_be_parsed_says_to_delete_it_not_a_traceback(self):
+        self.saved = ValueError('Expecting value: line 1 column 1 (char 0)')   # json.JSONDecodeError is a ValueError; so is "not in the expected format"
+        open(os.path.join(self.cfg, 'token.json'), 'w').close()
+        msg = self.stop()
+        self.assertIn(f"{os.path.join(self.cfg, 'token.json')} cannot be used as the saved Google sign-in", msg)
+        self.assertIn('Expecting value', msg); self.assertIn('delete it and run again', msg)
 
     def test_a_refused_refresh_token_says_to_delete_token_json(self):
         def refresh(request): raise self.RefreshError('invalid_grant')

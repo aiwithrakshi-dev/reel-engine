@@ -52,7 +52,9 @@ def service() -> Any:
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
         from google.auth.transport.requests import Request
-        tok = os.path.join(CFG, 'token.json'); creds = Credentials.from_authorized_user_file(tok, SCOPES) if os.path.exists(tok) else None
+        tok = os.path.join(CFG, 'token.json')
+        try: creds = Credentials.from_authorized_user_file(tok, SCOPES) if os.path.exists(tok) else None
+        except (OSError, ValueError) as e: sys.exit(f'{tok} cannot be used as the saved Google sign-in ({e}): delete it and run again to sign in')   # half-written or hand-edited: it was a traceback
         if not creds or not creds.valid:
             if creds and creds.expired and creds.refresh_token:
                 from google.auth.exceptions import RefreshError
