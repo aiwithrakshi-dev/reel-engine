@@ -172,6 +172,14 @@ def missing_tools(post: dict[str, Any], no_4k: bool = False) -> list[str]:
     return [t for t in need if not shutil.which(t)]
 
 
+def thumb_second(s: str) -> float:
+    """argparse type for --thumb-t: a time in seconds from the start of the reel, 0 or more. nan and inf used to go to ffmpeg's -ss as they were
+    typed and end in a CalledProcessError traceback after --out was made, and a negative time quietly gave the first frame. A non-number is argparse's own error."""
+    t = float(s)
+    if not 0 <= t < float('inf'): raise argparse.ArgumentTypeError(f'{s} s: --thumb-t is a time in seconds from the start of the reel, 0 or more')
+    return t
+
+
 def main() -> None:
     """Make the Instagram outputs for one reel from post.json into --out: the cover (+ grid crop, with the title overlay when the post has one), the
     1080p copy and the 4K master (unless --no-4k), caption.txt, dm_message.txt, the DM document, and outputs_report.md. Exits 1 when a caption
@@ -180,7 +188,7 @@ def main() -> None:
     ap.add_argument('--post', required=True, help='post.json: slug, keyword, SEO keywords, caption, alt text, pinned comment, DM message and DM document spec')
     ap.add_argument('--out', required=True, help='folder to write the outputs into')
     ap.add_argument('--thumb', help='cover image to use as the thumbnail instead of a frame of the reel')
-    ap.add_argument('--thumb-t', type=float, default=2.0, help='second of the reel to take the thumbnail frame from (default 2.0)')
+    ap.add_argument('--thumb-t', type=thumb_second, default=2.0, help='second of the reel to take the thumbnail frame from (default 2.0)')
     ap.add_argument('--no-4k', action='store_true', help='skip the 4K 60 fps master (it is the slow step)'); a = ap.parse_args()
     # a mistyped path used to make --out and then end in a CalledProcessError traceback from ffmpeg
     missing = [f'--{k} {p}' for k, p in (('video', a.video), ('post', a.post), ('thumb', a.thumb)) if p and not os.path.isfile(p)]

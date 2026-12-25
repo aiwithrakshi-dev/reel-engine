@@ -128,6 +128,18 @@ class MainFiles(unittest.TestCase):
         _, err = self.run_main(v, '--thumb', t)
         self.assertIn(f'file not found: --video {v}, --thumb {t}', err)
 
+    def test_a_thumb_t_that_is_not_a_time_in_the_reel_is_a_usage_error_before_anything_is_made(self):
+        for bad in ('nan', 'inf', '-1', '-0.5', 'abc'):
+            with self.subTest(thumb_t=bad):
+                code, err = self.run_main(None, f'--thumb-t={bad}')   # Stop would be raised if the thumbnail step were reached
+                self.assertEqual(code, 2); self.assertIn('--thumb-t', err)
+                self.assertFalse(os.path.exists(self.out))
+
+    def test_a_thumb_t_of_0_or_more_goes_on_to_the_thumbnail_step(self):
+        for good in ('0', '2', '12.6'):
+            with self.subTest(thumb_t=good), self.assertRaises(Stop):
+                self.run_main(None, f'--thumb-t={good}')
+
     def test_existing_files_go_on_to_the_thumbnail_step(self):
         thumb = os.path.join(self.dir, 'cover.jpg')
         with open(thumb, 'w') as f: f.write('x')
