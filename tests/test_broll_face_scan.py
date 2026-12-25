@@ -9,7 +9,7 @@ broll_face_scan.py is a script: importing it needs OpenCV's face model and start
 line. So the tests take only the two definitions they need out of the file with `ast` and run those, with a stand-in
 for the cascade (`casc`) that records the frame it was asked about. They need NumPy and OpenCV, but no models and no media.
 """
-import ast, json, os, subprocess, sys, tempfile, unittest
+import ast, json, math, os, subprocess, sys, tempfile, unittest
 
 import cv2, numpy as np
 
@@ -27,7 +27,7 @@ def _load(casc):
     path = os.path.join(ROOT, 'tools', 'broll_face_scan.py')
     with open(path, encoding='utf-8') as f: tree = ast.parse(f.read(), path)
     keep = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('shape_problem', 'faces')]
-    ns = {'cv2': cv2, 'np': np, 'casc': casc, 'Sequence': tuple, 'annotations': None}
+    ns = {'cv2': cv2, 'math': math, 'np': np, 'casc': casc, 'Sequence': tuple, 'annotations': None}
     exec(compile(ast.Module(keep, []), path, 'exec'), ns)
     return ns
 
@@ -54,7 +54,8 @@ class ShapeProblem(unittest.TestCase):
             with self.subTest(plan=plan): self.assertEqual(shape_problem(plan), '"scenes" is not a list of scene objects')
 
     def test_a_scene_without_numeric_start_and_end_says_which_scene(self):
-        for scene in ({}, {'t0': 0}, {'t1': 1}, {'t0': '0', 't1': 1}, {'t0': 0, 't1': None}):
+        # NaN and Infinity (json.load reads both) ended in np.arange("cannot compute length") deep in the scan
+        for scene in ({}, {'t0': 0}, {'t1': 1}, {'t0': '0', 't1': 1}, {'t0': 0, 't1': None}, {'t0': float('nan'), 't1': 1}, {'t0': 0, 't1': float('inf')}):
             with self.subTest(scene=scene):
                 self.assertEqual(shape_problem({'scenes': [{'t0': 0, 't1': 1}, scene]}), 'scene 1 has no numeric t0 and t1')
 
@@ -68,6 +69,7 @@ class ShapeProblem(unittest.TestCase):
         cases = [({'image': 5}, '"image" must be text'), ({'image': ['a.png']}, '"image" must be text'),
                  ({'in': '1'}, '"in" must be a number of seconds'), ({'in': None}, '"in" must be a number of seconds'),
                  ({'dur': '1'}, '"dur" must be a number of seconds'), ({'dur': True}, '"dur" must be a number of seconds'),
+                 ({'dur': float('nan')}, '"dur" must be a number of seconds'), ({'in': float('inf')}, '"in" must be a number of seconds'),
                  ({'crop': [0, 0, 1]}, '"crop" must be [x0, y0, x1, y1]'), ({'crop': 'abc'}, '"crop" must be [x0, y0, x1, y1]'),
                  ({'crop': [0, 0, '1', 1]}, '"crop" must be [x0, y0, x1, y1]'), ({'crop': [0.5, 0, 0.5, 1]}, 'with x0 < x1 and y0 < y1'),
                  ({'crop': [0, 0.8, 1, 0.2]}, 'with x0 < x1 and y0 < y1')]
@@ -238,6 +240,16 @@ class Run(unittest.TestCase):
         code, out, err = self.scan(*bad, self.reel([{'t0': 0, 't1': 2, 'image': img}], name='fine'))
         self.assertEqual(code, 1); self.assertNotIn('Traceback', err)
         for name, said in (('image', 'scene 0: "image" must be text'), ('crop', 'scene 0: "crop" must be [x0, y0, x1, y1]'), ('dur', 'scene 0, clip 0: "dur" must be a number')):
+            self.assertIn(f'{os.path.join(self.dir, name)}  -> not scanned: plan.json {said}', out)
+        self.assertTrue(out.endswith('FACE SCAN 3 window(s) to look at\n'))
+
+    def test_a_nan_or_infinite_time_is_reported_not_a_numpy_traceback(self):
+        clip = self.clip([40] * 20)
+        bad = [self.reel([{'t0': float('nan'), 't1': 3, 'image': clip}], name='t0'), self.reel([{'t0': 0, 't1': float('inf'), 'image': clip}], name='t1'),
+               self.reel([{'t0': 0, 't1': 3, 'clips': [{'image': clip, 'dur': float('nan')}, {'image': clip}]}], name='dur')]
+        code, out, err = self.scan(*bad)
+        self.assertEqual(code, 1); self.assertNotIn('Traceback', err)
+        for name, said in (('t0', 'scene 0 has no numeric t0 and t1'), ('t1', 'scene 0 has no numeric t0 and t1'), ('dur', 'scene 0, clip 0: "dur" must be a number')):
             self.assertIn(f'{os.path.join(self.dir, name)}  -> not scanned: plan.json {said}', out)
         self.assertTrue(out.endswith('FACE SCAN 3 window(s) to look at\n'))
 

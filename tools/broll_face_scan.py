@@ -10,7 +10,7 @@ racks and mics, so LOOK at the flagged frames, then move `in`, add `crop` or swa
 too, so a window that was never scanned can't pass as CLEAN. Exit 1 if anything is flagged.
 """
 from __future__ import annotations
-import sys, os, json, cv2, numpy as np
+import sys, os, json, math, cv2, numpy as np
 from collections.abc import Sequence
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: nothing was scanned, so don't report CLEAN
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +54,7 @@ def shape_problem(p: object) -> str | None:
     if not isinstance(p, dict): return 'is not a JSON object'
     scenes = p.get('scenes', [])
     if not isinstance(scenes, list) or not all(isinstance(s, dict) for s in scenes): return '"scenes" is not a list of scene objects'
-    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)   # NaN and infinity (json.load takes both) ended in np.arange / int() below
 
     def field_problem(d: dict) -> str | None:
         """What is wrong with the keys the scan reads from one scene or clip (image, in, dur, crop), or None."""
@@ -67,7 +67,7 @@ def shape_problem(p: object) -> str | None:
         return None
 
     for i, s in enumerate(scenes):
-        if not all(isinstance(s.get(k), (int, float)) for k in ('t0', 't1')): return f'scene {i} has no numeric t0 and t1'
+        if not all(num(s.get(k)) for k in ('t0', 't1')): return f'scene {i} has no numeric t0 and t1'
         clips = s.get('clips') or []
         if not isinstance(clips, list) or not all(isinstance(c, dict) for c in clips): return f'scene {i}: "clips" is not a list of clip objects'
         for where, d in [(f'scene {i}', s)] + [(f'scene {i}, clip {j}', c) for j, c in enumerate(clips)]:
