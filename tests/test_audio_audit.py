@@ -65,18 +65,18 @@ class PrepJson(unittest.TestCase):
     modules put first on PYTHONPATH: the exit comes before anything uses them, and without the early check the rebuild starts and fails on them."""
     JOB = {'duration': 3, 'template': 1, 'words': [['hi', 0.2, 0.5]], 'vo': 'vo.wav', 'music': 'music.wav'}
 
-    def audit(self, prep_text):
+    def audit(self, prep_text, job=None):
         with tempfile.TemporaryDirectory() as tmp:
             stubs = os.path.join(tmp, 'stubs'); os.mkdir(stubs); reel = os.path.join(tmp, 'reel'); os.mkdir(reel)
             for m in ('soundfile', 'pyloudnorm'): open(os.path.join(stubs, m + '.py'), 'w').close()
-            with open(os.path.join(reel, 'job.json'), 'w', encoding='utf-8') as f: json.dump(self.JOB, f)
+            with open(os.path.join(reel, 'job.json'), 'w', encoding='utf-8') as f: json.dump(job or self.JOB, f)
             with open(os.path.join(reel, 'prep.json'), 'w', encoding='utf-8') as f: f.write(prep_text)
             env = {**os.environ, 'PYTHONPATH': stubs + os.pathsep + os.environ.get('PYTHONPATH', '')}
             r = subprocess.run([sys.executable, SCRIPT, reel], capture_output=True, text=True, env=env)
             return r, os.path.exists(os.path.join(reel, 'qc'))
 
-    def stops(self, prep_text, said):
-        r, made_qc = self.audit(prep_text)
+    def stops(self, prep_text, said, job=None):
+        r, made_qc = self.audit(prep_text, job)
         self.assertEqual(r.returncode, 1); self.assertIn(said, r.stderr); self.assertIn('nothing was audited', r.stderr)
         self.assertFalse(made_qc)
 
@@ -89,6 +89,15 @@ class PrepJson(unittest.TestCase):
     def test_cuts_that_are_not_a_list_of_seconds_stop_in_one_line(self):
         self.stops('{"cuts": 3}', '"cuts" a list of seconds')
         self.stops('{"cuts": ["x"]}', '"cuts" a list of seconds')
+
+    def test_a_duration_that_is_not_a_length_in_seconds_stops_before_the_mix_is_rebuilt(self):
+        for dur in ('3', None, -2, 0, True, [], float('nan'), float('inf')):
+            with self.subTest(duration=dur):
+                self.stops('{}', "duration must be the reel's length in seconds", {**self.JOB, 'duration': dur})
+
+    def test_a_vo_or_music_that_is_not_a_file_name_stops_before_the_mix_is_rebuilt(self):
+        self.stops('{}', 'vo must be the file name of the voice', {**self.JOB, 'vo': 5})
+        self.stops('{}', 'music must be the file name of the music', {**self.JOB, 'music': None})
 
 
 if __name__ == '__main__':

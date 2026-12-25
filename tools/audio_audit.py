@@ -27,6 +27,11 @@ except ValueError as e: sys.exit(f'{rd}/job.json is not valid JSON ({e}): nothin
 lack = [k for k in ('duration', 'template', 'words', 'vo', 'music') if not isinstance(job, dict) or k not in job]
 if lack: sys.exit(f"{rd}/job.json has no {', '.join(lack)}: nothing was audited")
 dur = job['duration']
+# build_audio sizes the SFX bed from duration and hands vo and music to ffmpeg: each of these was a traceback after qc/ was made
+if isinstance(dur, bool) or not isinstance(dur, (int, float)) or not 0 < dur < float('inf'):
+    sys.exit(f"{rd}/job.json: duration must be the reel's length in seconds, a number above 0 (got {dur!r}): nothing was audited")
+for k in ('vo', 'music'):
+    if not isinstance(job[k], str): sys.exit(f"{rd}/job.json: {k} must be the file name of the {'voice' if k == 'vo' else 'music'} (got {job[k]!r}): nothing was audited")
 from template_render import build_audio, read_json
 from templates import TEMPLATES
 try: spec = TEMPLATES[int(job['template'])]
