@@ -48,14 +48,31 @@ def faces(img: np.ndarray, crop: Sequence[float] | None) -> int:
 
 def shape_problem(p: object) -> str | None:
     """Why a plan.json that is valid JSON still cannot be scanned: it is not an object, `scenes` is not a list of objects, a scene
-    has no numeric t0 and t1, or its `clips` is not a list of objects. None when the plan can be walked (such a plan used to end in a traceback)."""
+    has no numeric t0 and t1, its `clips` is not a list of objects, or a scene or clip has an `image` that is not text, an `in` or `dur`
+    that is not a number, or a `crop` that is not [x0, y0, x1, y1] fractions of a non-empty area. None when the plan can be walked
+    (such a plan used to end in a traceback)."""
     if not isinstance(p, dict): return 'is not a JSON object'
     scenes = p.get('scenes', [])
     if not isinstance(scenes, list) or not all(isinstance(s, dict) for s in scenes): return '"scenes" is not a list of scene objects'
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    def field_problem(d: dict) -> str | None:
+        """What is wrong with the keys the scan reads from one scene or clip (image, in, dur, crop), or None."""
+        if d.get('image') is not None and not isinstance(d['image'], str): return '"image" must be text: a file or a library reference such as \'photo:studio-desk/2\''
+        for k in ('in', 'dur'):
+            if k in d and not num(d[k]): return f'"{k}" must be a number of seconds'
+        c = d.get('crop')
+        if c and not (isinstance(c, list) and len(c) == 4 and all(num(v) for v in c) and c[0] < c[2] and c[1] < c[3]):
+            return '"crop" must be [x0, y0, x1, y1] as fractions of the frame, with x0 < x1 and y0 < y1'
+        return None
+
     for i, s in enumerate(scenes):
         if not all(isinstance(s.get(k), (int, float)) for k in ('t0', 't1')): return f'scene {i} has no numeric t0 and t1'
         clips = s.get('clips') or []
         if not isinstance(clips, list) or not all(isinstance(c, dict) for c in clips): return f'scene {i}: "clips" is not a list of clip objects'
+        for where, d in [(f'scene {i}', s)] + [(f'scene {i}, clip {j}', c) for j, c in enumerate(clips)]:
+            why = field_problem(d)
+            if why: return f'{where}: {why}'
     return None
 
 flag = 0

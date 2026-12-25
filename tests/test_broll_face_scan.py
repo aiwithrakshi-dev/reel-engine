@@ -64,6 +64,25 @@ class ShapeProblem(unittest.TestCase):
                 self.assertEqual(shape_problem({'scenes': [{'t0': 0, 't1': 1, 'clips': clips}]}), 'scene 0: "clips" is not a list of clip objects')
 
 
+    def test_the_keys_the_scan_reads_must_have_the_right_types_in_a_scene_and_in_a_clip(self):
+        cases = [({'image': 5}, '"image" must be text'), ({'image': ['a.png']}, '"image" must be text'),
+                 ({'in': '1'}, '"in" must be a number of seconds'), ({'in': None}, '"in" must be a number of seconds'),
+                 ({'dur': '1'}, '"dur" must be a number of seconds'), ({'dur': True}, '"dur" must be a number of seconds'),
+                 ({'crop': [0, 0, 1]}, '"crop" must be [x0, y0, x1, y1]'), ({'crop': 'abc'}, '"crop" must be [x0, y0, x1, y1]'),
+                 ({'crop': [0, 0, '1', 1]}, '"crop" must be [x0, y0, x1, y1]'), ({'crop': [0.5, 0, 0.5, 1]}, 'with x0 < x1 and y0 < y1'),
+                 ({'crop': [0, 0.8, 1, 0.2]}, 'with x0 < x1 and y0 < y1')]
+        for keys, said in cases:
+            with self.subTest(keys=keys):
+                got = shape_problem({'scenes': [{'t0': 0, 't1': 1}, {'t0': 1, 't1': 2, **keys}]}); self.assertTrue(got.startswith('scene 1: '), got); self.assertIn(said, got)
+                got = shape_problem({'scenes': [{'t0': 0, 't1': 2, 'clips': [{'image': 'a.png', 'dur': 1}, {'image': 'b.png', **keys}]}]})
+                self.assertTrue(got.startswith('scene 0, clip 1: '), got); self.assertIn(said, got)
+
+    def test_well_formed_keys_are_not_a_problem(self):
+        shot = {'image': 'photo:studio-desk/2', 'in': 1.5, 'dur': 2, 'crop': [0.1, 0.2, 0.9, 0.8]}
+        for plan in ({'scenes': [{'t0': 0, 't1': 3, **shot}]}, {'scenes': [{'t0': 0, 't1': 3, 'clips': [shot, {**shot, 'crop': None}, {'image': None, 'crop': []}]}]}):
+            self.assertIsNone(shape_problem(plan))
+
+
 class Faces(unittest.TestCase):
     def setUp(self):
         self.casc = FakeCascade(found=2); self.faces = _load(self.casc)['faces']
@@ -211,6 +230,16 @@ class Run(unittest.TestCase):
         self.assertIn(f'{broken}  -> not scanned: plan.json is missing or not valid JSON', out); self.assertIn(f'{nothing}  -> not scanned: plan.json is missing', out)
         self.assertIn(f'{wrong}  -> not scanned: plan.json is not a JSON object', out); self.assertIn('faces  ', out)
         self.assertTrue(out.endswith('FACE SCAN 4 window(s) to look at\n'))
+
+    def test_a_field_of_the_wrong_type_is_reported_not_a_traceback_and_the_other_reels_are_still_scanned(self):
+        img = self.image(40)
+        bad = [self.reel([{'t0': 0, 't1': 2, 'image': 5}], name='image'), self.reel([{'t0': 0, 't1': 2, 'image': img, 'crop': [0, 0, 1]}], name='crop'),
+               self.reel([{'t0': 0, 't1': 3, 'clips': [{'image': img, 'dur': '1'}, {'image': img}]}], name='dur')]
+        code, out, err = self.scan(*bad, self.reel([{'t0': 0, 't1': 2, 'image': img}], name='fine'))
+        self.assertEqual(code, 1); self.assertNotIn('Traceback', err)
+        for name, said in (('image', 'scene 0: "image" must be text'), ('crop', 'scene 0: "crop" must be [x0, y0, x1, y1]'), ('dur', 'scene 0, clip 0: "dur" must be a number')):
+            self.assertIn(f'{os.path.join(self.dir, name)}  -> not scanned: plan.json {said}', out)
+        self.assertTrue(out.endswith('FACE SCAN 3 window(s) to look at\n'))
 
     def test_without_a_reel_folder_it_prints_the_usage_and_does_not_report_clean(self):
         code, out, err = self.scan()
