@@ -71,13 +71,20 @@ def record(row: dict[str, Any]) -> None:
 
 
 def fetch(url: str, dest: str) -> None:
-    """Stream `url` to the file `dest` in 1 MB chunks, creating its folder."""
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with urllib.request.urlopen(url, timeout=300) as r, open(dest, 'wb') as f:
-        while True:
-            b = r.read(1 << 20)
-            if not b: break
-            f.write(b)
+    """Stream `url` to the file `dest` in 1 MB chunks, creating its folder. The bytes go to `dest`.part and the file gets its real name
+    only when the whole body is written, so a dropped connection or a full disk never leaves a truncated file under the final name (zips()
+    packs every file in a theme folder, and the build would not have retried it); the part file is removed again when the download fails."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True); part = dest + '.part'
+    try:
+        with urllib.request.urlopen(url, timeout=300) as r, open(part, 'wb') as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                f.write(b)
+        os.replace(part, dest)
+    except BaseException:   # also Ctrl-C: nothing half-written stays behind
+        if os.path.exists(part): os.remove(part)
+        raise
 
 
 def search(kind: str, term: str, page: int, key: str | None, extra: dict[str, Any]) -> dict[str, Any]:

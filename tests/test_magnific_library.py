@@ -389,6 +389,39 @@ class Fetch(unittest.TestCase):
         with open(dest, 'rb') as f: self.assertEqual(f.read(), b'new')
 
 
+    def failing_fetch(self, dest, exc=ConnectionResetError('reset by peer')):
+        class Body(FakeResponse):
+            calls = 0
+            def read(self, n=-1):
+                Body.calls += 1
+                if Body.calls == 2: raise exc              # the connection drops after the first 1 MiB
+                return super().read(n)
+        with mock.patch('urllib.request.urlopen', return_value=Body(b'x' * (3 << 20))), self.assertRaises(type(exc)):
+            ml.fetch('https://cdn.example/a.zip', dest)
+
+    def test_a_download_that_fails_half_way_leaves_nothing_under_the_final_name_or_as_a_part_file(self):
+        dest = os.path.join(self.dir, 'icons', 'a.zip')
+        self.failing_fetch(dest)
+        self.assertEqual(os.listdir(os.path.dirname(dest)), [])
+
+    def test_a_failed_download_keeps_the_complete_file_that_was_already_there(self):
+        dest = os.path.join(self.dir, 'a.zip')
+        with open(dest, 'wb') as f: f.write(b'complete older copy')
+        self.failing_fetch(dest)
+        with open(dest, 'rb') as f: self.assertEqual(f.read(), b'complete older copy')
+        self.assertEqual(os.listdir(self.dir), ['a.zip'])
+
+    def test_ctrl_c_during_a_download_cleans_up_too(self):
+        dest = os.path.join(self.dir, 'a.zip')
+        self.failing_fetch(dest, KeyboardInterrupt())
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_a_finished_download_leaves_no_part_file(self):
+        dest = os.path.join(self.dir, 'a.zip')
+        self.fetch(b'abc', dest)
+        self.assertEqual(os.listdir(self.dir), ['a.zip'])
+
+
 class DriveChildren(unittest.TestCase):
     """drive_children against a stand-in Drive service that serves a folder in pages and records what it was asked."""
     def service(self, pages):
