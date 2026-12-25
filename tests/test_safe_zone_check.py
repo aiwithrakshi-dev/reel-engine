@@ -35,6 +35,12 @@ class AboveZero(unittest.TestCase):
                 sz.above_zero(kind)(bad)
             self.assertIn(bad, str(cm.exception))
 
+    def test_nan_and_infinity_are_rejected_not_passed_on_to_ffmpeg(self):
+        for bad in ('nan', 'inf', '-inf', 'NaN', 'Infinity'):
+            with self.assertRaises(argparse.ArgumentTypeError, msg=bad) as cm:
+                sz.above_zero(float)(bad)
+            self.assertIn(bad, str(cm.exception)); self.assertIn('finite number above 0', str(cm.exception))
+
     def test_a_non_number_is_a_valueerror_which_argparse_reports(self):
         with self.assertRaises(ValueError):
             sz.above_zero(int)('six')

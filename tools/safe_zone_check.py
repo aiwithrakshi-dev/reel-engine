@@ -75,10 +75,12 @@ def overlay(img: np.ndarray) -> Image.Image:
 def above_zero(kind: Callable[[str], float]) -> Callable[[str], float]:
     """argparse type: `kind` (float or int) that must also be above 0. --fps 0 or below made ffmpeg fail and the run
     still ended "0 sheet(s) written" with exit 0; --cols / --rows 0 crashed (a broken pipe, or "cannot write empty
-    image")."""
+    image"). --fps nan and inf passed the "above 0" test (nan compares false with everything) and ended in an ffmpeg
+    error and "no frames could be read", blaming the video."""
     def check(s: str) -> float:
-        """Convert `s` with `kind`, or raise argparse.ArgumentTypeError when the value is 0 or negative."""
+        """Convert `s` with `kind`, or raise argparse.ArgumentTypeError when the value is 0, negative, nan or infinite."""
         v = kind(s)
+        if v != v or v in (float("inf"), float("-inf")): raise argparse.ArgumentTypeError(f"{s} is not a usable number: give a finite number above 0")
         if v <= 0: raise argparse.ArgumentTypeError(f"{s} must be above 0")
         return v
     check.__name__ = kind.__name__   # argparse names it in "invalid float value"
