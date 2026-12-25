@@ -9,7 +9,7 @@
 3. visual sheets at 3 fps with the safe box + face zone drawn (qc/sheet_XX.jpg) + a join sheet around every cut,
    scene edge and transition (qc/joins.jpg) — look at every sheet.
 4. tools/audio_audit.py on the same folder: voice, music bed, SFX and the final mix measured separately
-   (qc/audio_report.md; its FAIL / WARN rows are repeated in the output)
+   (qc/audio_report.md; its FAIL / WARN rows, or why it stopped early, are repeated in the output)
 Prints "QC PASS" only when 1, 2 and 4 pass, otherwise "QC FIX" (the exit status is 0 either way); the visual review
 (step 3) is done by eye on the sheets.
 """
@@ -56,6 +56,11 @@ def ts(x: float) -> str:
 with open(os.path.join(rd, 'captions.srt'), 'w', encoding='utf-8') as f:   # UTF-8, as qc_audit.srt_check reads it
     for i, c in enumerate(chunks, 1): f.write(f"{i}\n{ts(c['start'])} --> {ts(c['end'])}\n{c['text']}\n\n")
 
+def last_line(r: subprocess.CompletedProcess) -> str:
+    """What a finished sub-tool said last, for a one-line reason: the last line of its stderr (the exit message or a traceback's error), else of
+    its stdout, else 'exit N'."""
+    return (r.stderr.strip() or r.stdout.strip() or f'exit {r.returncode}').splitlines()[-1]
+
 rep_path = os.path.join(rd, 'qc_report.md')
 if os.path.exists(rep_path): os.remove(rep_path)   # a report left by an earlier run must never stand in for this one
 r = subprocess.run([sys.executable, os.path.join(HERE, 'qc_audit.py'), reel, '--hook', job['hook'], '--srt', os.path.join(rd, 'captions.srt'),
@@ -63,8 +68,7 @@ r = subprocess.run([sys.executable, os.path.join(HERE, 'qc_audit.py'), reel, '--
 if os.path.exists(rep_path):
     with open(rep_path, encoding='utf-8') as f: fails = [l for l in f.read().splitlines() if re.search(r'\bFIX\b|\bFAIL\b', l)]
 else:   # qc_audit stopped before writing its report (unreadable reel, crash): that is a failure, not a pass
-    why = (r.stderr.strip() or r.stdout.strip() or f'exit {r.returncode}').splitlines()[-1]
-    fails = [f'qc_audit.py wrote no report (exit {r.returncode}): {why}']
+    fails = [f'qc_audit.py wrote no report (exit {r.returncode}): {last_line(r)}']
 
 # ---- dialogue intelligibility on the final mix
 wav = os.path.join(qc, 'final16k.wav')
@@ -124,7 +128,9 @@ ra = subprocess.run([sys.executable, os.path.join(HERE, 'audio_audit.py'), rd], 
 audio_ok = ra.returncode == 0
 ok = not fails and wer_ok and audio_ok
 print('QC', 'PASS' if ok else 'FIX')
-print('  audio audit:', 'PASS' if audio_ok else 'FIX', '(qc/audio_report.md)')
+audio_ran = any(l.startswith('AUDIO ') for l in ra.stdout.splitlines())   # audio_audit.py prints AUDIO PASS / AUDIO FIX only when it got as far as the checks
+if audio_ran or audio_ok: print('  audio audit:', 'PASS' if audio_ok else 'FIX', '(qc/audio_report.md)')
+else: print(f'  audio audit: FIX (audio_audit.py stopped before its checks, exit {ra.returncode}: {last_line(ra)})')   # it used to print only FIX, pointing at a report that was not written
 for l in ra.stdout.splitlines():
     if '| FAIL |' in l or '| WARN |' in l: print('   ', l)
 for l in fails: print('  ', l)

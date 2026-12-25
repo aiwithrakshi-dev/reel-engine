@@ -1,11 +1,11 @@
-"""Tests for the two pure helpers in tools/batch_audit.py: ts() (SRT time stamps) and norm() (the word tokens the audit
-compares between the captions and what Whisper heard).
+"""Tests for the pure helpers in tools/batch_audit.py: ts() (SRT time stamps), norm() (the word tokens the audit
+compares between the captions and what Whisper heard) and last_line() (why a sub-tool stopped, in one line).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 batch_audit.py is a script: importing it would start an audit (it reads a reel folder, loads Whisper and OpenCV). So the
-tests take only the definitions they need (ts, norm and the number-word table NUM) out of the file with `ast` and run those.
+tests take only the definitions they need (ts, norm, last_line and the number-word table NUM) out of the file with `ast` and run those.
 Nothing but the standard library is needed.
 """
 import ast, json, os, re, subprocess, sys, tempfile, unittest
@@ -17,15 +17,15 @@ def _load():
     path = os.path.join(ROOT, 'tools', 'batch_audit.py')
     with open(path, encoding='utf-8') as f: tree = ast.parse(f.read(), path)
     keep = [n for n in tree.body
-            if (isinstance(n, ast.FunctionDef) and n.name in ('ts', 'norm'))
+            if (isinstance(n, ast.FunctionDef) and n.name in ('ts', 'norm', 'last_line'))
             or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'NUM' for t in n.targets))]
-    ns = {'re': re}
+    ns = {'re': re, 'subprocess': subprocess}
     exec(compile(ast.Module(keep, []), path, 'exec'), ns)
     return ns
 
 
 NS = _load()
-ts, norm = NS['ts'], NS['norm']
+ts, norm, last_line = NS['ts'], NS['norm'], NS['last_line']
 
 
 class Timestamp(unittest.TestCase):
@@ -113,6 +113,21 @@ class Normalise(unittest.TestCase):
     def test_spoken_and_written_numbers_meet(self):
         self.assertEqual(norm('Top 10 tools'), norm('top ten tools'))
         self.assertEqual(norm('5-second'), norm('five second'))
+
+
+class LastLine(unittest.TestCase):
+    def done(self, stdout='', stderr='', code=1): return subprocess.CompletedProcess(['tool'], code, stdout, stderr)
+
+    def test_the_exit_message_of_a_tool_that_stopped_is_its_last_stderr_line(self):
+        self.assertEqual(last_line(self.done(stderr='prep.json is not valid JSON (x): nothing was audited\n')), 'prep.json is not valid JSON (x): nothing was audited')
+
+    def test_a_traceback_gives_its_error_line(self):
+        tb = 'Traceback (most recent call last):\n  File "a.py", line 3, in <module>\nValueError: bad\n'
+        self.assertEqual(last_line(self.done(stderr=tb)), 'ValueError: bad')
+
+    def test_stdout_is_used_when_stderr_is_empty_and_the_exit_code_when_both_are(self):
+        self.assertEqual(last_line(self.done(stdout='one\ntwo\n')), 'two')
+        self.assertEqual(last_line(self.done(code=3)), 'exit 3')
 
 
 if __name__ == '__main__':
