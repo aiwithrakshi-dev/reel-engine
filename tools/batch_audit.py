@@ -25,6 +25,8 @@ if not isinstance(job, dict): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')}
 lack = [k for k in ('words', 'hook', 'face', 'scenes') if k not in job]
 if isinstance(job.get('face'), dict): lack += [f'face.{k}' for k in ('x0', 'x1', 'cap_top', 'chin') if k not in job['face']]
 if lack: sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} has no {', '.join(lack)}: nothing was audited")
+if not isinstance(job['hook'], str):   # null or a number reached subprocess.run as one of qc_audit's arguments: a TypeError traceback after the slow steps began
+    sys.exit(f"{os.path.join(sys.argv[1], 'job.json')}: \"hook\" must be the name of the opening hook (text), not {job['hook']!r}: nothing was audited")
 # the scenes' times are read only after qc_audit and Whisper: a scene without t0 / t1 used to be a KeyError after minutes of work
 if not (isinstance(job['scenes'], list) and all(isinstance(s_, dict) and 't0' in s_ and 't1' in s_
                                                 and all('dur' in c_ for c_ in s_.get('clips', [])[:-1]) for s_ in job['scenes'])):
@@ -45,6 +47,9 @@ def in_reel(v: dict | list | str | None) -> dict | list | str | None:
     return os.path.join(rd, v) if isinstance(v, str) else v
 try: job_words = read_json(in_reel(job['words'])) if isinstance(job['words'], str) else job['words']
 except (OSError, ValueError) as e: sys.exit(f"{os.path.join(rd, 'job.json')}: the words file {job['words']} cannot be read ({e}): nothing was audited")
+if not (isinstance(job_words, list) and all(isinstance(w, (list, tuple)) and len(w) == 3 and isinstance(w[0], str)
+                                           and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in w[1:]) for w in job_words)):
+    sys.exit(f"{os.path.join(rd, 'job.json')}: \"words\" must be a list of [text, start, end] rows (or the path of a JSON file holding one): nothing was audited")
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
 words = fix_words([tuple(w) for w in job_words], in_reel(job.get('glossary')))
 chunks = chunk_words(words, max_words=7, max_chars=30)

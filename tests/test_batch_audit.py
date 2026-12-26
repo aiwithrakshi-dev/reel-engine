@@ -170,3 +170,46 @@ class SceneCheck(unittest.TestCase):
                 self.assertEqual(r.returncode, 1)
                 self.assertIn('every scene needs t0 and t1', r.stderr)
                 self.assertFalse(os.path.exists(os.path.join(tmp, 'qc')))
+
+
+class JobFieldShapes(unittest.TestCase):
+    """A job.json whose `hook` is not text or whose `words` are not [text, start, end] rows is refused before any tool is run:
+    it used to end in a TypeError from subprocess.run (hook) or a ValueError from unpacking (words) once the audit was under way."""
+    FACE = {'x0': 0, 'x1': 1, 'cap_top': 0, 'chin': 1}
+
+    def run_job(self, **keys):
+        job = {'words': [['hello', 0.0, 0.4]], 'hook': 'zoom_punch', 'scenes': [], 'face': self.FACE, **keys}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, 'job.json'), 'w', encoding='utf-8') as f: json.dump(job, f)
+        with open(os.path.join(tmp.name, 'reel.mp4'), 'wb') as f: f.write(b'x')
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), tmp.name], capture_output=True, text=True)
+        return r, tmp.name
+
+    def test_a_hook_that_is_not_text_is_named(self):
+        for hook in (None, 5, ['neg_flash'], {'name': 'neg_flash'}):
+            with self.subTest(hook=hook):
+                r, d = self.run_job(hook=hook)
+                self.assertEqual(r.returncode, 1)
+                self.assertEqual(r.stderr.strip(), f'{d}/job.json: "hook" must be the name of the opening hook (text), not {hook!r}: nothing was audited')
+                self.assertFalse(os.path.exists(os.path.join(d, 'qc')))
+
+    def test_words_that_are_not_text_start_end_rows_are_refused(self):
+        for words in ([5], [['a', 1]], ['ab'], {'a': 1}, [['a', 0.0, 'x']], [[1, 0.0, 0.4]], [['a', True, 0.4]], [['a', 0.0, 0.4, 'extra']], 7):
+            with self.subTest(words=words):
+                r, d = self.run_job(words=words)
+                self.assertEqual(r.returncode, 1)
+                self.assertEqual(r.stderr.strip(), f'{d}/job.json: "words" must be a list of [text, start, end] rows (or the path of a JSON file holding one): nothing was audited')
+                self.assertFalse(os.path.exists(os.path.join(d, 'qc')))
+
+    def test_a_words_file_with_the_wrong_rows_is_refused_the_same_way(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, 'words.json'), 'w', encoding='utf-8') as f: json.dump([['a', 1]], f)
+        with open(os.path.join(tmp.name, 'job.json'), 'w', encoding='utf-8') as f:
+            json.dump({'words': 'words.json', 'hook': 'zoom_punch', 'scenes': [], 'face': self.FACE}, f)
+        with open(os.path.join(tmp.name, 'reel.mp4'), 'wb') as f: f.write(b'x')
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), tmp.name], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1); self.assertIn('"words" must be a list of [text, start, end] rows', r.stderr)
+
+    def test_good_words_and_hook_get_past_these_checks(self):
+        r, _ = self.run_job()      # the stand-in reel.mp4 is not a video, so the audit goes on to fail later, in a tool, not in these checks
+        self.assertNotIn('must be the name of the opening hook', r.stderr); self.assertNotIn('"words" must be a list', r.stderr)
