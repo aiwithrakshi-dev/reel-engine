@@ -72,7 +72,10 @@ class ShapeProblem(unittest.TestCase):
                  ({'dur': float('nan')}, '"dur" must be a number of seconds'), ({'in': float('inf')}, '"in" must be a number of seconds'),
                  ({'crop': [0, 0, 1]}, '"crop" must be [x0, y0, x1, y1]'), ({'crop': 'abc'}, '"crop" must be [x0, y0, x1, y1]'),
                  ({'crop': [0, 0, '1', 1]}, '"crop" must be [x0, y0, x1, y1]'), ({'crop': [0.5, 0, 0.5, 1]}, 'with x0 < x1 and y0 < y1'),
-                 ({'crop': [0, 0.8, 1, 0.2]}, 'with x0 < x1 and y0 < y1')]
+                 ({'crop': [0, 0.8, 1, 0.2]}, 'with x0 < x1 and y0 < y1'),
+                 # outside the frame: a negative edge wraps round in the slice, so [-0.2, 0, 1, 1] scanned only the right-hand 216 px and still printed CLEAN
+                 ({'crop': [-0.2, 0, 1, 1]}, 'from 0 to 1'), ({'crop': [0, -0.1, 1, 1]}, 'from 0 to 1'),
+                 ({'crop': [0, 0, 1.5, 1]}, 'from 0 to 1'), ({'crop': [0, 0, 1, 2]}, 'from 0 to 1')]
         for keys, said in cases:
             with self.subTest(keys=keys):
                 got = shape_problem({'scenes': [{'t0': 0, 't1': 1}, {'t0': 1, 't1': 2, **keys}]}); self.assertTrue(got.startswith('scene 1: '), got); self.assertIn(said, got)
@@ -83,6 +86,7 @@ class ShapeProblem(unittest.TestCase):
         shot = {'image': 'photo:studio-desk/2', 'in': 1.5, 'dur': 2, 'crop': [0.1, 0.2, 0.9, 0.8]}
         for plan in ({'scenes': [{'t0': 0, 't1': 3, **shot}]}, {'scenes': [{'t0': 0, 't1': 3, 'clips': [shot, {**shot, 'crop': None}, {'image': None, 'crop': []}]}]}):
             self.assertIsNone(shape_problem(plan))
+        self.assertIsNone(shape_problem({'scenes': [{'t0': 0, 't1': 3, 'image': 'a.png', 'crop': [0, 0, 1, 1]}]}))   # the whole frame is the widest crop there is
 
 
 class Faces(unittest.TestCase):

@@ -49,7 +49,7 @@ def faces(img: np.ndarray, crop: Sequence[float] | None) -> int:
 def shape_problem(p: object) -> str | None:
     """Why a plan.json that is valid JSON still cannot be scanned: it is not an object, `scenes` is not a list of objects, a scene
     has no numeric t0 and t1, its `clips` is not a list of objects, or a scene or clip has an `image` that is not text, an `in` or `dur`
-    that is not a number, or a `crop` that is not [x0, y0, x1, y1] fractions of a non-empty area. None when the plan can be walked
+    that is not a number, or a `crop` that is not [x0, y0, x1, y1] fractions from 0 to 1 of a non-empty area. None when the plan can be walked
     (such a plan used to end in a traceback)."""
     if not isinstance(p, dict): return 'is not a JSON object'
     scenes = p.get('scenes', [])
@@ -62,8 +62,8 @@ def shape_problem(p: object) -> str | None:
         for k in ('in', 'dur'):
             if k in d and not num(d[k]): return f'"{k}" must be a number of seconds'
         c = d.get('crop')
-        if c and not (isinstance(c, list) and len(c) == 4 and all(num(v) for v in c) and c[0] < c[2] and c[1] < c[3]):
-            return '"crop" must be [x0, y0, x1, y1] as fractions of the frame, with x0 < x1 and y0 < y1'
+        if c and not (isinstance(c, list) and len(c) == 4 and all(num(v) for v in c) and 0 <= c[0] < c[2] <= 1 and 0 <= c[1] < c[3] <= 1):
+            return '"crop" must be [x0, y0, x1, y1] as fractions of the frame, from 0 to 1, with x0 < x1 and y0 < y1'   # a negative x0 would wrap round and scan only the far edge
         return None
 
     for i, s in enumerate(scenes):
