@@ -93,6 +93,12 @@ class LogDelivery(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn('music must be the music file', r.stderr); self.assertNotIn('Traceback', r.stderr)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_a_content_log_that_cannot_be_read_stops_before_hook_log_md_is_changed(self):
+        with open(os.path.join(self.repo, 'memory', 'content_log.json'), 'w', encoding='utf-8') as f: f.write('{broken')
+        r = self.run_script(JOB)
+        self.assertEqual(r.returncode, 1); self.assertIn('cannot be read', r.stderr); self.assertIn('nothing was changed', r.stderr)
+        with open(self.log, encoding='utf-8') as f: self.assertEqual(f.read(), LOG_HEAD)
+
     def test_a_context_md_that_cannot_be_rebuilt_is_said_and_the_reel_stays_logged(self):
         with open(os.path.join(self.repo, 'engine', 'hooks.py'), 'w', encoding='utf-8') as f: f.write("raise ImportError('no cv2 here')\n")
         r = self.run_script(JOB)

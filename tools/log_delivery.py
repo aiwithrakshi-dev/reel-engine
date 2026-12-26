@@ -63,6 +63,7 @@ if sep is None: sys.exit(f"{p} has no table (no '|---' row to insert under): not
 own = f"| {a.date} | {cell(title)} (/temp-"
 if row not in lines:
     lines = lines[:sep + 1] + [row] + [l for l in lines[sep + 1:] if not l.startswith(own)]
+memory.load()   # a content_log.json that cannot be read stops here with "nothing was changed"; it used to be found only after hook_log.md had its new row
 with open(p, 'w', encoding='utf-8') as f: f.write(''.join(lines))
 memory.log_reel(dict(date=a.date, title=title, brand=a.brand, lang='en', template=job['template'], hook=job['hook'],
                      duration=job['duration'], notes=(f'music {music}. ' + a.notes).strip(),
