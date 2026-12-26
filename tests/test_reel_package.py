@@ -118,6 +118,13 @@ class QcHtml(unittest.TestCase):
             ['60 fps (constant)', 'PASS', '60/1, 900 frames for 15.00 s'],
             ['Loudness −14 LUFS ±1', 'FIX', '-16.2 LUFS']])
 
+    def test_a_row_whose_detail_contains_three_dashes_is_kept_and_only_the_rule_line_is_dropped(self):
+        report = self.REPORT.replace('| -16.2 LUFS |', '| -16.2 LUFS --- measured over the whole file |')   # was dropped: any row with '---' in it was taken for the rule
+        self.assertEqual(self.rows(qc_html(report))[-1], ['Loudness −14 LUFS ±1', 'FIX', '-16.2 LUFS --- measured over the whole file'])
+        self.assertEqual(len(self.rows(qc_html(report))), 3)
+        aligned = report.replace('|---|---|---|', '| :--- | ---: | :---: |')   # a rule line with alignment colons is still a rule line
+        self.assertEqual(len(self.rows(qc_html(aligned))), 3)
+
 
 class TimelineHtml(unittest.TestCase):
     """timeline_html: the edit-timeline Doc built from a job. Needs no media; fix_words comes from template_render."""

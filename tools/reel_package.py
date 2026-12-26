@@ -133,8 +133,9 @@ def thumb_second(s: str) -> float:
 
 def qc_html(md: str) -> str:
     """The table of qc_report.md as HTML for the timeline Doc: a heading made from the line containing 'Result', then one row
-    per table row (the header row and the |---| rule are skipped)."""
-    rows = [l.strip().strip('|').split('|') for l in md.splitlines() if l.startswith('|') and '---' not in l][1:]
+    per table row (the header row and the |---| rule are skipped; a row whose detail merely contains '---' is kept, so a FIX row never
+    drops out of the Doc)."""
+    rows = [l.strip().strip('|').split('|') for l in md.splitlines() if l.startswith('|') and not re.fullmatch(r'\|[\s:|-]+\|\s*', l)][1:]
     res = next((l.replace('*', '') for l in md.splitlines() if 'Result' in l), '')
     return (f'<h2>QC — {html.escape(res)}</h2><table><tr><th>check</th><th>result</th><th>detail</th></tr>'
             + ''.join('<tr>' + ''.join(f'<td>{html.escape(c.strip().strip("`"))}</td>' for c in r) + '</tr>' for r in rows) + '</table>')
