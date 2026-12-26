@@ -520,6 +520,14 @@ class MainReport(TempFiles):
         self.assertEqual(code, 'reel.mp4 has no video stream')
         self.assertIsNone(report)
 
+    def test_a_file_with_a_video_stream_but_no_duration_stops_with_one_line_and_writes_no_report(self):
+        for fmt in ({}, {'size': '4096'}, {'duration': '5.0'}):          # ffprobe gives a still image (a PNG, say) a stream but no duration
+            with self.subTest(fmt=fmt):
+                info = self.info(); info['format'] = fmt
+                code, report, _ = self.run_main(info)
+                self.assertEqual(code, 'reel.mp4 has no duration: it is not a video file (an image, say), so there is nothing to audit')
+                self.assertIsNone(report)
+
     def test_the_hook_check_counts_the_newest_row_unless_the_reel_is_new(self):
         # The reel being checked has usually been logged already (log_delivery.py), so its own row is the newest and is skipped,
         # unless --new-reel says it has not been logged yet.

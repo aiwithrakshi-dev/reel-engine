@@ -133,7 +133,9 @@ def main() -> None:
     info = probe(a.video); v = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
     if v is None: sys.exit(f'{a.video} has no video stream')
     au = next((s for s in info['streams'] if s['codec_type'] == 'audio'), None)
-    dur = float(info['format']['duration']); size = int(info['format']['size']); nf = int(v.get('nb_frames', 0) or 0)
+    fmt = info.get('format', {})
+    if 'duration' not in fmt or 'size' not in fmt: sys.exit(f'{a.video} has no duration: it is not a video file (an image, say), so there is nothing to audit')   # was a KeyError: 'duration'
+    dur = float(fmt['duration']); size = int(fmt['size']); nf = int(v.get('nb_frames', 0) or 0)
     chk('Resolution 1080×1920', (v['width'], v['height']) == (1080, 1920), f"{v['width']}×{v['height']}")
     chk('60 fps (constant)', v['r_frame_rate'] == '60/1' and abs(nf - 60 * dur) <= 3, f"{v['r_frame_rate']}, {nf} frames for {dur:.2f} s")
     chk('H.264 video + AAC audio', v['codec_name'] == 'h264' and au is not None and au['codec_name'] == 'aac', f"{v['codec_name']} + {au['codec_name'] if au else 'no audio'}")
