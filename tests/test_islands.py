@@ -8,6 +8,7 @@ reel. So these tests state the rules every ISL list must obey and read the islan
 repeating one day's numbers: they keep passing when ISL changes. They need no audio, media or fonts.
 """
 import os, sys, unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -100,6 +101,35 @@ class ReelToSrc(unittest.TestCase):
         _, b, _, r1 = self.segs[-1]
         self.assertAlmostEqual(islands.reel_to_src(r1), b, places=6)
         self.assertAlmostEqual(islands.reel_to_src(r1 + 2.5), b + 2.5, places=6)
+
+
+class SnappingTolerances(unittest.TestCase):
+    """The float tolerances in snapped(), src_to_reel() and reel_to_src(), pinned with islands made up for the test (patching ISL)."""
+    def snapped(self, isl):
+        with mock.patch.object(islands, 'ISL', isl): return islands.snapped()
+
+    def test_an_edge_that_is_already_on_a_frame_does_not_grow_by_a_float_error(self):
+        # 0.12 / 0.04 is 2.9999999999999996 in floating point: without the 1e-6 of a frame it would snap down to 0.08
+        isl = [(round(k * 0.04, 2), round((k + 7) * 0.04, 2)) for k in range(1, 300)]
+        for (a, b), (a2, b2, _, _) in zip(isl, self.snapped(isl)):
+            self.assertEqual((a2, b2), (a, b))
+
+    def test_an_edge_a_hair_off_a_frame_is_still_on_it_and_one_further_off_snaps_outward(self):
+        self.assertEqual(self.snapped([(0.12 - 1e-9, 0.40 + 1e-9)])[0][:2], (0.12, 0.40))
+        self.assertEqual(self.snapped([(0.12 + 1e-5, 0.40 + 1e-5)])[0][:2], (0.12, 0.44))     # the end is past the frame: the next one
+        self.assertEqual(self.snapped([(0.12 - 1e-5, 0.40 - 1e-5)])[0][:2], (0.08, 0.40))     # the start is before the frame: the one before
+
+    def test_src_to_reel_takes_a_time_a_microsecond_outside_an_island_edge_but_not_two(self):
+        with mock.patch.object(islands, 'ISL', [(0.12, 0.40), (1.0, 1.2)]):
+            self.assertAlmostEqual(islands.src_to_reel(0.12 - 5e-7), -5e-7, places=9)
+            self.assertAlmostEqual(islands.src_to_reel(0.40 + 5e-7), 0.28 + 5e-7, places=9)
+            self.assertIsNone(islands.src_to_reel(0.12 - 2e-6)); self.assertIsNone(islands.src_to_reel(0.40 + 2e-6))
+
+    def test_reel_to_src_counts_a_time_within_a_nanosecond_of_a_joint_as_the_later_island(self):
+        with mock.patch.object(islands, 'ISL', [(0.12, 0.40), (1.0, 1.2)]):             # the joint is at reel 0.28
+            self.assertEqual(islands.reel_to_src(0.28), 1.0)
+            self.assertEqual(islands.reel_to_src(0.28 - 1e-10), 1.0)
+            self.assertAlmostEqual(islands.reel_to_src(0.28 - 1e-8), 0.40 - 1e-8, places=9)
 
 
 if __name__ == '__main__':
