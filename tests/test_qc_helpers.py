@@ -91,6 +91,20 @@ class SrtCheck(TempFiles):
         path = self.write('1\n00:00:00,000 --> 00:00:01,000\n' + 'x' * 30 + '\n', '.srt')
         self.assertEqual(srt_check(path), (1, 0))
 
+    def test_a_blank_separator_line_that_holds_spaces_still_separates_the_cues(self):
+        path = self.write('1\n00:00:00,000 --> 00:00:01,000\nShort line\n \t\n'
+                          '2\n00:00:01,000 --> 00:00:02,000\nThis caption line is far too long to read\n\n\n', '.srt')
+        self.assertEqual(srt_check(path), (2, 1))      # was (1, 0): the two cues were one block and the long line was not counted
+
+    def test_a_block_without_a_time_line_in_second_place_is_not_a_cue(self):
+        good = '1\n00:00:00,000 --> 00:00:01,000\nShort line\n\n'
+        self.assertEqual(srt_check(self.write(good + 'Edited by someone\nin a hurry\nand left a note\n', '.srt')), (1, 0))
+        self.assertEqual(srt_check(self.write(good + '00:00:01,000 --> 00:00:02,000\nno index\nsecond line\n', '.srt')), (1, 0))
+
+    def test_a_file_with_no_cue_counts_none(self):
+        self.assertEqual(srt_check(self.write('', '.srt')), (0, 0))
+        self.assertEqual(srt_check(self.write('just a sentence\n', '.srt')), (0, 0))
+
 
 class RecentHooks(TempFiles):
     """recent_hooks(n): the hook of each table row of hook_log.md, newest row first, so qc_audit can tell a repeated hook."""

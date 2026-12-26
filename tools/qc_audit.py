@@ -83,12 +83,13 @@ def recent_hooks(n: int = 5) -> list[str]:
 
 def srt_check(path: str) -> tuple[int, int]:
     """(cues, long lines) of an SRT file: the number of cues, and how many of their text lines are over 30 characters.
-    A block counts as a cue only when it has an index, a time line and at least one text line."""
-    with open(path, encoding='utf-8') as f: blocks = f.read().strip().split('\n\n')
+    A block counts as a cue only when it has an index, a time line (the second line, with '-->') and at least one text line;
+    blocks are separated by a blank line, which may hold spaces (an editor that left them used to glue two cues into one)."""
+    with open(path, encoding='utf-8') as f: blocks = re.split(r'\n\s*\n', f.read().strip())
     long_ = 0; n = 0
     for b in blocks:
         lines = b.split('\n')
-        if len(lines) >= 3:
+        if len(lines) >= 3 and '-->' in lines[1]:
             n += 1; long_ += sum(len(l) > 30 for l in lines[2:])
     return n, long_
 
