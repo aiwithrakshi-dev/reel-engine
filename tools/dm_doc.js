@@ -27,6 +27,8 @@ function specProblem(s) {
   const listOf = (v, ok) => v === undefined || v === null || (Array.isArray(v) && v.every(ok));
   if (!isObject(s)) return 'it is not a JSON object';
   if (!isText(s.title)) return '"title" must be text';
+  // the optional one-line keys: a number or a list here used to be left out of the document without a word
+  for (const k of ['subtitle', 'checked', 'brand', 'handle', 'disclaimer']) if (s[k] !== undefined && s[k] !== null && !isText(s[k])) return `"${k}" must be text`;
   if (s.intro && ![].concat(s.intro).every(isText)) return '"intro" must be text or a list of text';
   if (!listOf(s.sections, isObject)) return '"sections" must be a list of objects';
   for (const [i, sec] of (s.sections || []).entries()) {
@@ -37,6 +39,8 @@ function specProblem(s) {
     const t = sec.table;
     if (t && !(Array.isArray(t.header) && t.header.length && Array.isArray(t.rows) && t.rows.every(r => Array.isArray(r) && r.length <= t.header.length)))
       return `${at}.table needs "header" (a list) and "rows" (lists no longer than the header)`;
+    // a null or an object in a cell was printed as the word "null" or "[object Object]"
+    if (t && !t.header.concat(...t.rows).every(c => isText(c) || (typeof c === 'number' && Number.isFinite(c)))) return `${at}.table cells must be text or numbers`;
     // widths too short, not a list or below 0 used to stop in docx's own stack trace (or "100" in a TypeError from reduce); one per header column
     if (t && t.widths !== undefined && t.widths !== null
         && !(Array.isArray(t.widths) && t.widths.length === t.header.length && t.widths.every(w => typeof w === 'number' && Number.isFinite(w) && w > 0)))
