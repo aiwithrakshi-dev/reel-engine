@@ -609,6 +609,11 @@ class Interactive(unittest.TestCase):
         plan = self.plan(); self.review(plan, '', ' now open | the Studio ', '')
         self.assertEqual((plan['headlines'][1]['label'], plan['headlines'][1]['big']), ('now open', 'THE STUDIO'))
 
+    def test_a_label_and_a_bar_with_no_big_word_changes_the_label_only(self):
+        plan = self.plan(); self.review(plan, '', 'now open |', ' | ')
+        self.assertEqual((plan['headlines'][1]['label'], plan['headlines'][1]['big']), ('now open', 'AGENT'))
+        self.assertEqual((plan['headlines'][2]['label'], plan['headlines'][2]['big']), ('', 'FILE'))     # a blank label is still what was typed
+
     def test_a_dash_drops_the_headline_and_the_others_keep_their_order(self):
         plan = self.plan(); self.review(plan, '', '-', '')
         self.assertEqual([h['big'] for h in plan['headlines']], ['STUDIO', 'FILE'])

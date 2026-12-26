@@ -355,13 +355,15 @@ def write_outputs(plan: dict[str, Any], chunks: list[dict[str, Any]], words: lis
 
 
 def interactive(plan: dict[str, Any]) -> None:
-    """Walk the headlines in the terminal (for --interactive): Enter keeps one, a new BIG WORD or "label | BIG" replaces it, "-" drops it. Edits `plan` in place."""
+    """Walk the headlines in the terminal (for --interactive): Enter keeps one, a new BIG WORD or "label | BIG" replaces it ("label |" changes the label only), "-" drops it. Edits `plan` in place."""
     print('\nReview headlines: Enter = keep · type NEW BIG WORD · "label | BIG" to change both · "-" to drop')
     keep = []
     for h in plan['headlines']:
         ans = input(f"[{h['big_t']:>5}s] {h['label']!r} / {h['big']!r}  ({h['sentence']})\n> ").strip()
         if ans == '-': continue
-        if '|' in ans: h['label'], h['big'] = [x.strip() for x in ans.split('|', 1)]; h['big'] = h['big'].upper()
+        if '|' in ans:
+            h['label'], big = [x.strip() for x in ans.split('|', 1)]
+            if big: h['big'] = big.upper()          # "label |" with nothing after the bar used to blank the big word, and every check still passed
         elif ans: h['big'] = ans.upper()
         keep.append(h)
     plan['headlines'] = keep
