@@ -259,6 +259,25 @@ class MainSheets(unittest.TestCase):
                 sz.main()
             self.assertFalse(os.path.exists(out))
 
+    def test_sheets_left_by_an_earlier_longer_run_are_named_in_a_warning_and_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_main(tmp, 12, '--cols', '2', '--rows', '2')   # three sheets, 00 to 02
+            open(os.path.join(tmp, 'sheets', 'notes.png'), 'w').close()   # not one of the tool's sheets
+            code, out = self.run_main(tmp, 5, '--cols', '2', '--rows', '2')   # two sheets: 00 and 01 are rewritten, 02 is the old video's
+            self.assertIsNone(code)
+            self.assertIn('2 sheet(s) written to', out)
+            self.assertIn('WARNING', out); self.assertIn('1 older sheet(s), safe_zone_sheet_02.png, from an earlier run', out)
+            self.assertNotIn('notes.png', out)
+            self.assertIn('safe_zone_sheet_02.png', self.sheets(tmp))   # warned about, never deleted
+            _, out = self.run_main(tmp, 1, '--cols', '2', '--rows', '2')   # now 01 and 02 are both old
+            self.assertIn('2 older sheet(s), safe_zone_sheet_01.png to safe_zone_sheet_02.png,', out)
+
+    def test_a_folder_with_only_this_runs_sheets_gives_no_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_main(tmp, 5, '--cols', '2', '--rows', '2')
+            self.assertNotIn('WARNING', self.run_main(tmp, 5, '--cols', '2', '--rows', '2')[1])   # the same two sheets, rewritten
+            self.assertNotIn('WARNING', self.run_main(tmp, 12, '--cols', '2', '--rows', '2')[1])  # more sheets than before
+
     def test_a_video_that_is_not_1080_by_1920_is_warned_about_but_still_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
             code, out = self.run_main(tmp, 1, size=(720, 1280))

@@ -8,7 +8,7 @@ Writes qc/safe_zone_sheet_XX.png (frames with the green safe box, red outer marg
 outside the green box.
 """
 from __future__ import annotations
-import argparse, os, subprocess, json, sys
+import argparse, os, re, subprocess, json, sys
 from collections.abc import Callable, Iterator
 from typing import Any
 import numpy as np
@@ -127,6 +127,11 @@ def main() -> None:
     if not page:   # nothing to look at is a failed check, not a pass
         sys.exit(f"no frames could be read from {a.video}, so no sheet was written")
     print(f"{page} sheet(s) written to {a.out}/ at {a.fps} fps. Green = safe box {SAFE}, cyan = 3:4 grid crop.")
+    # a shorter video (or a higher --cols x --rows) than the last run into the same folder rewrites only the first sheets: the rest still show the old video
+    stale = sorted(n for n in os.listdir(a.out) if (m := re.fullmatch(r"safe_zone_sheet_(\d+)\.png", n)) and int(m.group(1)) >= page)
+    if stale:
+        print(f"WARNING: {a.out}/ still holds {len(stale)} older sheet(s), {stale[0]}" + (f" to {stale[-1]}" if len(stale) > 1 else "")
+              + ", from an earlier run: they are not this video, so delete them before you look through the folder")
 
 
 if __name__ == "__main__":
