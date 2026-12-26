@@ -829,6 +829,12 @@ class Main(TempDir):
         code, _, _ = self.run_main('--words', self.path('same.json', json.dumps([['Android', 0.0, 0.0], ['Studio', 1.5, 1.9]])))
         self.assertIsNone(code)                                    # a word that starts at 0 s and has no length is still a word
 
+    def test_interactive_with_no_terminal_input_stops_in_one_line_and_writes_nothing(self):
+        with mock.patch('builtins.input', side_effect=EOFError):
+            code, _, _ = self.run_main('--words', self.good_words(), '--interactive')
+        self.assertIn('--interactive reads its answers from the terminal', code); self.assertIn('nothing was written', code)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
+
     def test_an_empty_transcript_stops_with_a_message_and_writes_nothing(self):
         empty = self.path('words.json', '[]')
         code, _, _ = self.run_main('--words', empty)

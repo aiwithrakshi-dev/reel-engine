@@ -456,7 +456,10 @@ def main() -> None:
                 if not latin or not h['label'] or not re.search('[\u0C80-\u0CFF]', h['label']):
                     h['label'] = ' '.join([t for t in toks if re.search('[\u0C80-\u0CFF]', t)][:3]) or h['label']
                 h['kannada_phrase'] = ph_[0]
-    if a.interactive: interactive(plan); refresh_after_review(plan)   # the typing times and the first three checks were worked out before the edits
+    if a.interactive:
+        try: interactive(plan)
+        except EOFError: sys.exit('--interactive reads its answers from the terminal and its input ended (no terminal, or Ctrl-D): nothing was written')   # was a traceback
+        refresh_after_review(plan)   # the typing times and the first three checks were worked out before the edits
     try: write_outputs(plan, chunks, words, a.out)
     except OSError as e: ap.error(f"--out {a.out!r} is not a folder I can write the plan into ({e.strerror}): give a folder name")   # a file there, or in its path, was a traceback
     bad = [c for c, ok, _ in plan['checks'] if not ok]
