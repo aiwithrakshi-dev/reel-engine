@@ -37,10 +37,14 @@ def thumbnail(video: str, out_jpg: str, out_grid: str, t: float | None = None, s
     """Write the 1080x1920 cover JPEG to out_jpg: the image file src when one is given (--thumb), else the frame of video
     at t seconds (exits with one line when the reel is shorter than t). out_grid gets the 1080x1440 crop from y 240 that Instagram shows in the
     3:4 profile grid."""
-    if src: sh(['ffmpeg', '-v', 'error', '-y', '-i', src, '-q:v', '2', out_jpg])
+    def read(cmd: list[str]) -> None:
+        """Run the ffmpeg command that reads the cover's source: a --thumb that is not an image, or a --video that is not a video, ended in a CalledProcessError traceback."""
+        try: sh(cmd)
+        except subprocess.CalledProcessError: sys.exit(f"ffmpeg could not make the cover from {src or video} (its message is above): is it {'an image' if src else 'a video'} ffmpeg can read?")
+    if src: read(['ffmpeg', '-v', 'error', '-y', '-i', src, '-q:v', '2', out_jpg])
     else:
         if os.path.exists(out_jpg): os.remove(out_jpg)   # ffmpeg writes nothing for a time past the end: a cover left by an earlier run must not pass for this one
-        sh(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out_jpg])
+        read(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', video, '-frames:v', '1', '-q:v', '2', out_jpg])
         if not os.path.exists(out_jpg): sys.exit(f'no frame at {t} s in {video}: --thumb-t is past the end of the reel')   # was a CalledProcessError from the crop step
     try:
         with Image.open(out_jpg) as im: cw, ch = im.size

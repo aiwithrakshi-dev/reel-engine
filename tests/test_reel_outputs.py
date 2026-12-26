@@ -202,6 +202,14 @@ class Thumbnail(unittest.TestCase):
         self.assertEqual(str(cm.exception), 'no frame at 99.0 s in reel.mp4: --thumb-t is past the end of the reel')
         self.assertEqual(len(self.cmds), 1)
 
+    def test_a_source_ffmpeg_cannot_read_is_named_in_one_line_not_a_traceback(self):
+        def fake(cmd): self.cmds.append(cmd); raise subprocess.CalledProcessError(183, cmd)
+        for kw, said in (({'src': 'notes.txt'}, 'from notes.txt (its message is above): is it an image'), ({'t': 2.0}, 'from reel.mp4 (its message is above): is it a video')):
+            with self.subTest(kw), mock.patch.object(ro, 'sh', fake), self.assertRaises(SystemExit) as cm:
+                ro.thumbnail('reel.mp4', self.jpg, self.grid, **kw)
+            self.assertIn(said, str(cm.exception))
+        self.assertEqual(len(self.cmds), 2)                                  # one read per source; the grid crop never ran
+
     def test_a_cover_left_by_an_earlier_run_does_not_pass_for_this_one(self):
         with open(self.jpg, 'wb') as f: f.write(b'old cover')
         with self.assertRaises(SystemExit): self.run_thumb(False, t=99.0)
