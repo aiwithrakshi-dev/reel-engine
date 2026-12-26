@@ -136,6 +136,25 @@ class LibraryFiles(unittest.TestCase):
         self.assertEqual(path, ml.INDEX)
         self.assertEqual([r['id'] for r in self.read(path)], ['1', '2'])
 
+    def test_a_manifest_saved_by_excel_with_a_byte_order_mark_is_still_read_and_indexed(self):
+        ml.record(self.row('1')); ml.record(self.row('2'))
+        with open(ml.MANIFEST, encoding='utf-8', newline='') as f: text = f.read()
+        with open(ml.MANIFEST, 'w', encoding='utf-8-sig', newline='') as f: f.write(text)   # what Excel's "CSV UTF-8" save does
+        self.assertEqual(ml.done_ids(), {('icon', '1'), ('icon', '2')})   # was a KeyError: the first column was called '\ufeffid'
+        self.assertEqual([r['id'] for r in self.read(ml.index())], ['1', '2'])
+        ml.record(self.row('3'))   # a resume appends below the header and the mark
+        self.assertEqual(ml.done_ids(), {('icon', '1'), ('icon', '2'), ('icon', '3')})
+
+    def test_a_column_added_to_the_manifest_by_hand_is_left_out_of_the_index_instead_of_emptying_it(self):
+        ml.record(self.row('1')); ml.record(self.row('2'))
+        with open(ml.MANIFEST, encoding='utf-8', newline='') as f: rows = list(csv.DictReader(f))
+        with open(ml.MANIFEST, 'w', encoding='utf-8', newline='') as f:
+            w = csv.DictWriter(f, ml.FIELDS + ['note']); w.writeheader(); [w.writerow({**r, 'note': 'check the licence'}) for r in rows]
+        with open(ml.INDEX, 'w', encoding='utf-8') as f: f.write('old index\n')
+        got = self.read(ml.index())   # was a ValueError after the old index had already been emptied
+        self.assertEqual([r['id'] for r in got], ['1', '2'])
+        self.assertEqual(list(got[0]), ml.FIELDS)
+
     def test_index_before_any_download_writes_just_the_header(self):
         path = ml.index()
         self.assertEqual(self.read(path), [])

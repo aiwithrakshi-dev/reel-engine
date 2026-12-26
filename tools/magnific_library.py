@@ -48,9 +48,10 @@ def api(path: str, params: dict[str, Any] | None = None, key: str | None = None)
 
 
 def _rows() -> list[dict[str, str]]:
-    """The rows of manifest.csv as dicts; [] before the first download."""
+    """The rows of manifest.csv as dicts; [] before the first download. Read as utf-8-sig, so a manifest that was opened and saved in
+    Excel (which puts a byte-order mark in front of `id`) still has an `id` column instead of `\\ufeffid`."""
     if not os.path.exists(MANIFEST): return []
-    with open(MANIFEST, newline='', encoding='utf-8') as f: return list(csv.DictReader(f))
+    with open(MANIFEST, newline='', encoding='utf-8-sig') as f: return list(csv.DictReader(f))
 
 
 def _load_json(path: str) -> Any:
@@ -172,11 +173,12 @@ def png512(svg: str) -> None:
 
 
 def index() -> str:
-    """Rewrite asset_index.csv, the copy of manifest.csv the renderer reads, and return its path."""
+    """Rewrite asset_index.csv, the copy of manifest.csv the renderer reads, and return its path. Only the FIELDS columns are copied:
+    a column someone added to the manifest by hand is left out (it used to stop the copy half way and leave an empty index)."""
     rows = _rows()
     os.makedirs(LIB, exist_ok=True)   # no library yet: a first build stopped by the cap, or `index` before any pull/build
     with open(INDEX, 'w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, FIELDS); w.writeheader(); [w.writerow(r) for r in rows]
+        w = csv.DictWriter(f, FIELDS, extrasaction='ignore'); w.writeheader(); [w.writerow(r) for r in rows]
     return INDEX
 
 
