@@ -42,6 +42,9 @@ missing = [k for k in ('template', 'hook', 'duration') if k not in job]
 if missing: sys.exit(f"{jp} has no {', '.join(missing)}: nothing was logged")
 # qc_audit.py reads the hook back from the row as a `name` of letters, digits and underscores; the music name goes through os.path
 if not isinstance(job['hook'], str) or not re.fullmatch(r'\w+', job['hook']): sys.exit(f"{jp}: hook must be a hook name (letters, digits and _, as in engine/hooks.py), not {job['hook']!r}: nothing was logged")
+# the duration goes into content_log.json as it is typed: "abc", true, -5, null or NaN were logged as the reel's length
+if isinstance(job['duration'], bool) or not isinstance(job['duration'], (int, float)) or not 0 < job['duration'] < float('inf'):
+    sys.exit(f"{jp}: duration must be the reel's length in seconds, a number above 0, not {job['duration']!r}: nothing was logged")
 if not isinstance(job.get('music', ''), str): sys.exit(f"{jp}: music must be the music file's name, not {job['music']!r}: nothing was logged")   # was a TypeError from os.path.basename
 try: headlines = [h['big'] for h in job.get('headlines', [])]
 except (KeyError, TypeError): sys.exit(f"{jp}: every entry of headlines needs a 'big' text: nothing was logged")   # was a KeyError after the hook_log.md row

@@ -77,6 +77,17 @@ class LogDelivery(unittest.TestCase):
                 self.assertEqual(r.returncode, 1); self.assertIn('hook must be a hook name', r.stderr); self.assertIn('nothing was logged', r.stderr)
         self.assertEqual(len(self.rows()), 1); self.assertFalse(os.path.exists(os.path.join(self.repo, 'memory', 'content_log.json')))
 
+    def test_a_duration_that_is_not_a_length_in_seconds_is_refused_and_nothing_is_logged(self):
+        for duration in ('abc', '31.5', True, 0, -5, None, [31.5], float('nan'), float('inf')):
+            with self.subTest(duration=duration):
+                r = self.run_script(dict(JOB, duration=duration))
+                self.assertEqual(r.returncode, 1); self.assertIn('duration must be the reel', r.stderr); self.assertIn('nothing was logged', r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+        self.assertEqual(len(self.rows()), 1); self.assertFalse(os.path.exists(os.path.join(self.repo, 'memory', 'content_log.json')))
+
+    def test_a_whole_number_of_seconds_is_a_good_duration(self):
+        self.assertEqual(self.run_script(dict(JOB, duration=30)).returncode, 0)
+
     def test_a_music_that_is_not_a_file_name_is_a_message_not_a_traceback(self):
         r = self.run_script(dict(JOB, music=['a.mp3']))
         self.assertEqual(r.returncode, 1); self.assertIn('music must be the music file', r.stderr); self.assertNotIn('Traceback', r.stderr)
