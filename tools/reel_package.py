@@ -85,7 +85,7 @@ def timeline_html(title: str, job: dict[str, Any], spec: dict[str, Any], meta: d
     """The edit-timeline Doc (HTML): every hook, label, headline, scene in/out, banner and flash from the job in time order,
     the spoken words grouped by second (job['words'] is a list of [word, start, end] or the path of a JSON file holding one;
     words are glossary-fixed and cut at job['duration']), the rules applied, and the QC table when qc (the text of qc_report.md) is given."""
-    ev = [(0.0, 'HOOK', f"{job.get('hook')} (accent {spec['palette']['accent']}) + impact SFX")]
+    ev = [(0.0, 'HOOK', f"{job.get('hook') or '?'} (accent {spec['palette']['accent']}) + impact SFX")]
     for h in job.get('headlines', []):
         ev.append((h['label_t'], 'LABEL', h['label'])); ev.append((h['big_t'], 'HEADLINE', h['big']))
     for i, s in enumerate(job.get('scenes', [])):
@@ -242,7 +242,7 @@ def main() -> None:
             if isinstance(job.get(key), str):
                 try: _load_json(job[key])
                 except (OSError, ValueError) as e: ap.error(f"--job {a.job}: {key} {job[key]!r} cannot be read as JSON ({e})")
-    else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook='?')
+    else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook=None)   # was '?', which manifest.json and then memory/content_log.json kept as the reel's hook, so it took one of the last-5 places
     for flag, src in (('caption', None if a.post else a.caption), ('qc', a.qc)):   # both are read as UTF-8 only after the copy: Notepad's "Unicode" (UTF-16) used to end in a UnicodeDecodeError
         if src:
             try: _read(src)
@@ -266,7 +266,7 @@ def main() -> None:
     else:
         t = a.thumb_t if a.thumb_t is not None else (job['headlines'][-1]['big_t'] + 0.6 if job.get('headlines') else dur * 0.4)
         thumbnail(vid, min(t, dur - 0.1), th, tg)
-    meta = {'date': a.date, 'brand': a.brand, 'template': f"/temp-{n} {spec['name']}", 'hook': job.get('hook'), 'duration': f'{dur:.2f} s',
+    meta = {'date': a.date, 'brand': a.brand, 'template': f"/temp-{n} {spec['name']}", 'hook': job.get('hook') or '?', 'duration': f'{dur:.2f} s',
             'video': os.path.basename(vid), 'reference style': spec['ref']}
     if post: cap = '\n'.join(post['caption']) + '\n\n' + ' '.join(post['hashtags'])
     else: cap = _read(a.caption)
