@@ -56,8 +56,10 @@ FUNC = {'and', 'the', 'a', 'an', 'to', 'of', 'in', 'on', 'is', 'are', 'for', 'wi
 
 def chunk_words(words: Sequence[tuple[str, float, float]], max_words: int = 5, max_chars: int = 30, gap: float = 0.25, min_dur: float = 0.45) -> list[Chunk]:
     """words: [(text, start, end)] reel seconds -> chunks [{'words': [...], 'start', 'end', 'text'}].
-    Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line). A chunk shorter than min_dur seconds
-    stays on screen until it is min_dur long, or until the next chunk starts if that comes first."""
+    Breaks on punctuation, on pauses >= gap, and at max_words / max_chars (one line). A line that is cut at max_words / max_chars
+    (not at a pause) never ends on a function word from FUNC ("and", "the", "to" ...), a number, or the first of two capitalised words
+    (a product name such as "Android Studio"): that last word moves down to start the next line, unless it is the only word on its line.
+    A chunk shorter than min_dur seconds stays on screen until it is min_dur long, or until the next chunk starts if that comes first."""
     chunks: list[Chunk] = []; cur: list[tuple[str, float, float]] = []
     def flush() -> None:
         """Close the chunk being built: turn the words in `cur` into one chunk (start of the first word, end of the last) and empty `cur`."""
