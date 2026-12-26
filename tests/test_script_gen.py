@@ -835,6 +835,16 @@ class Main(TempDir):
         self.assertIn('--interactive reads its answers from the terminal', code); self.assertIn('nothing was written', code)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
 
+    def test_a_hook_log_that_is_not_a_file_is_refused_so_the_hook_check_cannot_switch_itself_off(self):
+        words = self.good_words(); gone = os.path.join(self.dir, 'nope.md')
+        for path in (gone, self.dir):
+            with self.subTest(path=path):
+                code, _, err = self.run_main('--words', words, '--hook-log', path)
+                self.assertEqual(code, 2); self.assertIn(f'--hook-log {path}: not a file', err)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
+        code, _, _ = self.run_main('--words', words, '--hook-log', self.path('hook_log.md', '| date | reel | hook |\n|---|---|---|\n'))
+        self.assertIsNone(code)
+
     def test_an_empty_transcript_stops_with_a_message_and_writes_nothing(self):
         empty = self.path('words.json', '[]')
         code, _, _ = self.run_main('--words', empty)

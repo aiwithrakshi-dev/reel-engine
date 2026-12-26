@@ -389,6 +389,8 @@ def main() -> None:
     ap.add_argument('--interactive', action='store_true', help='accept or edit each headline in the terminal')
     ap.add_argument('--out', default='plan', help='folder for edl.json, edl.csv, plan.md, captions.srt and instagram_caption_draft.txt (default plan)')
     a = ap.parse_args()
+    # recent_hooks() reads a missing log as "no hooks used yet", so a mistyped --hook-log switched the hook-uniqueness check off and it still passed
+    if a.hook_log != ap.get_default('hook_log') and not os.path.isfile(a.hook_log): ap.error(f'--hook-log {a.hook_log}: not a file (give the hook_log.md to read the last 5 hooks from)')
     if a.lang == 'kn' and not a.phrases: ap.error('--lang kn needs --phrases phrases.json')
     if a.lang == 'en' and not a.words: ap.error('needs --words words.json (Kannada video: --lang kn --phrases phrases.json)')
     # a missing file, invalid JSON or rows with the wrong number of values used to end in a FileNotFoundError, JSONDecodeError or
