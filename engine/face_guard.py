@@ -36,7 +36,9 @@ class FaceZone:
     def from_alpha(cls, alphas: Iterable[np.ndarray], dy: float = 0, margin: float = 24, head_ratio: float = 1.32) -> FaceZone:
         """Estimate from matte frames (H x W float 0..1, source coords): cap top = first row where the centre
         columns are solid; head width = the span of alpha above 0.5 on the row 120 px below that top (the widest over all the
-        frames); chin = top + ratio*width."""
+        frames); chin = top + ratio*width. A frame is skipped when the 120 centre columns are not mostly solid anywhere (no person) or
+        when nothing is solid on that row (the head ends sooner); a matte too short for that row is probed on its last row. If every
+        frame is skipped, a ValueError comes from min() of an empty list: check the matte before blaming the zone."""
         tops, x0s, x1s = [], [], []
         for a in alphas:
             col = a[:, a.shape[1] // 2 - 60:a.shape[1] // 2 + 60].mean(1)
