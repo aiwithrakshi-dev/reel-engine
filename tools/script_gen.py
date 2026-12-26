@@ -407,6 +407,11 @@ def main() -> None:
             Infinity and 1e999, and they ended in a ValueError or OverflowError when a time was turned into a frame)."""
             return isinstance(v, str) if k == 't' else isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
         if not (isinstance(rows, list) and all(isinstance(r, list) and len(r) == len(kinds) and all(map(fits, r, kinds)) for r in rows)): ap.error(f'{flag} {path} must be {shape}')
+        # the start and the end are the last two numbers of a row: a row that ends before it starts, or begins before 0 s, was planned as it stood and
+        # wrote an SRT cue such as "00:00:03,300 --> 00:00:02,300" (prep_reel.py refuses the same rows in asr.json)
+        for r in rows:
+            start, end = r[-2], r[-1]
+            if start < 0 or end < start: ap.error(f'{flag} {path}: {r!r} must start at 0 s or later and end no earlier than it starts')
         return rows
     try: isl = load_islands(a.islands)
     except OSError as e: ap.error(f'--islands {a.islands}: cannot read it ({e.strerror})')

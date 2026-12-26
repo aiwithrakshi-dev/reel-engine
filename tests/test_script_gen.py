@@ -811,6 +811,19 @@ class Main(TempDir):
                 self.assertEqual(code, 2); self.assertIn(f'--islands {path}', err); self.assertIn(said, err)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
 
+    def test_a_row_that_ends_before_it_starts_or_starts_before_zero_is_named_not_planned(self):
+        for flag, name, rows in (('--words', 'words.json', [['Android', 1.0, 0.4], ['Studio', 1.5, 1.9]]),
+                                 ('--words', 'words2.json', [['Android', -5.0, -4.5], ['Studio', 1.5, 1.9]]),
+                                 ('--phrases', 'phrases.json', [['ಕಾಮೆಂಟ್ BUILD', 'Comment BUILD', 5.2, 4.0]])):
+            with self.subTest(flag, rows=rows):
+                path = self.path(name, json.dumps(rows))
+                args = ['--lang', 'kn', flag, path] if flag == '--phrases' else [flag, path]
+                code, _, err = self.run_main(*args)
+                self.assertEqual(code, 2); self.assertIn(f'{flag} {path}: {rows[0]!r} must start at 0 s or later and end no earlier than it starts', err)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'plan')))
+        code, _, _ = self.run_main('--words', self.path('same.json', json.dumps([['Android', 0.0, 0.0], ['Studio', 1.5, 1.9]])))
+        self.assertIsNone(code)                                    # a word that starts at 0 s and has no length is still a word
+
     def test_an_empty_transcript_stops_with_a_message_and_writes_nothing(self):
         empty = self.path('words.json', '[]')
         code, _, _ = self.run_main('--words', empty)
