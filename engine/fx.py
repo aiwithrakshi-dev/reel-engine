@@ -223,8 +223,6 @@ def card(img_bgr: np.ndarray, w: int, h: int, stroke: int = 6, radius: int = 32,
     r = cv2.resize(img_bgr, (int(iw * s + 1), int(ih * s + 1)), interpolation=cv2.INTER_AREA)
     oy, ox = (r.shape[0] - h) // 2, (r.shape[1] - w) // 2; r = r[oy:oy + h, ox:ox + w]
     P = 24; out = np.zeros((h + 2 * P, w + 2 * P, 4), np.float32)
-    m = np.zeros((h + 2 * P, w + 2 * P), np.uint8)
-    cv2.rectangle(m, (P, P), (P + w - 1, P + h - 1), 255, -1)
     m = Image.new('L', (w + 2 * P, h + 2 * P), 0); ImageDraw.Draw(m).rounded_rectangle((P, P, P + w - 1, P + h - 1), radius=radius, fill=255)
     M = np.asarray(m, np.float32) / 255
     if shadow:
