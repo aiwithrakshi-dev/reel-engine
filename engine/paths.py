@@ -3,7 +3,9 @@
   REEL_FONTS  fonts dir           (default <repo>/work/fonts)
   REEL_WORK   scratch / per-reel  (default <repo>/work)
   REEL_D4     Day 4 example media (default <repo>/work/d4, falls back to /home/claude/d4)
-  REEL_MODELS models dir          (default <repo>/work/models)"""
+  REEL_MODELS models dir          (default <repo>/work/models)
+Two more are read where they are used, not here: REEL_ASSETS, the pulled asset library (default <WORK>/assets; engine/assets.py and
+tools/magnific_library.py), and REEL_REEL_DIR, the current reel's folder (engine/audio.py, master.py, subject.py, export_matte.py)."""
 from __future__ import annotations
 import os
 HOME = os.environ.get('REEL_HOME') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
