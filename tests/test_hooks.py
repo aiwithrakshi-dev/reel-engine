@@ -188,5 +188,54 @@ class Scale(unittest.TestCase):
         self.assertLess(hooks._scale(f, 1.0, blur=3).std(), f.std() / 2)
 
 
+class DocumentedFrames(unittest.TestCase):
+    """What the hook docstrings promise for particular frames, checked on the pixels (not how the hook looks): the colour of the squares
+    in neg_flash, the shifts in rgb_converge and the red frame in face_punch. Frames are seeded noise, so exact colours cannot occur by chance."""
+    CYAN = np.array(hooks.CYAN, np.float32); RED = np.array(hooks.RED, np.float32)
+
+    def painted(self, c, colour):
+        return int((c == colour).all(2).sum())
+
+    def test_neg_flash_draws_two_48_px_squares_cyan_for_the_first_two_steps_and_red_for_the_third(self):
+        for g in range(0, 6):
+            with self.subTest(frame=g):
+                c = noise_frame(); hooks.neg_flash(c, g)
+                cyan, red = self.painted(c, self.CYAN), self.painted(c, self.RED)
+                mine, other = (cyan, red) if g < 4 else (red, cyan)
+                self.assertTrue(48 * 48 <= mine <= 2 * 48 * 48, (g, mine)); self.assertEqual(other, 0)
+
+    def test_neg_flash_draws_no_squares_from_frame_6_on_and_nothing_after_frame_11(self):
+        for g in (6, 9, 11):
+            c = noise_frame(); hooks.neg_flash(c, g); self.assertEqual(self.painted(c, self.CYAN) + self.painted(c, self.RED), 0)
+        c = noise_frame(); hooks.neg_flash(c, 12); self.assertTrue(np.array_equal(c, noise_frame()))
+
+    def test_rgb_converge_shifts_red_right_blue_left_and_green_down_by_half_as_much(self):
+        shifts = [90, 60, 34, 16, 6]
+        o = noise_frame()
+        for k, s in enumerate(shifts):
+            for g in (2 * k, 2 * k + 1):
+                with self.subTest(frame=g, shift=s):
+                    c = o.copy(); hooks.rgb_converge(c, g)
+                    y = 3                                                         # rows 0-1 of every 6 are the darkened ones; 3 is not
+                    self.assertTrue(np.array_equal(c[y, s:, 0], o[y, :-s, 0]))     # red moved right by s
+                    self.assertTrue(np.array_equal(c[y, :-s, 2], o[y, s:, 2]))     # blue moved left by s
+                    self.assertTrue(np.array_equal(c[51, :, 1], o[51 - s // 2, :, 1]))   # green moved down by s // 2 (row 51 is not darkened)
+
+    def test_rgb_converge_darkens_two_rows_in_every_six_and_the_last_step_gives_the_frame_back_unchanged(self):
+        c = noise_frame(); hooks.rgb_converge(c, 0)
+        self.assertTrue(np.all(c[0:2] <= 255 * 0.65 + 1e-3))                    # the first step darkens those rows by 35 %
+        o = noise_frame(); c = o.copy(); hooks.rgb_converge(c, 10); self.assertTrue(np.array_equal(c, o))
+        c = o.copy(); hooks.rgb_converge(c, 11); self.assertTrue(np.array_equal(c, o))
+
+    def test_face_punch_draws_a_14_px_red_frame_on_the_third_step_only(self):
+        for g in range(0, 14):
+            with self.subTest(frame=g):
+                c = noise_frame(); hooks.face_punch(c, g)
+                edge = [c[:14], c[-14:], c[:, :14], c[:, -14:]]
+                self.assertEqual(all(bool((e == self.RED).all()) for e in edge), g // 2 == 2)
+        c = noise_frame(); hooks.face_punch(c, 4)
+        self.assertFalse(bool((c[14, 540] == self.RED).all()))                  # only the edge, not the picture
+
+
 if __name__ == '__main__':
     unittest.main()
