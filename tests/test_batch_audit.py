@@ -64,6 +64,12 @@ class Normalise(unittest.TestCase):
     def test_a_lone_ellipsis_or_full_stop_is_not_a_word(self):
         self.assertEqual(norm('wait ... what'), ['wait', 'what'])
 
+    def test_a_number_word_at_the_end_of_a_sentence_is_a_digit_like_one_in_the_middle(self):
+        self.assertEqual(norm('in five days'), ['in', '5', 'days'])
+        self.assertEqual(norm('in five.'), ['in', '5'])
+        self.assertEqual(norm('Wait for Ten! Then twenty...'), ['wait', 'for', '10', 'then', '20'])
+        self.assertEqual(norm('Version 5.'), ['version', '5'])
+
     def test_plus_and_percent_are_spelled_out(self):
         self.assertEqual(norm('We got +5 and 50%'), ['we', 'got', 'plus', '5', 'and', '50', 'percent'])
 

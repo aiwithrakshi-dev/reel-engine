@@ -88,7 +88,8 @@ def norm(txt: str) -> list[str]:
     t = re.sub(r'(?<=\d),(?=\d{3}\b)', '', t)   # thousands separators: "1,000" is one number, not "1" and "000" ("$1,000" came out as "1 dollars 000")
     t = re.sub(r'(\d)x\b', r'\1 x', t); t = re.sub(r'\$(\d+(?:\.\d+)?)', r'\1 dollars ', t)
     toks = re.findall(r"[a-z0-9.']+", t)
-    return [NUM.get(k, k).strip('.') for k in toks if k.strip('.')]
+    toks = [k.strip('.') for k in toks]   # before the number words are looked up: Whisper's "in five." at the end of a sentence stayed the word "five" against the caption's "5"
+    return [NUM.get(k, k) for k in toks if k]
 hyp = norm(' '.join(s.text for s in segs))
 ref = norm(' '.join(w[0] for w in words))
 d = np.zeros((len(ref) + 1, len(hyp) + 1), int); d[:, 0] = range(len(ref) + 1); d[0, :] = range(len(hyp) + 1)
