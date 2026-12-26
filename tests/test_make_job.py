@@ -163,6 +163,8 @@ class PlanProblems(Base):
         self.fails('word_fix must be an object', plan=dict(PLAN, word_fix=[1]))
         self.fails('word_fix "0" is not text', plan=dict(PLAN, word_fix={'0': 5}))
         self.fails('word_fix "99" is not a word index', 'words.json has 8 words: 0-7', plan=dict(PLAN, word_fix={'99': 'x'}))
+        for key in ('²', '٣', '1.5', '-1', ''):     # str.isdigit() accepts the first two, and int() then raised a ValueError traceback
+            self.fails(f'word_fix "{key}" is not a word index', plan=dict(PLAN, word_fix={key: 'x'}))
 
     def test_times_and_scales_that_are_text_null_or_true_are_named(self):
         head = dict(PLAN['headlines'][0])

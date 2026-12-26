@@ -60,7 +60,7 @@ bad = [k for k in ('hook', 'music', 'headlines') if k not in plan]
 bad += [f'headlines[{i}].{k}' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big', 'label_t', 'big_t') if k not in h]
 bad += [f'scenes[{i}].{k}' for i, s in enumerate(plan.get('scenes', [])) for k in ('t0', 't1') if k not in s]
 bad = [f'missing {k}' for k in bad] + [f'word_fix "{k}" is not a word index (words.json has {len(words)} words: 0-{len(words) - 1})'
-                                       for k in plan.get('word_fix', {}) if not str(k).isdigit() or int(k) >= len(words)]
+                                       for k in plan.get('word_fix', {}) if not (str(k).isascii() and str(k).isdigit()) or int(k) >= len(words)]   # str.isdigit() is also true of "²" and "٣", which int() refuses
 # the times, the punch-in scale and the text of a headline are added, sorted and measured below: a string or null was a TypeError there
 nums = [(k, plan[k]) for k in ('punch_scale', 'music_db', 'caption_px') if k in plan]
 nums += [(f'headlines[{i}].{k}', h[k]) for i, h in enumerate(plan.get('headlines', [])) for k in ('label_t', 'big_t') if k in h]
