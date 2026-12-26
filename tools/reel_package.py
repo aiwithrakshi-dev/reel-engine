@@ -203,6 +203,8 @@ def main() -> None:
     ap.add_argument('--out', required=True, help='package folder to write'); a = ap.parse_args()
     # checked before anything is copied: without a caption the package used to stop half-built with a TypeError
     if not (a.caption or a.post): ap.error('needs the Instagram caption: --caption caption.txt or --post post.json')
+    # a blank title (--title "" or an unset variable in quotes) used to build a package whose Drive folder and two Docs have no name: " — Caption"
+    if not a.title.strip(): ap.error('--title is blank: it names the Drive folder and the Docs, so give the reel a title')
     missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
                                          ('thumb', a.thumb)] if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))

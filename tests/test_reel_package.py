@@ -482,6 +482,21 @@ class JobCheck(MainChecks):
             self.run_job(json.dumps(JobProblems.JOB))
 
 
+class TitleCheck(MainChecks):
+    """--title names the Drive folder and the Docs: a blank one is refused before anything is probed, copied or created."""
+
+    def test_an_empty_or_blank_title_stops_with_one_line_before_ffprobe_runs(self):
+        for title in ('', '   ', '\t\n'):
+            with self.subTest(title=title):
+                code, err, calls = self.run_main(self.probe(stdout='12.5\n', code=0), '--title', title)
+                self.assertEqual(code, 2); self.assertIn('--title is blank', err)
+                self.assertEqual(calls, []); self.assertFalse(os.path.exists(self.out))
+
+    def test_a_title_with_a_word_in_it_goes_on_to_build_the_package(self):
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0), '--title', '  Android Studio  ')
+
+
 class TextInputCheck(MainChecks):
     """--caption and --qc are read as UTF-8 before anything is copied: a file saved as UTF-16 or Latin-1 is named, not a traceback."""
 
