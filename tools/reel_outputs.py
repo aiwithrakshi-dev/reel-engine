@@ -114,6 +114,8 @@ def post_problems(post: Any, need: Iterable[str] = POST_KEYS) -> list[str]:
     elif 'caption' in post and not post['caption'][0].strip(): probs.append('the first "caption" line is blank: it is what shows before "more"')
     if 'hashtags' in post and not (strings(post['hashtags']) and post['hashtags']): probs.append('"hashtags" must be a list of strings')
     if 'seo_keywords' in post and not strings(post['seo_keywords']): probs.append('"seo_keywords" must be a list of strings')
+    # "" is in every line (`'' in text`), so a blank keyword made the "main keyword in the first line" check pass for any caption
+    elif 'seo_keywords' in post and not all(k.strip() for k in post['seo_keywords']): probs.append('"seo_keywords" cannot hold a blank keyword: it would match any first line')
     if 'dm_doc' in post and not (isinstance(post['dm_doc'], dict) and 'title' in post['dm_doc']): probs.append('"dm_doc" needs a "title"')
     # these are joined, searched, measured and used in file names later: a number or a list in one of them was a TypeError after the
     # thumbnail (and the 4K master) were made, and a slug such as "../x" wrote the files outside --out

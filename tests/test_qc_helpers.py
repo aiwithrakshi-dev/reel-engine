@@ -271,6 +271,13 @@ class PostProblems(unittest.TestCase):
         self.assertEqual(post_problems(post), ['"seo_keywords" must be a list of strings'])
         self.assertEqual([name for name, ok in caption_checks(post) if not ok], [])   # caption_checks alone passes it
 
+    def test_a_blank_seo_keyword_is_refused_because_it_matches_every_first_line(self):
+        for keywords in ([''], ['Gemini 4', '  '], ['', 'Gemini 4']):
+            with self.subTest(keywords=keywords):
+                post = self.edited(caption=['An unrelated first line', 'Comment MODEL'], seo_keywords=keywords)
+                self.assertEqual(post_problems(post), ['"seo_keywords" cannot hold a blank keyword: it would match any first line'])
+        self.assertEqual(post_problems(self.edited(seo_keywords=['Gemini 4'])), [])
+
     def test_a_dm_document_needs_a_title(self):
         doc = copy.deepcopy(self.post['dm_doc']); del doc['title']
         self.assertEqual(post_problems(self.edited(dm_doc=doc)), ['"dm_doc" needs a "title"'])
