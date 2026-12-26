@@ -54,7 +54,7 @@ def read_json(path: str) -> Any:
 def load_islands(path: str | None) -> list[Island] | None:
     """Read the islands file (a JSON list, or a .py file with ISL = [(a, b), ...], which is executed: use only your own) and return
     [(a, b, r0, r1), ...]: each source-time span widened outwards to the 0.04 s grid, and the reel time it starts and ends at, the spans
-    laid end to end from 0. None when no path is given (no jump cuts). ValueError when a span ends before it starts."""
+    laid end to end from 0. None when no path is given (no jump cuts). ValueError when a span ends before it starts or has a NaN or infinite time."""
     if not path: return None
     with open(path, encoding='utf-8') as f: src = f.read()
     if path.endswith('.json'): isl = json.loads(src)
@@ -64,6 +64,8 @@ def load_islands(path: str | None) -> list[Island] | None:
     for a, b in isl:
         # a swapped pair used to shift every later word to an earlier (even negative) reel time and still write a plan
         if b < a: raise ValueError(f'span ({a}, {b}) ends before it starts')
+        # Infinity (or 1e999) is valid JSON to Python's reader but not a time: it passed the check above and ended in an OverflowError in math.ceil
+        if not (math.isfinite(a) and math.isfinite(b)): raise ValueError(f'span ({a}, {b}) is not a pair of finite times')
         a2 = math.floor(a / 0.04 + 1e-6) * 0.04; b2 = math.ceil(b / 0.04 - 1e-6) * 0.04
         out.append((a2, b2, t, t + (b2 - a2))); t += b2 - a2
     return out

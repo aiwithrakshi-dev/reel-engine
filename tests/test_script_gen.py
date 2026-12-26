@@ -74,6 +74,11 @@ class Islands(TempDir):
         with self.assertRaisesRegex(ValueError, r'span \(7, 5\) ends before it starts'):
             load_islands(self.path('isl.json', '[[0, 2], [7, 5], [8, 9]]'))
 
+    def test_a_span_with_a_nan_or_infinite_time_is_refused_not_an_overflow(self):
+        for text in ('[[0, Infinity]]', '[[0, 1e999]]', '[[NaN, 2]]', '[[0, NaN]]', '[[-Infinity, 2]]'):
+            with self.subTest(text), self.assertRaisesRegex(ValueError, r'is not a pair of finite times'):
+                load_islands(self.path('isl.json', text))
+
     def test_no_islands_file(self):
         self.assertIsNone(load_islands(None))
         self.assertIsNone(load_islands(''))
@@ -799,7 +804,7 @@ class Main(TempDir):
         self.assertEqual(code, 2); self.assertIn(f'--islands {gone}: cannot read it', err)
         for name, text, said in (('isl.py', 'x = 1\n', 'defines no ISL'), ('isl.json', 'not json', 'is not a valid islands file'),
                                  ('isl2.json', '[[1]]', 'is not a valid islands file'), ('isl2.py', 'ISL = [(0, "a")]\n', 'is not a valid islands file'),
-                                 ('isl3.py', 'ISL = [(0\n', 'is not a valid islands file')):
+                                 ('isl3.py', 'ISL = [(0\n', 'is not a valid islands file'), ('isl4.json', '[[0, Infinity]]', 'is not a pair of finite times')):
             with self.subTest(name, text=text):
                 path = self.path(name, text)
                 code, _, err = self.run_main('--words', words, '--islands', path)
