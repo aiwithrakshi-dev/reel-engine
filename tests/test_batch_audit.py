@@ -136,10 +136,6 @@ class LastLine(unittest.TestCase):
         self.assertEqual(last_line(self.done(code=3)), 'exit 3')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class MissingTools(unittest.TestCase):
     """The script itself, run on a reel folder with a PATH that holds no ffprobe or ffmpeg: the audit stops before any slow step
     (it used to be a FileNotFoundError traceback after qc_audit.py had run)."""
@@ -213,3 +209,7 @@ class JobFieldShapes(unittest.TestCase):
     def test_good_words_and_hook_get_past_these_checks(self):
         r, _ = self.run_job()      # the stand-in reel.mp4 is not a video, so the audit goes on to fail later, in a tool, not in these checks
         self.assertNotIn('must be the name of the opening hook', r.stderr); self.assertNotIn('"words" must be a list', r.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()
