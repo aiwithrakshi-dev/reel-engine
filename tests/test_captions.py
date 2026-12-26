@@ -82,6 +82,35 @@ class ChunkWords(unittest.TestCase):
         chunks = chunk_words([('Hello', 0.0, 0.2), ('  ', 0.2, 0.3), ('there', 0.3, 0.5)])
         self.assertEqual([c['text'] for c in chunks], ['Hello there'])
 
+    # where exactly a line breaks: the limits are "at most 5 words", "at most 30 characters" and "a pause of 0.25 s or more"
+    def test_a_line_of_exactly_30_characters_stays_whole_and_31_breaks(self):
+        self.assertEqual([c['text'] for c in chunk_words(even(['a' * 14, 'b' * 15]))], ['a' * 14 + ' ' + 'b' * 15])
+        self.assertEqual([c['text'] for c in chunk_words(even(['a' * 14, 'b' * 16]))], ['a' * 14, 'b' * 16])
+
+    def test_a_line_of_exactly_5_words_stays_whole_and_the_sixth_word_starts_the_next(self):
+        five = ['one', 'two', 'three', 'four', 'five']
+        self.assertEqual([c['text'] for c in chunk_words(even(five))], ['one two three four five'])
+        self.assertEqual([c['text'] for c in chunk_words(even(five + ['six']))], ['one two three four five', 'six'])
+
+    def test_a_pause_of_exactly_gap_breaks_the_line_and_a_shorter_one_does_not(self):
+        self.assertEqual([c['text'] for c in chunk_words([('one', 0.0, 0.25), ('two', 0.5, 0.75)])], ['one', 'two'])      # 0.25 s: both are exact in binary
+        self.assertEqual([c['text'] for c in chunk_words([('one', 0.0, 0.25), ('two', 0.49, 0.75)])], ['one two'])         # 0.24 s
+        self.assertEqual([c['text'] for c in chunk_words([('one', 0.0, 0.25), ('two', 0.75, 1.0)], gap=0.5)], ['one', 'two'])
+
+    def test_a_number_at_the_end_of_a_full_line_goes_down_with_the_word_it_belongs_to(self):
+        self.assertEqual([c['text'] for c in chunk_words(even(['We', 'pay', '$5', 'dollars']), max_words=3)], ['We pay', '$5 dollars'])
+        self.assertEqual([c['text'] for c in chunk_words(even(['It', 'costs', 'about', '5', 'dollars', 'per', 'month', 'now']))],
+                         ['It costs about 5 dollars', 'per month now'])
+
+    def test_two_capitalised_words_such_as_a_product_name_are_not_split_over_two_lines(self):
+        self.assertEqual([c['text'] for c in chunk_words(even(['Open', 'Android', 'Studio', 'now', 'please', 'today']), max_words=2)],
+                         ['Open', 'Android Studio', 'now please', 'today'])
+
+    def test_a_function_word_is_not_carried_over_when_it_is_the_only_word_on_the_line_or_a_pause_ends_the_line(self):
+        self.assertEqual([c['text'] for c in chunk_words(even(['the', 'Android', 'Studio']), max_words=1)], ['the', 'Android', 'Studio'])
+        self.assertEqual([c['text'] for c in chunk_words([('one', 0.0, 0.2), ('two', 0.2, 0.4), ('the', 0.4, 0.6), ('big', 0.9, 1.1)])],
+                         ['one two the', 'big'])      # a real pause is a natural place to break, even after "the"
+
 
 class PhrasesToChunks(unittest.TestCase):
     PHRASE = ('ಕ್ಲಿಂಗ್ 4.0', 'Kling 4.0 makes one 30 second video in a single take', 10.0, 14.0)
@@ -116,6 +145,26 @@ class Glossary(unittest.TestCase):
     def test_only_whole_words_are_replaced(self):
         chunks = apply_glossary(chunk_words(even(['Junior', 'devs'])), self.glossary)
         self.assertEqual(chunks[0]['text'], 'Junior devs')
+
+    def test_a_word_replaced_one_for_one_keeps_its_own_start_and_end(self):
+        chunk = chunk_words([('I', 0.0, 0.1), ('use', 0.1, 0.3), ('Cling', 0.3, 0.9), ('now', 0.9, 1.0)])
+        fixed = apply_glossary(chunk, {'cling': 'Kling'})[0]
+        self.assertEqual(fixed['words'], [('I', 0.0, 0.1), ('use', 0.1, 0.3), ('Kling', 0.3, 0.9), ('now', 0.9, 1.0)])   # timings are not spread over the chunk
+        self.assertEqual(fixed['text'], 'I use Kling now')
+
+    def test_the_match_ignores_case_and_the_glossary_spelling_wins(self):
+        fixed = apply_glossary(chunk_words(even(['I', 'use', 'CLING', 'now'])), {'Cling': 'Kling'})[0]
+        self.assertEqual(fixed['text'], 'I use Kling now')
+
+    def test_the_longest_key_is_tried_first_so_a_phrase_beats_the_word_inside_it(self):
+        words = [('I', 0.0, 0.1), ('use', 0.1, 0.3), ('Juni', 0.3, 0.6), ('AI', 0.6, 0.9)]
+        self.assertEqual(apply_glossary(chunk_words(words), {'juni': 'Junie', 'juni ai': 'JuniAI'})[0]['text'], 'I use JuniAI')
+        self.assertEqual(apply_glossary(chunk_words(words), {'juni': 'Junie'})[0]['text'], 'I use Junie AI')
+
+    def test_a_chunk_with_no_match_is_left_exactly_as_it_was(self):
+        chunk = chunk_words(even(['nothing', 'to', 'fix']))
+        before = json.dumps(chunk)
+        self.assertEqual(json.dumps(apply_glossary(chunk, {'cling': 'Kling'})), before)
 
 
 class Srt(unittest.TestCase):
