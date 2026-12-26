@@ -225,6 +225,13 @@ class WriteContext(unittest.TestCase):
         self.assertEqual(rows[1], '| 2026-11-29 | Plain title |  | 1 | `neg_flash` |  |')   # an ordinary reel is written exactly as before
         self.assertEqual(len(rows), 2)
 
+    def test_a_reel_logged_with_no_hook_has_an_empty_hook_cell_not_the_word_none(self):
+        self.log([self.reel(0, hook=None), self.reel(1, hook=''), self.reel(2)])
+        rows = [l for l in self.context().splitlines() if l.startswith('| 2026-11-')]
+        self.assertEqual(rows[0], '| 2026-11-30 | Reel 0 |  | 1 |  |  |')
+        self.assertEqual(rows[1], '| 2026-11-29 | Reel 1 |  | 1 |  |  |')
+        self.assertIn('`neg_flash`', rows[2])
+
     def test_the_hooks_of_the_last_five_reels_are_listed_as_blocked(self):
         self.log([self.reel(n, hook=h) for n, h in enumerate(['a_hook', 'b_hook', 'c_hook', 'd_hook', 'e_hook', 'f_hook'])])
         line = next(l for l in self.context().splitlines() if l.startswith('- Blocked hooks'))

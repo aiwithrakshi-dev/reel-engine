@@ -102,8 +102,8 @@ def write_context() -> str:
     except Exception: pass
     L += ['', '## Recent reels (newest first)', '| date | title | brand | template | hook | Drive |', '|---|---|---|---|---|---|']
     for r in reels[:15]:
-        link = (r.get('drive') or {}).get('folder') or ''
-        L.append(f"| {cell(r.get('date'))} | {cell(r.get('title'))} | {cell(r.get('brand') or '')} | {cell(r.get('template') or '')} | `{cell(r.get('hook'))}` | {cell(link)} |")
+        link = (r.get('drive') or {}).get('folder') or ''; h = r.get('hook')   # a reel logged with no hook (null) showed as `None`, which reads as a hook name
+        L.append(f"| {cell(r.get('date'))} | {cell(r.get('title'))} | {cell(r.get('brand') or '')} | {cell(r.get('template') or '')} | {f'`{cell(h)}`' if h else ''} | {cell(link)} |")
     L += ['', '## Next reel', f"- Blocked hooks (last 5): {', '.join(f'`{h}`' for h in s['blocked_hooks']) or 'none'}",
           f"- Least-used templates lately: {', '.join(f'/temp-{t}' for t in s['templates'])}",
           f"- Free hooks: {', '.join(f'`{h}`' for h in s['hooks'])} (run `tools/memory.py suggest --energy high|medium|calm`)", '',
