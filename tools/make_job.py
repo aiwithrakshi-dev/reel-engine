@@ -8,6 +8,7 @@ plan.json: {template, hook, music, title, word_fix: {"index": "text"}, glossary,
             punch_scale (default 1.06), music_db (default -29), caption_px (default 50)}
 Computes: face zone in reel px (incl. the punch-in growth), dy, punch cut list, headline 'until' + type-on speed
 (so every word is typed >= 0.25 s before the next beat), reel duration (VO end + 0.82 s hard ending), end hit.
+job.json holds aroll and vo as full paths, so <reel_dir> may be given relative (the audit tools read the job from inside the folder).
 """
 from __future__ import annotations
 import sys, os, json, math
@@ -104,12 +105,15 @@ for h in heads:
     room = (nxt - 0.25 - h['big_t']) * 30          # 30-fps frames available to type it
     h['step'] = round(max(0.4, min(1.0, (room - 2) / max(1, n - 1))), 3)
     if h['big_t'] > nxt - 0.3: raise SystemExit(f"headline {h['big']}: big_t {h['big_t']} too close to the next beat {nxt}")
+# aroll and vo are written as full paths: audio_audit.py, remix_audio.py and batch_audit.py read a relative job path from inside the reel folder, so
+# `make_job.py reel1 plan.json` used to leave "reel1/vo.wav", which they looked for in reel1/reel1/
+rda = os.path.abspath(rd)
 job = dict(template=plan.get('template', 1), hook=plan['hook'], title=plan.get('title', ''),
-           aroll=os.path.join(rd, 'aroll_tight.mp4'), src_fps=prep['fps'], duration=dur, dy=dy,
+           aroll=os.path.join(rda, 'aroll_tight.mp4'), src_fps=prep['fps'], duration=dur, dy=dy,
            face=dict(cap_top=f['cap_top'] + dy - grow, chin=f['chin'] + dy + grow, x0=f['x0'] - growx, x1=f['x1'] + growx),
            face_src_c=prep['face_src_c'], punch=cuts, punch_scale=scale,
            words=words, glossary=plan.get('glossary', {}), headlines=heads, scenes=plan.get('scenes', []),
-           vo=os.path.join(rd, 'vo.wav'), music=plan['music'], music_db=plan.get('music_db', -29),
+           vo=os.path.join(rda, 'vo.wav'), music=plan['music'], music_db=plan.get('music_db', -29),
            sfx=plan.get('sfx', {}), end_hit=round(vo_end + 0.28, 3), caption_px=plan.get('caption_px', 50))
 with open(os.path.join(rd, 'job.json'), 'w') as f: json.dump(job, f, indent=1)
 print('job', rd, 'dur', dur, 'dy', dy, 'cap_top', job['face']['cap_top'], 'chin', job['face']['chin'], 'cuts', len(cuts),

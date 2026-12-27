@@ -77,6 +77,14 @@ class GoodPlan(Base):
         self.assertEqual(self.job_['title'], 'Android Studio ಹಲೋ'); self.assertEqual(self.job_['sfx'], {})
         self.assertEqual(self.job_['aroll'], os.path.join(self.rd, 'aroll_tight.mp4')); self.assertEqual(self.job_['vo'], os.path.join(self.rd, 'vo.wav'))
 
+    def test_a_reel_folder_given_as_a_relative_path_gets_full_paths_for_the_aroll_and_the_voice(self):
+        """audio_audit.py, remix_audio.py and batch_audit.py work from inside the reel folder, so "reel/vo.wav" (what a relative folder gave) is not found there."""
+        parent, name = os.path.split(self.rd)
+        r = subprocess.run([sys.executable, SCRIPT, name, self.plan_path], capture_output=True, text=True, encoding='utf-8', cwd=parent)
+        self.assertEqual(r.returncode, 0, r.stderr); j = self.job()
+        self.assertEqual((j['aroll'], j['vo']), (os.path.join(os.path.abspath(self.rd), 'aroll_tight.mp4'), os.path.join(os.path.abspath(self.rd), 'vo.wav')))
+        self.assertTrue(os.path.isabs(j['aroll']) and os.path.isabs(j['vo'])); self.assertIn('job ' + name + ' ', r.stdout)   # the summary line still says the folder as it was typed
+
     def test_the_summary_line_counts_what_was_built(self):
         self.assertIn('dur 4.82 dy 70', self.r.stdout); self.assertIn('cuts 2 heads 2 scenes 1', self.r.stdout)
 
