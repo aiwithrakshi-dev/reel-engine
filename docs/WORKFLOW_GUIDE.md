@@ -76,11 +76,16 @@ Options that are not in the commands above (`-h` lists every option of a tool):
 | `script_gen.py` | `--business` | Uses the business music bed whatever the energy |
 | `script_gen.py` | `--hook-log FILE` | The `hook_log.md` that the last 5 hooks are read from (default: the one in `skill/aiwithrakshith-kinetic-reel-editor/references/`) |
 | `script_gen.py` | `--caption-style karaoke\|chip` | The caption style written into every chunk (default `karaoke`) |
+| `script_gen.py` | `--lang kn`, `--phrases FILE` | A Kannada video: the plan is built from `phrases.json` (`[[kannada, english, start, end], ...]`, source seconds) instead of `--words`; use it with `--brand kannada`. Each phrase becomes English caption chunks timed to its Kannada span, and the headline label comes from the Kannada phrase |
+| `script_gen.py` | `--glossary FILE` | JSON of verified spellings, `{"Juni": "Junie"}`, applied to the captions before the plan is drawn |
+| `script_gen.py` | `--interactive` | Walks the headlines in the terminal: Enter keeps one, a new BIG WORD or `label \| BIG WORD` replaces it, `-` drops it. It needs a terminal: if the input ends, the run stops before anything is written |
 | `reel_package.py` | `--template N` | The template number (1-16) when there is no `--job` |
+| `reel_package.py` | `--caption FILE`, `--qc FILE` | The Instagram caption text file (needed unless `--post` is given), and `qc_report.md`, which is copied into the package and whose table goes into the timeline Doc |
 | `log_delivery.py` | `--notes "<text>"` | Free text added to the notes of the `hook_log.md` row and of the content log |
 | `log_delivery.py` | `--energy high\|medium\|calm` | The topic-energy column of the `hook_log.md` row (default `high`) |
 | `log_delivery.py` | `--brand NAME` | The brand column of the `hook_log.md` row and of the content log (default `aiwithrakshith.global`) |
 | `hook_preview.py` | `--seg 66` | Frames drawn per hook (66 = 1.1 s at 60 fps) |
+| `hook_preview.py` | `--start 0.25`, `--face 540,760` | The second of the reel where the background frames start, and the face centre X,Y in pixels on the 1080×1920 frame. Only `zoom_punch`, `halftone_iris`, `letterbox_open` and `face_punch` aim at the face, so give the real face position before judging those four |
 | `magnific_library.py build` | `--sleep 0.5`, `--allow-ai` | Seconds to wait after each download; also download AI-generated stock (skipped by default) |
 | `magnific_library.py upload` | `--max-mb 25` | Splits a theme into several ZIPs so none is larger than this many MB |
 
