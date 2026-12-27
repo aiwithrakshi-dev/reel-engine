@@ -36,10 +36,12 @@ def label(img: np.ndarray, text: str) -> np.ndarray:
     d.text((80, 1735), text, font=f, fill=(255, 255, 255)); return np.asarray(im)
 
 def xy(s: str) -> tuple[int, int]:
-    """argparse type for --face: "X,Y" in pixels as an (x, y) tuple of ints. Anything else (such as "530x840", "530" or
-    "530,840,1") is an argparse error up front, before ffmpeg starts writing --out."""
+    """argparse type for --face: "X,Y" in pixels on the 1080x1920 frame, as an (x, y) tuple of ints. Anything else (such as "530x840", "530"
+    or "530,840,1") is an argparse error up front, before ffmpeg starts writing --out, and so is a centre outside the frame ("5300,840"
+    drew every hook around a point nobody could see and still wrote a preview)."""
     try: x, y = (int(v) for v in s.split(','))
     except ValueError: raise argparse.ArgumentTypeError(f'{s!r} is not a face centre in pixels, X,Y (e.g. 540,760)')
+    if not (0 <= x < W and 0 <= y < H): raise argparse.ArgumentTypeError(f'{s!r} is outside the {W}x{H} frame: X is 0-{W - 1} and Y is 0-{H - 1} (e.g. 540,760)')
     return x, y
 
 

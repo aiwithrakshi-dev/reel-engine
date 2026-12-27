@@ -57,6 +57,13 @@ class FaceCentre(unittest.TestCase):
             with self.assertRaises(argparse.ArgumentTypeError, msg=bad):
                 hp.xy(bad)
 
+    def test_a_centre_outside_the_frame_is_rejected_and_the_edges_are_not(self):
+        for bad in ('5300,840', '530,8400', '-1,840', '530,-1', '1080,840', '530,1920'):
+            with self.assertRaises(argparse.ArgumentTypeError, msg=bad) as cm:
+                hp.xy(bad)
+            self.assertIn('outside the 1080x1920 frame', str(cm.exception), bad)
+        self.assertEqual(hp.xy('1079,1919'), (1079, 1919))
+
     def test_the_message_quotes_the_value_and_shows_an_example(self):
         with self.assertRaises(argparse.ArgumentTypeError) as cm:
             hp.xy('530x840')
