@@ -278,6 +278,22 @@ class MainSheets(unittest.TestCase):
             self.assertNotIn('WARNING', self.run_main(tmp, 5, '--cols', '2', '--rows', '2')[1])   # the same two sheets, rewritten
             self.assertNotIn('WARNING', self.run_main(tmp, 12, '--cols', '2', '--rows', '2')[1])  # more sheets than before
 
+    def test_a_sheet_of_more_than_max_tiles_is_refused_before_anything_is_allocated(self):
+        """--cols 1000 --rows 1000 used to build a 180000 x 340000 px image (the run was killed for lack of memory): now an argparse error (exit 2)."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sz.Image, 'new', side_effect=AssertionError('a sheet was allocated')):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code, _ = self.run_main(tmp, 1, '--cols', '1000', '--rows', '1000')
+            self.assertEqual(code, 2)
+            self.assertIn('--cols 1000 x --rows 1000 is 1000000 frames on one sheet: at most 1000', err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(tmp, 'sheets')))   # refused before the --out folder is made
+
+    def test_a_sheet_of_exactly_max_tiles_is_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _ = self.run_main(tmp, 1, '--cols', '40', '--rows', str(sz.MAX_TILES // 40))   # 40 x 25 = 1000 tiles, one frame to draw
+            self.assertIsNone(code)
+            self.assertEqual(self.sheets(tmp), ['safe_zone_sheet_00.png'])
+
     def test_a_video_that_is_not_1080_by_1920_is_warned_about_but_still_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
             code, out = self.run_main(tmp, 1, size=(720, 1280))

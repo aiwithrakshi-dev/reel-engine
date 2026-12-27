@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 W, H = 1080, 1920
 SAFE = (65, 270, 960, 1250)      # x0, y0, x1, y1  (Meta Reels margins + right action rail)
 GRID = (0, 240, 1080, 1680)      # 3:4 profile-grid centre crop
+MAX_TILES = 1000                 # --cols x --rows ceiling: 1000 tiles of 180 x 340 px are a 61-megapixel sheet (about 180 MB in memory)
 
 
 def probe(path: str) -> dict[str, Any]:
@@ -97,6 +98,9 @@ def main() -> None:
     ap.add_argument("--cols", type=above_zero(int), default=12, help="frames per row on each contact sheet (default 12)")
     ap.add_argument("--rows", type=above_zero(int), default=6, help="rows of frames on each contact sheet (default 6)")
     a = ap.parse_args()
+    # one sheet is built in memory before it is saved: --cols 1000 --rows 1000 asked for a 180000 x 340000 px image and the run was killed for lack of memory
+    if a.cols * a.rows > MAX_TILES:
+        ap.error(f"--cols {a.cols} x --rows {a.rows} is {a.cols * a.rows} frames on one sheet: at most {MAX_TILES} (the default is 12 x 6 = 72); more sheets are written for a longer video")
     info = probe(a.video)   # before the folder is made, so a video that cannot be read leaves no empty folder behind
     try:
         os.makedirs(a.out, exist_ok=True)
