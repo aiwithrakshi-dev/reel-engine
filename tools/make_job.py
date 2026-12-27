@@ -71,6 +71,15 @@ if isnum(plan.get('punch_scale')) and plan['punch_scale'] < 1: bad.append(f"punc
 if isnum(plan.get('caption_px')) and plan['caption_px'] <= 0: bad.append(f"caption_px is {plan['caption_px']:g}: the caption size in pixels must be more than 0")
 bad += [f'headlines[{i}].{k} is not text' for i, h in enumerate(plan.get('headlines', [])) for k in ('label', 'big') if k in h and not isinstance(h[k], str)]
 bad += [f'word_fix "{k}" is not text' for k, v in plan.get('word_fix', {}).items() if not isinstance(v, str)]
+# hook, music and title are copied into job.json as they are: a number or list was a KeyError / TypeError at render time, in the audit or in the delivery log, far from this file
+# (a null title is fine: log_delivery falls back to the folder name)
+bad += [f'{k} is not text' for k in ('hook', 'music') if k in plan and not isinstance(plan[k], str)]
+if plan.get('title') is not None and not isinstance(plan['title'], str): bad.append('title is not text')
+# the glossary may be null, an object of spellings or the path of a JSON file that holds one (fix_words takes all three); sfx maps a sound name to a file
+if plan.get('glossary') is not None and not (isinstance(plan['glossary'], str) or (isinstance(plan['glossary'], dict) and all(isinstance(v, str) for v in plan['glossary'].values()))):
+    bad.append('glossary must be an object of spellings, {"Juni": "Junie"}, or the path of a JSON file that holds one')
+if 'sfx' in plan and not (isinstance(plan['sfx'], dict) and all(isinstance(v, str) for v in plan['sfx'].values())):
+    bad.append('sfx must be an object that maps a sound name to a file path, {"impact": "/path/impact.mp3"}')
 # the renderer does int(job['template']): a number that is no template, or "/temp-3", was written into job.json and failed at render time
 try: known = int(plan.get('template', 1)) in TEMPLATES
 except (TypeError, ValueError): known = False

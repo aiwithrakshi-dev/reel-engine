@@ -189,6 +189,31 @@ class PlanProblems(Base):
             with self.subTest(template=bad):
                 self.fails(f'template must be a number from 1 to 16 (got {bad!r})', plan=dict(PLAN, template=bad))
 
+    def test_hook_music_and_title_must_be_text(self):
+        for key in ('hook', 'music', 'title'):
+            for value in (5, ['a'], {'a': 1}, True) + (() if key == 'title' else (None,)):
+                with self.subTest(key=key, value=value):
+                    self.fails(f'{key} is not text', plan=dict(PLAN, **{key: value}))
+
+    def test_a_null_title_is_allowed_because_log_delivery_falls_back_to_the_folder_name(self):
+        self.write('plan.json', dict(PLAN, title=None)); self.assertEqual(self.run_script().returncode, 0); self.assertIsNone(self.job()['title'])
+
+    def test_glossary_is_an_object_of_text_spellings_or_a_path(self):
+        for glossary in ([1], 5, True, {'Juni': 5}, {'Juni': None}):
+            with self.subTest(glossary=glossary):
+                self.fails('glossary must be an object of spellings', plan=dict(PLAN, glossary=glossary))
+        for glossary in ({'Juni': 'Junie'}, {}, 'glossary.json', None):   # null is fix_words' "no glossary"
+            with self.subTest(good=glossary):
+                self.write('plan.json', dict(PLAN, glossary=glossary)); r = self.run_script()
+                self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(self.job()['glossary'], glossary)
+
+    def test_sfx_maps_names_to_text_paths(self):
+        for sfx in (['impact'], 'impact.mp3', None, {'impact': 3}, {'impact': None}):
+            with self.subTest(sfx=sfx):
+                self.fails('sfx must be an object that maps a sound name to a file path', plan=dict(PLAN, sfx=sfx))
+        self.write('plan.json', dict(PLAN, sfx={'impact': '/p/impact.mp3'})); self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.job()['sfx'], {'impact': '/p/impact.mp3'})
+
     def test_headline_text_must_be_text(self):
         self.fails('headlines[0].label is not text', 'headlines[0].big is not text', plan=dict(PLAN, headlines=[dict(PLAN['headlines'][0], label=1, big=None)]))
 
