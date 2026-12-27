@@ -50,8 +50,15 @@ except (OSError, ValueError) as e: sys.exit(f"{os.path.join(rd, 'job.json')}: th
 if not (isinstance(job_words, list) and all(isinstance(w, (list, tuple)) and len(w) == 3 and isinstance(w[0], str)
                                            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in w[1:]) for w in job_words)):
     sys.exit(f"{os.path.join(rd, 'job.json')}: \"words\" must be a list of [text, start, end] rows (or the path of a JSON file holding one): nothing was audited")
+# the glossary gets the same treatment as the words: a missing file was a FileNotFoundError, a list a "'list' object has no attribute 'items'" and a
+# non-text spelling a TypeError (once a word matched it), all as tracebacks from fix_words after the qc/ folder had been made
+gl = job.get('glossary')
+try: job_glossary = read_json(in_reel(gl)) if isinstance(gl, str) else gl
+except (OSError, ValueError) as e: sys.exit(f"{os.path.join(rd, 'job.json')}: the glossary file {gl} cannot be read ({e}): nothing was audited")
+if not (job_glossary is None or (isinstance(job_glossary, dict) and all(isinstance(v, str) for v in job_glossary.values()))):
+    sys.exit(f"{os.path.join(rd, 'job.json')}: \"glossary\" must be one object of verified spellings, like {{\"Juni\": \"Junie\"}} (or the path of a JSON file holding one): nothing was audited")
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
-words = fix_words([tuple(w) for w in job_words], in_reel(job.get('glossary')))
+words = fix_words([tuple(w) for w in job_words], job_glossary)
 chunks = chunk_words(words, max_words=7, max_chars=30)
 def ts(x: float) -> str:
     """`x` seconds as an SRT time HH:MM:SS,mmm. It rounds to whole milliseconds first: formatting the seconds as a float turned 59.9996 into

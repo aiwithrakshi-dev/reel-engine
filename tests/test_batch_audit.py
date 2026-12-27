@@ -206,6 +206,33 @@ class JobFieldShapes(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), tmp.name], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1); self.assertIn('"words" must be a list of [text, start, end] rows', r.stderr)
 
+    GLOSSARY_SAID = '"glossary" must be one object of verified spellings'
+
+    def test_a_glossary_that_is_not_an_object_of_text_spellings_is_refused(self):
+        for glossary in ([1, 2], 5, True, {'Juni': 5}, {'Juni': None}, {'Juni': ['Junie']}):
+            with self.subTest(glossary=glossary):
+                r, d = self.run_job(glossary=glossary)
+                self.assertEqual(r.returncode, 1)
+                self.assertEqual(r.stderr.strip(), f'{d}/job.json: {self.GLOSSARY_SAID}, like {{"Juni": "Junie"}} (or the path of a JSON file holding one): nothing was audited')
+                self.assertFalse(os.path.exists(os.path.join(d, 'qc')))
+
+    def test_a_glossary_file_that_is_missing_or_not_json_or_the_wrong_shape_is_named_in_one_line(self):
+        for text, said in ((None, 'the glossary file g.json cannot be read'), ('{oops', 'the glossary file g.json cannot be read'), ('["Juni"]', self.GLOSSARY_SAID)):
+            with self.subTest(text=text):
+                tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+                if text is not None:
+                    with open(os.path.join(tmp.name, 'g.json'), 'w', encoding='utf-8') as f: f.write(text)
+                with open(os.path.join(tmp.name, 'job.json'), 'w', encoding='utf-8') as f:
+                    json.dump({'words': [['hello', 0.0, 0.4]], 'hook': 'zoom_punch', 'scenes': [], 'face': self.FACE, 'glossary': 'g.json'}, f)
+                with open(os.path.join(tmp.name, 'reel.mp4'), 'wb') as f: f.write(b'x')
+                r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), tmp.name], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 1); self.assertIn(said, r.stderr); self.assertNotIn('Traceback', r.stderr)
+                self.assertFalse(os.path.exists(os.path.join(tmp.name, 'qc')))
+
+    def test_a_good_glossary_object_gets_past_the_check(self):
+        r, _ = self.run_job(glossary={'Juni': 'Junie'})
+        self.assertNotIn(self.GLOSSARY_SAID, r.stderr); self.assertNotIn('Traceback', r.stderr)
+
     def test_good_words_and_hook_get_past_these_checks(self):
         r, _ = self.run_job()      # the stand-in reel.mp4 is not a video, so the audit goes on to fail later, in a tool, not in these checks
         self.assertNotIn('must be the name of the opening hook', r.stderr); self.assertNotIn('"words" must be a list', r.stderr)
