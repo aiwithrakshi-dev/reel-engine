@@ -10,7 +10,7 @@ Checks: 1080x1920 · 60 fps (r_frame_rate 60/1, frames ≈ 60 × duration) · H.
 chars per line (SRT; the cue times are not checked) · cover inside the 3:4 grid crop · optional safe-zone contact sheets at 12 fps.
 """
 from __future__ import annotations
-import argparse, json, os, re, subprocess, sys
+import argparse, json, math, os, re, subprocess, sys
 from collections.abc import Iterable
 from typing import Any
 
@@ -61,12 +61,15 @@ def tlog_holds(paths: Iterable[str], fps: float = 30) -> list[tuple[str, float]]
 
 def tlog_problem(path: str) -> str | None:
     """Why the file at `path` is not a .tlog.json the render script wrote (not JSON, not UTF-8, not an object of entries with
-    text, start, full and last), or None when tlog_holds can read it. Run before the slow checks: another JSON file given
+    text, start, full and last, with finite frame numbers), or None when tlog_holds can read it. Run before the slow checks: another JSON file given
     as --tlog used to end in a KeyError or TypeError traceback after the loudness pass."""
-    try: tlog_holds([path])
+    try: rows = tlog_holds([path])
     except ValueError as e: return f'not valid JSON in UTF-8 ({e})'
     except KeyError as e: return f'an entry has no {e.args[0]!r} (the render script writes text, start, full and last for each headline)'
     except (TypeError, AttributeError): return 'not an object of headline entries (text, start, full, last), as the render script writes it (<video>.tlog.json)'
+    # json.load accepts NaN and Infinity: such a frame number made the hold nan or inf, which is never < 0.25, so the headline passed unchecked
+    for text, hold in rows:
+        if not math.isfinite(hold): return f'the frame numbers of the headline {text!r} are not finite (start, full, last and gone must be frame counts, not NaN or Infinity)'
     return None
 
 

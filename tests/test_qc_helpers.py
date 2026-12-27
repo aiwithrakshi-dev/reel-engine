@@ -51,6 +51,15 @@ class TlogProblem(TempFiles):
         with os.fdopen(fd, 'wb') as f: f.write(b'\xff\xfe{}')
         self.assertIn('not valid JSON in UTF-8', qc_audit.tlog_problem(path))
 
+    def test_a_nan_or_infinite_frame_number_is_a_reason_not_a_pass(self):
+        # json.load reads NaN and Infinity: the hold became nan or inf, and neither is < 0.25, so the headline was never flagged
+        for field, value in (('last', 'NaN'), ('full', 'NaN'), ('last', 'Infinity'), ('last', '-Infinity'), ('gone', 'NaN'), ('gone', 'Infinity')):
+            entry = {'text': 'ANDROID', 'start': 0, 'full': 10, 'last': 40, 'gone': None if field == 'last' else 30, field: '@'}   # 'last' only sets the hold when there is no 'gone'
+            text = json.dumps({'h1': entry}).replace('"@"', value)
+            with self.subTest(field=field, value=value):
+                why = qc_audit.tlog_problem(self.write(text, '.tlog.json'))
+                self.assertIn("the frame numbers of the headline 'ANDROID' are not finite", why)
+
 
 class TlogHolds(TempFiles):
     """A tlog entry is {text, start, full, last, gone} in 30-fps frames (render_day4_60.py's word_on)."""
@@ -366,7 +375,8 @@ class MainInputs(TempFiles):
     def test_a_tlog_that_is_not_a_tlog_stops_before_any_check_and_is_named(self):
         for text, said in (('{"a": 1}', 'not an object of headline entries'), ('[]', 'not an object of headline entries'),
                            ('{"segments": []}', "an entry has no 'start'"), ('not json', 'not valid JSON in UTF-8'),
-                           ('{"h1": {"text": "A", "full": 3, "last": 4}}', "an entry has no 'start'")):
+                           ('{"h1": {"text": "A", "full": 3, "last": 4}}', "an entry has no 'start'"),
+                           ('{"h1": {"text": "A", "start": 0, "full": 3, "last": NaN}}', "the frame numbers of the headline 'A' are not finite")):
             with self.subTest(text=text):
                 path = self.write(text, '.tlog.json'); code, err = self.run_main('--tlog', path)
                 self.assertEqual(code, 2); self.assertIn(f'--tlog {path}: {said}', err)
