@@ -1,6 +1,6 @@
 """Tests for the offline parts of tools/magnific_library.py: the API error handling, the search endpoints, the AI-content
-filter, the manifest / index files, the `build` download loop (with search, api and fetch replaced by fakes), fetch() itself on an in-memory body and the ZIP splitting
-used for the Drive upload.
+filter, the manifest / index files, the `build` download loop (with search, api and fetch replaced by fakes), fetch() itself on an in-memory body, the ZIP splitting
+used for the Drive upload, and upload / pull / unpack against stand-ins for Drive (a library that goes up as ZIPs comes back in the layout the renderer reads).
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -9,7 +9,7 @@ No network, API key or Drive account is used: urllib's urlopen is replaced by a 
 and the library folder is a temporary one (the module's LIB / MANIFEST / INDEX are pointed at it for each test). The rules behind them are the
 module's own: only licensed downloads, a download cap that stops the run cleanly, and AI-generated stock skipped.
 """
-import argparse, contextlib, csv, io, json, os, subprocess, sys, tempfile, unittest, urllib.error, zipfile
+import argparse, contextlib, csv, glob, io, json, os, subprocess, sys, tempfile, types, unittest, urllib.error, zipfile
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -476,6 +476,150 @@ class PullNeedsGoogleLibraries(unittest.TestCase):
         with mock.patch.dict(sys.modules, blocked), self.assertRaises(SystemExit) as cm:
             ml.pull(argparse.Namespace(root=None))
         self.assertIn('needs the Google client libraries', str(cm.exception)); self.assertIn('pip install google-api-python-client', str(cm.exception))
+
+
+class UnpackAndPull(unittest.TestCase):
+    """unpack() and pull(): a library that goes up to Drive as ZIPs (zips()) must come back, on a new machine, in the layout build() writes and the
+    renderer reads: LIB/<type>s/<theme>/<file>, with an icon's 512 px PNG in LIB/icons_png512/<theme>/. Drive, the Google client library and the
+    download are stand-ins, so nothing is fetched."""
+    FOLDER = 'application/vnd.google-apps.folder'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.src = os.path.join(self.tmp.name, 'src'); self.lib = os.path.join(self.tmp.name, 'lib')
+        patcher = mock.patch.object(ml, 'LIB', self.src); patcher.start(); self.addCleanup(patcher.stop)
+
+    def write(self, rel, data=b'x'):
+        path = os.path.join(self.src, rel); os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f: f.write(data)
+
+    def tree(self, root):
+        return sorted(os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/') for d, _, fs in os.walk(root) for f in fs)
+
+    def make_library(self):
+        for rel in ('icons/ai/ai_1_a.svg', 'icons/ai/ai_2_b.svg', 'icons_png512/ai/ai_1_a.png', 'icons_png512/ai/ai_2_b.png',
+                    'vectors/tech-bg/tech_9_v.png', 'photos/desk/desk_3_p.jpg', 'videos/loops/loops_4_l.mp4'): self.write(rel, rel.encode())
+
+    def test_what_zips_packs_unpack_puts_back_where_build_wrote_it(self):
+        self.make_library(); want = self.tree(self.src)
+        made = ml.zips(); self.assertEqual(len(made), 4)
+        with mock.patch.object(ml, 'LIB', self.lib):
+            for zp in made: typ = os.path.basename(zp).split('_')[0]; ml.unpack(zp, typ)
+        got = self.tree(self.lib)
+        self.assertEqual(got, want)
+        with open(os.path.join(self.lib, 'icons_png512', 'ai', 'ai_2_b.png'), 'rb') as f: self.assertEqual(f.read(), b'icons_png512/ai/ai_2_b.png')
+
+    def test_a_pulled_icon_theme_lists_files_not_folders(self):
+        self.make_library(); made = ml.zips()
+        with mock.patch.object(ml, 'LIB', self.lib):
+            for zp in made: ml.unpack(zp, os.path.basename(zp).split('_')[0])
+        # assets.files() falls back to LIB/<kind>s/<theme>/*, and every entry of it has to be an icon, not an svg/ or png512/ folder
+        self.assertTrue(all(os.path.isfile(p) for p in glob.glob(os.path.join(self.lib, 'icons', 'ai', '*'))))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.lib, 'icons', 'ai'))), ['ai_1_a.svg', 'ai_2_b.svg'])
+
+    def test_a_member_of_another_shape_is_extracted_as_stored_and_cannot_leave_the_library(self):
+        zp = os.path.join(self.tmp.name, 'odd.zip')
+        with zipfile.ZipFile(zp, 'w') as z:
+            for name in ('README.txt', 'a/b/c/d.txt', '../evil.txt', 'ai/../x.svg', 'ai/svg/ok.svg'): z.writestr(name, name)
+        with mock.patch.object(ml, 'LIB', self.lib): ml.unpack(zp, 'icons')
+        self.assertIn('icons/README.txt', self.tree(self.lib)); self.assertIn('icons/a/b/c/d.txt', self.tree(self.lib)); self.assertIn('icons/ai/ok.svg', self.tree(self.lib))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, 'evil.txt')))
+        self.assertTrue(all(os.path.abspath(os.path.join(self.lib, p)).startswith(self.lib + os.sep) for p in self.tree(self.lib)))
+
+    def drive(self, tree, blobs, fail_first=False):
+        """Stand-ins for drive_publish, the Google download helper and drive_children: `tree` maps a folder id to its entries, `blobs` a file id to its
+        bytes. Returns the modules to put in sys.modules and the list of file ids asked for; with fail_first the first download dies half way."""
+        asked = []; state = {'fail': fail_first}
+        dp = types.ModuleType('drive_publish'); dp.FOLDER = self.FOLDER
+        dp.service = lambda: types.SimpleNamespace(files=lambda: types.SimpleNamespace(get_media=lambda fileId: asked.append(fileId) or fileId))
+        http = types.ModuleType('googleapiclient.http')
+        class Download:
+            def __init__(self, fh, req): self.fh, self.req = fh, req
+            def next_chunk(self):
+                self.fh.write(blobs[self.req][:3])
+                if state['fail']: state['fail'] = False; raise OSError('connection lost')
+                self.fh.write(blobs[self.req][3:]); return None, True
+        http.MediaIoBaseDownload = Download
+        pkg = types.ModuleType('googleapiclient'); pkg.http = http
+        return {'drive_publish': dp, 'googleapiclient': pkg, 'googleapiclient.http': http}, asked, (lambda svc, fid: iter(tree[fid]))
+
+    def zip_bytes(self, members):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z:
+            for name, data in members.items(): z.writestr(name, data)
+        return buf.getvalue()
+
+    def pull(self, tree, blobs, **kw):
+        modules, asked, children = self.drive(tree, blobs, **kw)
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(ml, 'LIB', self.lib), mock.patch.object(ml, 'drive_children', children), \
+             mock.patch.object(ml, '_load_json', lambda p: {'asset_library': {'id': 'ROOT'}}), contextlib.redirect_stdout(out):
+            try: ml.pull(argparse.Namespace(root=None)); error = None
+            except OSError as e: error = e
+        return asked, out.getvalue(), error
+
+    LIBRARY = {'ROOT': [{'id': 'f1', 'name': 'Icons', 'mimeType': FOLDER}, {'id': 'n1', 'name': 'notes.txt', 'mimeType': 'text/plain'},
+                        {'id': 'i1', 'name': 'Asset Index', 'mimeType': 'text/csv'}],
+               'f1': [{'id': 'z1', 'name': 'icons_ai_01.zip', 'mimeType': 'application/zip'}, {'id': 'p1', 'name': 'cover.png', 'mimeType': 'image/png'}]}
+
+    def blobs(self):
+        return {'z1': self.zip_bytes({'ai/svg/ai_1_a.svg': '<svg/>', 'ai/png512/ai_1_a.png': 'png'}), 'p1': b'PNGDATA', 'n1': b'x', 'i1': b'x'}
+
+    def test_pull_unpacks_each_zip_into_the_library_layout_and_keeps_the_zip(self):
+        asked, printed, error = self.pull(self.LIBRARY, self.blobs())
+        self.assertIsNone(error)
+        self.assertEqual(self.tree(self.lib), ['_drive/cover.png', '_drive/icons_ai_01.zip', 'icons/ai/ai_1_a.svg', 'icons_png512/ai/ai_1_a.png'])
+        self.assertEqual(asked, ['z1', 'p1']); self.assertEqual(printed.splitlines(), ['pulled icons_ai_01.zip', 'pulled cover.png'])   # notes.txt and the index are not assets
+
+    def test_a_second_pull_downloads_nothing_it_already_has(self):
+        self.pull(self.LIBRARY, self.blobs()); asked, printed, error = self.pull(self.LIBRARY, self.blobs())
+        self.assertEqual((asked, printed, error), ([], '', None))
+
+    def test_a_download_that_dies_half_way_leaves_no_file_under_the_final_name_and_the_next_pull_finishes_it(self):
+        asked, _, error = self.pull(self.LIBRARY, self.blobs(), fail_first=True)
+        self.assertIsInstance(error, OSError); self.assertFalse(os.path.exists(os.path.join(self.lib, '_drive', 'icons_ai_01.zip')))
+        self.assertFalse(os.path.exists(os.path.join(self.lib, 'icons')))              # and nothing was unpacked from the half file
+        asked, printed, error = self.pull(self.LIBRARY, self.blobs())
+        self.assertIsNone(error); self.assertIn('icons/ai/ai_1_a.svg', self.tree(self.lib)); self.assertIn('pulled icons_ai_01.zip', printed)
+
+    def test_a_type_name_without_an_s_gets_one(self):
+        lib = {'ROOT': [{'id': 'z2', 'name': 'photo_desk_01.zip', 'mimeType': 'application/zip'}]}
+        self.pull(lib, {'z2': self.zip_bytes({'desk/jpg/desk_3_p.jpg': 'jpg'})})
+        self.assertIn('photos/desk/desk_3_p.jpg', self.tree(self.lib))
+
+
+class Upload(unittest.TestCase):
+    """upload() with Drive replaced by a recorder: which Drive folder each ZIP and the index go to, and when the library folder is made."""
+    def run_upload(self, drive_index, found=None):
+        calls = []; found = found or {}
+        dp = types.ModuleType('drive_publish'); dp.FOLDER = 'FOLDER'; dp.service = lambda: 'SVC'
+        dp.find = lambda svc, name, parent, mime=None: calls.append(('find', name, parent)) or found.get(name)
+        dp.folder = lambda svc, name, parent: calls.append(('folder', name, parent)) or {'id': name + '-id'}
+        dp.upload = lambda svc, path, name, parent, mime, as_doc=False: calls.append(('upload', name, parent, mime, as_doc)) or {'name': name, 'webViewLink': 'LINK'}
+        sizes = []
+        def fake_zips(max_mb): sizes.append(max_mb); return ['/z/icons_ai_01.zip', '/z/vectors_tech-bg_01.zip']
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {'drive_publish': dp}), mock.patch.object(ml, 'zips', fake_zips), mock.patch.object(ml, 'index', lambda: '/z/asset_index.csv'), \
+             mock.patch.object(ml, '_load_json', lambda p: drive_index), contextlib.redirect_stdout(out):
+            ml.upload(argparse.Namespace(max_mb=3))
+        return calls, sizes, out.getvalue()
+
+    def test_zips_go_into_a_capitalised_folder_per_type_under_the_library_folder_named_in_drive_index(self):
+        calls, sizes, printed = self.run_upload({'asset_library': {'id': 'LIBID'}})
+        self.assertEqual(sizes, [3])                                                   # --max-mb reaches zips()
+        self.assertEqual(calls, [('folder', 'Icons', 'LIBID'), ('upload', 'icons_ai_01.zip', 'Icons-id', 'application/zip', False),
+                                 ('folder', 'Vectors', 'LIBID'), ('upload', 'vectors_tech-bg_01.zip', 'Vectors-id', 'application/zip', False),
+                                 ('upload', 'Asset Index', 'LIBID', 'text/csv', False)])
+        self.assertEqual(printed.splitlines(), ['up icons_ai_01.zip', 'up vectors_tech-bg_01.zip', 'index LINK'])
+
+    def test_without_a_library_folder_in_drive_index_it_is_made_under_editing_pack(self):
+        calls, _, _ = self.run_upload({}, found={'Editing Pack': {'id': 'EP'}})
+        self.assertEqual(calls[:2], [('find', 'Editing Pack', 'root'), ('folder', ml.DRIVE_LIB_NAME, 'EP')])
+        self.assertEqual(calls[2], ('folder', 'Icons', ml.DRIVE_LIB_NAME + '-id'))
+
+    def test_without_an_editing_pack_folder_the_library_folder_is_made_at_the_top_of_drive(self):
+        calls, _, _ = self.run_upload({'asset_library': {}})
+        self.assertEqual(calls[:2], [('find', 'Editing Pack', 'root'), ('folder', ml.DRIVE_LIB_NAME, 'root')])
 
 
 class CommandLine(unittest.TestCase):

@@ -17,7 +17,7 @@ Rules baked in (do not remove):
   publicly — Freepik forbids redistributing resources as a downloadable collection.
 """
 from __future__ import annotations
-import os, sys, csv, json, time, glob, zipfile, argparse, subprocess, urllib.parse, urllib.request
+import os, sys, csv, json, time, glob, shutil, zipfile, argparse, subprocess, urllib.parse, urllib.request
 from collections.abc import Iterator
 from typing import Any
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, os.path.join(ROOT, 'engine'))
@@ -215,6 +215,22 @@ def upload(a: argparse.Namespace) -> None:
     r = dp.upload(svc, index(), 'Asset Index', root, 'text/csv', as_doc=False); print('index', r.get('webViewLink'))
 
 
+def unpack(zp: str, kind_dir: str) -> None:
+    """Unpack a ZIP made by zips() into the library layout build() writes. A member `<theme>/<ext>/<file>` goes to `<kind_dir>/<theme>/<file>`
+    and an icon's `<theme>/png512/<file>` to `<kind_dir>_png512/<theme>/<file>`, which is where assets.icon() looks for it. Extracting the ZIP
+    as it is left the `<ext>` and `png512` folders in between, so on a pulled library assets.files() found two folders called svg and png512
+    where a theme's icons should be. A member that does not have that shape (or a name that would leave the library) is extracted as stored."""
+    with zipfile.ZipFile(zp) as z:
+        for info in z.infolist():
+            parts = info.filename.split('/')
+            if info.is_dir() or len(parts) != 3 or not all(p not in ('', '.', '..') and p == os.path.basename(p) for p in parts):
+                z.extract(info, os.path.join(LIB, kind_dir)); continue
+            theme, sub, name = parts
+            dest = os.path.join(LIB, kind_dir + '_png512' if sub == 'png512' else kind_dir, theme, name)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with z.open(info) as src, open(dest, 'wb') as out: shutil.copyfileobj(src, out)
+
+
 def drive_children(svc: Any, fid: str) -> Iterator[dict[str, Any]]:
     """Yield every file and folder directly inside Drive folder `fid` ({id, name, mimeType}), page after page. files().list gives at most 100 a
     page by default, so a folder with more files used to be pulled only in part, with no message."""
@@ -227,7 +243,7 @@ def drive_children(svc: Any, fid: str) -> Iterator[dict[str, Any]]:
 
 
 def pull(a: argparse.Namespace) -> None:
-    """Download the Drive library (ZIPs) into work/assets and unpack — run on any new machine before rendering."""
+    """Download the Drive library (ZIPs) into work/assets and unpack each ZIP into the layout build() writes (see unpack()) — run on any new machine before rendering."""
     sys.path.insert(0, os.path.dirname(__file__)); import drive_publish as dp
     import io
     svc = dp.service()   # first: without the Google client libraries it exits with the pip line, where the import below was a ModuleNotFoundError
@@ -249,7 +265,7 @@ def pull(a: argparse.Namespace) -> None:
             dl = MediaIoBaseDownload(fh, req)
             while not dl.next_chunk()[1]: pass
         if dest.endswith('.zip'):
-            typ = f['name'].split('_')[0]; zipfile.ZipFile(part).extractall(os.path.join(LIB, typ if typ.endswith('s') else typ + 's'))
+            typ = f['name'].split('_')[0]; unpack(part, typ if typ.endswith('s') else typ + 's')
         os.replace(part, dest)
         print('pulled', f['name'])
 
