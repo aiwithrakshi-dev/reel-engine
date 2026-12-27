@@ -473,6 +473,17 @@ class MainReport(TempFiles):
         self.assertEqual(code, 0); self.assertEqual(self.rows(report)['Safe-zone sheets written (review every frame)'][0], 'PASS')
         self.assertEqual(calls[0][calls[0].index('--fps') + 1], '12')
 
+    def test_a_tlog_with_no_headline_in_it_is_a_fix_not_a_pass_with_nothing_checked(self):
+        name = 'Every headline typed ≥ 0.25 s before its cut'
+        code, report, _ = self.run_main(extra=('--tlog', self.tlog({})))
+        self.assertEqual((code, self.failed(report)), (1, [name]))
+        self.assertIn('0 headlines; the --tlog file(s) hold no headline, so nothing was checked', self.rows(report)[name][1])
+
+    def test_a_tlog_with_a_well_held_headline_passes_its_check(self):
+        name = 'Every headline typed ≥ 0.25 s before its cut'
+        code, report, _ = self.run_main(extra=('--tlog', self.tlog({'h1': {'text': 'ANDROID', 'start': 0, 'full': 10, 'last': 40, 'gone': 30}})))
+        self.assertEqual((code, self.rows(report)[name]), (0, ('PASS', '1 headlines; all OK')))
+
     def test_a_reel_that_meets_every_requirement_passes_and_exits_0(self):
         code, report, printed = self.run_main()
         self.assertEqual(code, 0)

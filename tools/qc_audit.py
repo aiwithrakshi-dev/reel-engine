@@ -147,7 +147,9 @@ def main() -> None:
     chk('True peak ≤ −1 dBTP', P is not None and P <= -1.0, f'{P} dBTP')
     if a.tlog:
         rows = tlog_holds(a.tlog); bad = [r for r in rows if r[1] < 0.25]
-        chk('Every headline typed ≥ 0.25 s before its cut', not bad, f"{len(rows)} headlines; " + (', '.join(f'{t} {h}s' for t, h in bad) or 'all OK'))
+        # a tlog with no entries (`{}`, or a render that was cut off before the first headline) used to PASS here as "0 headlines; all OK" with nothing checked
+        chk('Every headline typed ≥ 0.25 s before its cut', bool(rows) and not bad,
+            f"{len(rows)} headlines; " + (', '.join(f'{t} {h}s' for t, h in bad) or ('all OK' if rows else 'the --tlog file(s) hold no headline, so nothing was checked (the wrong file, or a render that wrote none?)')))
     if a.hook:
         rec = recent_hooks(); dup = a.hook in (rec if a.new_reel else rec[1:])
         chk(f'Hook `{a.hook}` unique in the last 5 reels', not dup, f"log: {', '.join(rec) or 'empty'}")
