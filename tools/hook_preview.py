@@ -4,7 +4,7 @@
 Usage: python3 tools/hook_preview.py reel_60fps.mp4 --start 0.25 --face 530,840 --seg 66 --out hooks_preview.mp4
   --start  second of the reel where the background frames start    --face  face centre X,Y on the 1080x1920 frame
   --seg    frames drawn per hook (66 = 1.1 s at 60 fps)             --out   MP4 to write (never the reel itself)
-Writes a 60 fps MP4 (one --seg-frame segment per hook, name in the corner) and a PNG strip of each hook's frames.
+Writes a 60 fps MP4 (one segment of --seg frames per hook, name in the corner) and a PNG strip of each hook's frames.
 """
 from __future__ import annotations
 import argparse, os, subprocess, sys
