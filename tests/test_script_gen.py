@@ -296,7 +296,7 @@ class IgCaption(unittest.TestCase):
                 'chest_row': ([{'type': 'tile', 'text': 'x'}, {'type': 'cta_card', 'text': 'MODEL'}] if cta else [])}
 
     def lines(self, **kw):
-        return ig_caption(self.plan(**kw), []).split('\n')
+        return ig_caption(self.plan(**kw)).split('\n')
 
     def test_layout_is_four_caption_lines_a_blank_a_tag_line_and_the_draft_note(self):
         out = self.lines()
@@ -347,7 +347,7 @@ class IgCaption(unittest.TestCase):
 
     def test_with_few_keywords_the_generic_tags_fill_in(self):
         plan = {'headlines': [{'sentence': 'it is quick', 'big': 'quick'}, {'sentence': 'so is this', 'big': '2026'}], 'energy': 'medium', 'chest_row': []}
-        self.assertEqual(ig_caption(plan, []).split('\n')[5], '#quick #aitools #ai #aiwithrakshith')
+        self.assertEqual(ig_caption(plan).split('\n')[5], '#quick #aitools #ai #aiwithrakshith')
 
 
 KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6'          # "how is it" in Kannada script
@@ -385,19 +385,19 @@ class WriteOutputs(TempDir):
 
     def test_writes_the_five_files_into_a_folder_it_creates(self):
         out = os.path.join(self.dir, 'new', 'plan')
-        write_outputs(self.plan(), self.chunks('Open Studio'), [], out)
+        write_outputs(self.plan(), self.chunks('Open Studio'), out)
         self.assertEqual(sorted(os.listdir(out)), ['captions.srt', 'edl.csv', 'edl.json', 'instagram_caption_draft.txt', 'plan.md'])
 
     def test_edl_json_is_the_plan_itself_with_kannada_kept_as_text(self):
         out = os.path.join(self.dir, 'o'); plan = self.plan(KANNADA)
-        write_outputs(plan, self.chunks(KANNADA), [], out)
+        write_outputs(plan, self.chunks(KANNADA), out)
         with open(os.path.join(out, 'edl.json'), 'rb') as f: raw = f.read()
         self.assertIn(KANNADA.encode('utf-8'), raw)            # written as UTF-8 text, not as \\u escapes
         self.assertEqual(json.loads(raw.decode('utf-8')), json.loads(json.dumps(plan)))
 
     def test_every_file_is_utf_8_and_carries_the_kannada_caption(self):
         out = os.path.join(self.dir, 'o')
-        write_outputs(self.plan(KANNADA), self.chunks(KANNADA), [], out)
+        write_outputs(self.plan(KANNADA), self.chunks(KANNADA), out)
         for name in ('edl.csv', 'captions.srt', 'instagram_caption_draft.txt', 'plan.md'):
             with open(os.path.join(out, name), 'rb') as f: text = f.read().decode('utf-8')
             self.assertIn(KANNADA, text, name)
@@ -405,7 +405,7 @@ class WriteOutputs(TempDir):
     def test_the_csv_has_the_header_then_rows_sorted_by_time(self):
         import csv
         out = os.path.join(self.dir, 'o')
-        write_outputs(self.plan(), self.chunks('Open Studio'), [], out)
+        write_outputs(self.plan(), self.chunks('Open Studio'), out)
         with open(os.path.join(out, 'edl.csv'), newline='', encoding='utf-8') as f: rows = list(csv.reader(f))
         self.assertEqual(rows[0], ['t', 'type', 'text', 'detail'])
         self.assertEqual(rows[1], ['0.0', 'hook', 'H1', 'whoosh'])
@@ -416,13 +416,13 @@ class WriteOutputs(TempDir):
     def test_a_headline_that_is_too_tight_is_marked_in_the_csv_and_in_plan_md(self):
         plan = self.plan(); plan['headlines'][0]['ok'] = False
         out = os.path.join(self.dir, 'o')
-        write_outputs(plan, self.chunks('x'), [], out)
+        write_outputs(plan, self.chunks('x'), out)
         with open(os.path.join(out, 'edl.csv'), encoding='utf-8') as f: self.assertIn('hold 1.2 s TOO TIGHT', f.read())
         with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: self.assertIn('1.2 \u26a0', f.read())
 
     def test_plan_md_lists_each_check_as_pass_or_fix(self):
         out = os.path.join(self.dir, 'o')
-        write_outputs(self.plan(), self.chunks('x'), [], out)
+        write_outputs(self.plan(), self.chunks('x'), out)
         with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: md = f.read()
         self.assertIn('| Hook in 3 s | PASS | ok |', md)
         self.assertIn('| Cutaways | FIX | too few |', md)
@@ -430,10 +430,10 @@ class WriteOutputs(TempDir):
 
     def test_plan_md_says_none_under_an_empty_chest_row_and_lists_the_items_otherwise(self):
         out = os.path.join(self.dir, 'o'); plan = self.plan(); plan['chest_row'] = []
-        write_outputs(plan, self.chunks('x'), [], out)
+        write_outputs(plan, self.chunks('x'), out)
         with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: md = f.read()
         self.assertIn('## Chest row\n\n- none\n', md)         # it wrote the heading and nothing under it: 'a + b or c' is '(a + b) or c'
-        out = os.path.join(self.dir, 'o2'); write_outputs(self.plan(), self.chunks('x'), [], out)
+        out = os.path.join(self.dir, 'o2'); write_outputs(self.plan(), self.chunks('x'), out)
         with open(os.path.join(out, 'plan.md'), encoding='utf-8') as f: md = f.read()
         self.assertIn('## Chest row\n\n- 1.0 s · cta_card · MODEL\n', md); self.assertNotIn('- none', md)
 
@@ -442,7 +442,7 @@ class WriteOutputs(TempDir):
         import subprocess
         out = os.path.join(self.dir, 'child')
         code = ('import sys, json; sys.path[:0] = [%r, %r]; from script_gen import write_outputs; '
-                'kn = json.loads(%r); plan = json.loads(%r); write_outputs(plan, [{"start": 0.0, "end": 1.0, "text": kn, "words": []}], [], %r)'
+                'kn = json.loads(%r); plan = json.loads(%r); write_outputs(plan, [{"start": 0.0, "end": 1.0, "text": kn, "words": []}], %r)'
                 % (os.path.join(ROOT, 'engine'), os.path.join(ROOT, 'tools'), json.dumps(KANNADA), json.dumps(self.plan(KANNADA)), out))
         env = dict(os.environ, LC_ALL='C', PYTHONCOERCECLOCALE='0', PYTHONUTF8='0', PYTHONIOENCODING='ascii:replace')
         r = subprocess.run([sys.executable, '-X', 'utf8=0', '-c', code], env=env, capture_output=True, text=True)

@@ -299,7 +299,7 @@ def build_plan(words: list[Word], isl: list[Island] | None, a: argparse.Namespac
             'loop_tip': 'End on a line that pays off the first line so the replay feels seamless (rewatches count).'}
 
 
-def ig_caption(plan: dict[str, Any], words: list[Word]) -> str:
+def ig_caption(plan: dict[str, Any]) -> str:
     """The draft Instagram caption for a plan: four lines (opening, two body lines, the comment-CTA or save line) and a row of
     hashtags built from names and big words. It is a placeholder to rewrite by hand, and says so in its last line."""
     heads = plan['headlines']; sents = [h['sentence'] for h in heads]
@@ -324,7 +324,7 @@ def ig_caption(plan: dict[str, Any], words: list[Word]) -> str:
     return '\n'.join([line1, line2, line3, line4, '', ' '.join(dict.fromkeys(tags))]) + '\n\n(DRAFT: tighten each line, verify facts, keep 4 lines + 5 lowercase tags.)\n'
 
 
-def write_outputs(plan: dict[str, Any], chunks: list[dict[str, Any]], words: list[Word], out: str) -> None:
+def write_outputs(plan: dict[str, Any], chunks: list[dict[str, Any]], out: str) -> None:
     """Write the plan to folder `out` (made if needed): edl.json, edl.csv, captions.srt, instagram_caption_draft.txt and plan.md, all as UTF-8."""
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'edl.json'), 'w', encoding='utf-8') as f: json.dump(plan, f, indent=1, ensure_ascii=False)
@@ -340,7 +340,7 @@ def write_outputs(plan: dict[str, Any], chunks: list[dict[str, Any]], words: lis
         rows += [(round(c['start'], 2), 'caption', c['text'], f"until {c['end']:.2f}") for c in chunks]
         for r in sorted(rows, key=lambda r: (r[0], r[1])): wr.writerow(r)
     write_srt(chunks, os.path.join(out, 'captions.srt'))
-    with open(os.path.join(out, 'instagram_caption_draft.txt'), 'w', encoding='utf-8') as f: f.write(ig_caption(plan, words))
+    with open(os.path.join(out, 'instagram_caption_draft.txt'), 'w', encoding='utf-8') as f: f.write(ig_caption(plan))
     L = [f"# Edit plan ({plan['brand']}, {plan['lang']}) · {plan['end_t']} s · energy **{plan['energy']}**\n",
          f"- **Hook:** `{plan['hook']}` (SFX: {plan['hook_sfx']})", f"- **Music bed:** {plan['music']} (new track, log it)",
          f"- **Loop:** {plan['loop_tip']}\n", '## Checks\n', '| Check | Result | Detail |', '|---|---|---|']
@@ -462,7 +462,7 @@ def main() -> None:
         try: interactive(plan)
         except EOFError: sys.exit('--interactive reads its answers from the terminal and its input ended (no terminal, or Ctrl-D): nothing was written')   # was a traceback
         refresh_after_review(plan)   # the typing times and the first three checks were worked out before the edits
-    try: write_outputs(plan, chunks, words, a.out)
+    try: write_outputs(plan, chunks, a.out)
     except OSError as e: ap.error(f"--out {a.out!r} is not a folder I can write the plan into ({e.strerror}): give a folder name")   # a file there, or in its path, was a traceback
     bad = [c for c, ok, _ in plan['checks'] if not ok]
     print(f"plan written to {a.out}/ · {len(plan['headlines'])} headlines · hook {plan['hook']} · {len(chunks)} caption chunks"
