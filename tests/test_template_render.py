@@ -3,8 +3,8 @@ grade), synth (the synthesised SFX), comp (compositing a layer onto the canvas),
 200-frame test video that the tests write themselves), the Reel lookups head_at / scene_at / state / chunk_at, the safe-zone check,
 the A-roll shift and punch-in (shifted), the transition blends and when frame() runs them, Reel.img (picture files and library
 references) and Reel.__init__ (all on a stand-in object or with Source replaced), what render_range and full hand to ffmpeg and to
-the two half renders, what _sample decodes and caches, what build_audio does with its scratch file (these with ffmpeg, soundfile
-and pyloudnorm replaced by fakes), and the /temp-7 helpers _lavender, _t7_word and flash.
+the two half renders, what _sample decodes and caches, what build_audio does with its scratch file and where it puts each sound of the SFX bed (these
+with ffmpeg, soundfile and pyloudnorm replaced by fakes), and the /temp-7 helpers _lavender, _t7_word and flash.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -1287,6 +1287,152 @@ class BuildAudioScratchFile(unittest.TestCase):
         self.assertEqual(inputs[0], inputs[1]); self.assertTrue(inputs[0][2].endswith('mix.wav.sfx.wav'))   # vo, music, then the SFX bed, in both
         self.assertTrue(calls[0][-1].endswith('mix.wav'))
         self.assertEqual([os.path.basename(x) for x in calls[1] if os.path.basename(os.path.dirname(x)) == 'stems'], ['vo.wav', 'music.wav', 'sfx.wav'])
+
+
+class BuildAudioSfxBed(unittest.TestCase):
+    """Where build_audio puts each sound in the SFX bed (the part of it that decides when the pops, whooshes, ticks and impacts land). soundfile,
+    pyloudnorm and ffmpeg are replaced as in BuildAudioScratchFile, and the bed is taken from what is handed to soundfile.write. synth() and
+    _sample() give a constant 1000 samples per kind (impact 1, pop 2, tick 3, whoosh 4, swoosh 5), so a value in the bed is that number times
+    the gain build_audio uses for it, and tells which sound starts there. The numbers are the gains in build_audio: impact at 0 is 0.42, a headline
+    pop or tick 0.35, a whoosh at a scene start 0.36 and at its end 0.3, a tile pop 0.32, a quick-cut tick 0.22, a flash 0.4, the end hit 0.5, a
+    /temp-1 label tick 0.25 and a punch 0.12."""
+    SR = 48000; DUR = 10.0; LEVEL = {'impact': 1.0, 'pop': 2.0, 'tick': 3.0, 'whoosh': 4.0, 'swoosh': 5.0}
+
+    def bed(self, spec=None, sfx=None, sample_len=1000, **job_fields):
+        """The mono SFX bed build_audio makes for a 10 s job with `job_fields` added (template 2 unless it says otherwise), `spec` as the template
+        spec (a medium-energy one by default) and `sfx` as the job's sound library; `sample_len` is how long a library sound is."""
+        got = []
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        fake_sf = types.ModuleType('soundfile')
+        def fake_write(path, data, sr):
+            got.append(np.array(data)); open(path, 'wb').close()
+        fake_sf.write = fake_write
+        fake_sf.read = lambda *a, **k: (np.zeros((480, 2), np.float32), 48000)
+        fake_pyln = types.ModuleType('pyloudnorm')
+        fake_pyln.Meter = lambda sr: types.SimpleNamespace(integrated_loudness=lambda y: -14.0)
+        job = {'template': 2, 'duration': self.DUR, 'vo': 'vo.wav', 'music': 'music.wav', **job_fields}
+        if sfx is not None: job['sfx'] = sfx
+        with mock.patch.dict(sys.modules, {'soundfile': fake_sf, 'pyloudnorm': fake_pyln}), mock.patch.object(tr.subprocess, 'run', lambda *a, **k: None), \
+             mock.patch.object(tr, 'synth', lambda kind, sr=48000: np.full(1000, self.LEVEL[kind], np.float32)), \
+             mock.patch.object(tr, '_sample', lambda path, sr=48000: np.full(sample_len, self.LEVEL[path], np.float32)), \
+             mock.patch('sys.stderr', new=io.StringIO()):
+            tr.build_audio(job, spec or {'energy': 'medium'}, os.path.join(tmp.name, 'mix.wav'))
+        self.assertEqual(len(got), 1); self.assertEqual(got[0].shape, (int(self.SR * self.DUR), 2))
+        self.assertTrue(np.array_equal(got[0][:, 0], got[0][:, 1]))                    # both channels carry the same bed
+        return got[0][:, 0]
+
+    def at(self, bed, t):
+        """The bed's value at second `t` (the first sample of a sound placed there), rounded to 3 places."""
+        return round(float(bed[int(t * self.SR)]), 3)
+
+    def test_with_nothing_else_in_the_job_the_bed_is_one_impact_at_the_start(self):
+        bed = self.bed()
+        self.assertEqual(self.at(bed, 0.0), 0.42); self.assertEqual(self.at(bed, 0.0 + 999 / self.SR), 0.42)
+        self.assertEqual(np.count_nonzero(bed[1000:]), 0)                               # one 1000-sample sound and nothing after it
+
+    def test_each_headline_gets_a_pop_at_its_big_word_or_a_tick_when_the_topic_is_calm(self):
+        heads = [{'big_t': 2.0, 'big': 'A'}, {'big_t': 5.0, 'big': 'B'}]
+        bed = self.bed(headlines=heads)
+        self.assertEqual((self.at(bed, 2.0), self.at(bed, 5.0)), (0.7, 0.7))             # pop 2 x 0.35
+        calm = self.bed({'energy': 'calm'}, headlines=heads)
+        self.assertEqual((self.at(calm, 2.0), self.at(calm, 5.0)), (1.05, 1.05))         # tick 3 x 0.35
+
+    def test_a_headline_is_dropped_when_its_big_word_is_not_before_the_end(self):
+        bed = self.bed(headlines=[{'big_t': self.DUR - 0.01, 'big': 'A'}, {'big_t': self.DUR, 'big': 'B'}, {'big_t': self.DUR + 3, 'big': 'C'}])
+        self.assertEqual(self.at(bed, self.DUR - 0.01), 0.7)
+        self.assertEqual(np.count_nonzero(bed[int((self.DUR - 0.01) * self.SR) + 1000:]), 0)    # nothing for the two that are not before 10 s
+
+    def test_a_scene_gets_a_whoosh_just_before_its_start_and_its_end(self):
+        bed = self.bed(scenes=[{'t0': 3.0, 't1': 6.0}])
+        self.assertEqual((self.at(bed, 3.0 - 0.18), self.at(bed, 6.0 - 0.18)), (1.44, 1.2))   # whoosh 4 x 0.36 and 4 x 0.3
+
+    def test_a_whoosh_before_the_first_cut_is_pulled_back_to_the_very_start(self):
+        bed = self.bed(scenes=[{'t0': 0.1, 't1': 4.0}])
+        self.assertEqual(self.at(bed, 0.0), round(0.42 + 1.44, 3))                         # on top of the opening impact, not at a negative time
+
+    def test_a_scene_that_starts_at_or_after_the_end_adds_no_whooshes_and_no_quick_cuts(self):
+        bed = self.bed(scenes=[{'t0': self.DUR, 't1': self.DUR + 4, 'clips': [{'dur': 1.0}, {'dur': 1.0}]}])
+        self.assertEqual(np.count_nonzero(bed[1000:]), 0)
+
+    def test_a_tile_pops_when_it_appears_but_not_after_the_end(self):
+        bed = self.bed(scenes=[{'t0': 1.0, 't1': 2.0, 'tiles': [{'t': 1.5}, {'t': self.DUR}]}])
+        self.assertEqual(self.at(bed, 1.5), 0.64)                                           # pop 2 x 0.32
+        self.assertEqual(np.count_nonzero(bed[int(1.5 * self.SR) + 1000:int((2.0 - 0.18) * self.SR)]), 0)   # the tile at 10 s adds no sound
+
+    def test_quick_cuts_inside_a_scene_are_marked_between_clips_but_not_after_the_last_one(self):
+        scenes = [{'t0': 3.0, 't1': 8.0, 'clips': [{'dur': 1.0}, {'dur': 1.5}, {'dur': 1.0}]}]
+        bed = self.bed(scenes=scenes)
+        self.assertEqual((self.at(bed, 4.0), self.at(bed, 5.5)), (0.44, 0.44))               # no tick sound in the library, so a pop: 2 x 0.22
+        self.assertEqual(np.count_nonzero(bed[int(5.5 * self.SR) + 1000:int((8.0 - 0.18) * self.SR)]), 0)   # none at 6.5 s, where the last clip ends
+        with_tick = self.bed(scenes=scenes, sfx={'tick': 'tick'})
+        self.assertEqual((self.at(with_tick, 4.0), self.at(with_tick, 5.5)), (0.66, 0.66))   # the library's tick: 3 x 0.22
+
+    def test_quick_cuts_stop_at_the_scene_end(self):
+        bed = self.bed(scenes=[{'t0': 3.0, 't1': 4.5, 'clips': [{'dur': 1.0}, {'dur': 1.0}, {'dur': 1.0}]}])
+        self.assertEqual(self.at(bed, 4.0), 0.44)                                           # inside the scene
+        self.assertEqual(np.count_nonzero(bed[int((4.5 - 0.18) * self.SR) + 1000:]), 0)     # after the whoosh for t1 = 4.5, nothing: the cuts at 5.0 and 6.0 s are past the scene end
+
+    def test_flashes_and_the_end_hit_are_impacts_unless_they_fall_after_the_end(self):
+        bed = self.bed(flash=[2.0, self.DUR + 1], end_hit=8.0)
+        self.assertEqual((self.at(bed, 2.0), self.at(bed, 8.0)), (0.4, 0.5))
+        self.assertEqual(np.count_nonzero(bed[int(2.0 * self.SR) + 1000:int(8.0 * self.SR)]), 0)
+        for hit in (0, None, self.DUR + 2):                                                  # a falsy end_hit is no end hit at all, and one after the end is dropped
+            with self.subTest(end_hit=hit):
+                bed = self.bed(end_hit=hit)
+                self.assertEqual(self.at(bed, 0.0), 0.42); self.assertEqual(np.count_nonzero(bed[1000:]), 0)    # only the opening impact: no second one on top of it
+
+    def test_label_ticks_and_punch_swooshes_belong_to_template_1_only(self):
+        extra = dict(headlines=[{'big_t': 4.0, 'big': 'A', 'label': 'new', 'label_t': 3.0}, {'big_t': 7.0, 'big': 'B', 'label_t': 6.0}], punch=[1.5])
+        t1 = self.bed(template=1, **extra)
+        self.assertEqual(self.at(t1, 3.0), 0.75)                                            # tick 3 x 0.25 for the headline that has a label ...
+        self.assertEqual(np.count_nonzero(t1[int(6.0 * self.SR):int(6.0 * self.SR) + 1000]), 0)   # ... and none for the one without
+        self.assertEqual(self.at(t1, 1.5), 0.36)                                            # no swoosh in the library, so a tick: 3 x 0.12
+        self.assertEqual(self.at(self.bed(template=1, sfx={'swoosh': 'swoosh'}, **extra), 1.5), 0.6)   # the library's swoosh: 5 x 0.12
+        t2 = self.bed(**extra)
+        self.assertEqual(np.count_nonzero(t2[int(1.5 * self.SR):int(1.5 * self.SR) + 1000]), 0); self.assertEqual(np.count_nonzero(t2[int(3.0 * self.SR):int(3.0 * self.SR) + 1000]), 0)
+
+    def test_a_long_library_sound_is_cut_to_the_length_of_its_kind_and_faded_out(self):
+        bed = self.bed(scenes=[{'t0': 3.0, 't1': 9.5}], sfx={'whoosh': 'whoosh'}, sample_len=int(2.5 * self.SR))
+        start = int((3.0 - 0.18) * self.SR); L = int(self.SR * 0.6); k = int(L * 0.45)    # a whoosh keeps 0.6 s, the last 45 % of it fading
+        self.assertEqual(bed[start + L - k - 1], np.float32(1.44)); self.assertEqual(bed[start + L - 1], 0)
+        self.assertEqual(np.count_nonzero(bed[start + L:int((9.5 - 0.18) * self.SR)]), 0)
+        fade = bed[start + L - k:start + L]; self.assertTrue((np.diff(fade) <= 0).all()); self.assertLess(fade[k // 2], 1.44 / 2)
+
+
+class ReelDrawDispatch(unittest.TestCase):
+    """How a frame reaches the drawing code, on a stand-in object: render_state() sends a state to talk, scene, abstract or flash, and talk() and
+    scene() call the method of the reel's own template (t5_talk, t5_scene ...). Plus the one rule that makes the second step safe: every
+    template in templates.TEMPLATES has both methods on Reel, so a new /temp-N without them fails here and not in the middle of a render."""
+
+    def stand_in(self, **kw):
+        s = types.SimpleNamespace(scenes=[{'name': 'first'}, {'name': 'second'}], **kw)
+        s.talk = lambda t: ('talk', t)
+        s.scene = lambda t, sc, i: ('scene', t, sc['name'], i)
+        s.abstract = lambda t: ('abstract', t)
+        s.flash = lambda t, i: ('flash', t, i)
+        return s
+
+    def test_render_state_draws_the_state_it_is_given(self):
+        s = self.stand_in()
+        for st, want in ((('talk', 0), ('talk', 2.5)), (('scene', 1), ('scene', 2.5, 'second', 1)), (('scene', 0), ('scene', 2.5, 'first', 0)),
+                         (('abstract', 0), ('abstract', 2.5)), (('flash', 1.75), ('flash', 2.5, 1.75))):
+            with self.subTest(state=st): self.assertEqual(tr.Reel.render_state(s, st, 2.5), want)
+
+    def test_what_state_returns_is_what_render_state_draws(self):
+        s = self.stand_in(n=2, job={'hook_until': 1.0}); s.scene_at = lambda t: (1, s.scenes[1]) if 3.0 <= t < 4.0 else None
+        for t, want in ((0.5, ('abstract', 0.5)), (2.0, ('talk', 2.0)), (3.5, ('scene', 3.5, 'second', 1))):
+            with self.subTest(t=t): self.assertEqual(tr.Reel.render_state(s, tr.Reel.state(s, t), t), want)
+
+    def test_talk_and_scene_call_the_methods_of_the_reels_own_template(self):
+        for n in (1, 5, 16):
+            s = types.SimpleNamespace(n=n)
+            setattr(s, f't{n}_talk', lambda t, n=n: ('talk', n, t)); setattr(s, f't{n}_scene', lambda t, sc, i, n=n: ('scene', n, t, sc, i))
+            with self.subTest(template=n):
+                self.assertEqual(tr.Reel.talk(s, 1.5), ('talk', n, 1.5)); self.assertEqual(tr.Reel.scene(s, 2.5, {'k': 'v'}, 3), ('scene', n, 2.5, {'k': 'v'}, 3))
+
+    def test_every_template_has_a_talk_and_a_scene_method(self):
+        missing = [f't{n}_{kind}' for n in sorted(tr.TEMPLATES) for kind in ('talk', 'scene') if not callable(getattr(tr.Reel, f't{n}_{kind}', None))]
+        self.assertEqual(missing, [])
 
 
 class ReelTemp7Helpers(unittest.TestCase):
