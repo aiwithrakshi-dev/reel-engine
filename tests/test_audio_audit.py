@@ -76,7 +76,8 @@ class WordRows(unittest.TestCase):
         self.assertIn('words must be [[word, start, end], ...]', r.stderr)
 
 
-@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')), 'needs NumPy, OpenCV and Pillow (template_render imports them)')
+@unittest.skipUnless(shutil.which('ffmpeg') and all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')),
+                     'needs ffmpeg on the PATH (the script checks for it before these messages) and NumPy, OpenCV and Pillow (template_render imports them)')
 class PrepJson(unittest.TestCase):
     """A broken prep.json must stop the audit before qc/ is made and the mix rebuilt. soundfile and pyloudnorm are stand-in (empty)
     modules put first on PYTHONPATH: the exit comes before anything uses them, and without the early check the rebuild starts and fails on them."""
