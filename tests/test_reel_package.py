@@ -1,13 +1,16 @@
-"""Tests for the pure helpers in tools/reel_package.py: the slug that names every file in the package, the --date that
-names the Drive day folder, the m:ss.cc times in the timeline Doc, the caption checks in the caption Doc, and the QC
-table copied from qc_report.md into the timeline Doc, the UTF-8 file helpers (_read, _write, _load_json), and the check main
-makes that --video is a readable video before it copies anything.
+"""Tests for tools/reel_package.py: the pure helpers (the slug that names every file in the package, the --date that names the Drive day
+folder, the m:ss.cc times in the timeline Doc, the caption checks in the caption Doc, the QC table copied from qc_report.md into the
+timeline Doc, the job.json checks, the UTF-8 file helpers _read, _write and _load_json), the checks main makes on its arguments and input
+files before it copies or creates anything (--video, --thumb, --thumb-t, --job, --title, --caption and --qc, a reel that is too small, the
+tools that must be installed, an --out that is a file or already holds an input), and two runs of the whole script on a 1 s clip.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-They need only the standard library (reel_package.py imports engine/templates.py, which is plain Python): no fonts,
-media, ffmpeg or Drive, and nothing is written to disk except a few files in a temporary folder.
+Most tests need only the standard library and Pillow (reel_package.py imports engine/templates.py, which is plain Python): main runs with
+ffprobe and the copy replaced by fakes, so no fonts, Drive or real media are involved, and nothing is written to disk except a few files in a
+temporary folder. CoverFormat and NoJob run the script as a program on a 1 s clip made with ffmpeg, so they need ffmpeg and ffprobe on the
+PATH and are skipped without them.
 """
 import argparse, contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
