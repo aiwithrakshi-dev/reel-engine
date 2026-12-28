@@ -4,13 +4,29 @@ house renders, e.g. examples/day4_android_studio/render_day4_60.py, still work f
 
   python3 engine/template_render.py job.json <g0> <g1> part.mp4        # 60 fps frames g0..g1 (silent video)
   python3 engine/template_render.py job.json 0 0 test_dir g1,g2,...    # test PNGs
-  python3 engine/template_render.py job.json --audio out.wav           # VO + template music + SFX mix
+  python3 engine/template_render.py job.json --audio out.wav [stems_dir]   # VO + template music + SFX mix; with stems_dir also its
+                                                                       # vo.wav / music.wav / sfx.wav stems (tools/audio_audit.py)
   python3 engine/template_render.py job.json --full out.mp4            # everything: video (2 parallel halves) + audio + mux
 
-job.json (see templates/README.md):
-  template, aroll (tight A-roll video), duration, face {cap_top, chin, x0, x1} (source px), words (reel-time
-  [[w, s, e]]), headlines [{label, big, label_t, big_t, script?}], scenes [{t0, t1, title, sub?, image?, items?,
-  kicker?, quote?}], banner [t0, t1, title, sub], flash [t...], hook, vo, music, music_db
+job.json (tools/make_job.py writes one; templates/temp-N/TEMPLATE.md has an example for each template):
+  template, aroll (tight A-roll video), duration, face {cap_top, chin, x0, x1} (reel px: after `dy`, which make_job also widens for the
+  punch-in; not the source px of prep.json), words (reel-time [[w, s, e]] or the path of a JSON file holding them), headlines [{label, big,
+  label_t, big_t, script?, until?, step?}], scenes [{t0, t1, title, sub?, image?, items?, kicker?, quote?}], banner [t0, t1, title,
+  sub] (/temp-4), flash [t...] (/temp-7), hook (default zoom_punch), vo, music, music_db
+Optional keys:
+  dy            pixels the A-roll is moved down (default 0)
+  src_fps       frame rate of `aroll` (default 30)
+  glossary      {"Juni": "Junie"} or the path of a JSON file holding it: spellings applied to `words`
+  punch         jump-cut times: the framing alternates 1.0 / punch_scale (default 1.06) about face_src_c [x, y] (source px; needed with `punch`)
+  hook_until    /temp-2: the second its opening page ends
+  end_hit       second of the final impact (the hard-button ending)
+  music_under   LU the music bed sits under the voice before ducking (default -15.5)
+  sfx_db        SFX level in dB, used as given (default: set from the voice's loudness)
+  sfx           {impact|whoosh|swoosh|pop|tick: sound file}: replaces the synthesised sound of that kind
+  until, step   a headline's end second (default: never) and, in /temp-1, its type-on speed in 30-fps frames per letter (make_job sets both)
+  per template  tiles (/temp-9), brand (/temp-10), mascot (/temp-12), dock (/temp-14, /temp-15), caption_px and punch_px (/temp-1)
+music_db is the fixed dB for the music bed, used only when the voice or the bed cannot be measured; otherwise build_audio sets both levels
+from the voice's loudness (see its docstring).
 Every readable box is checked against the safe zone and the face oval (FaceZone.check) — a violation stops the render.
 """
 from __future__ import annotations
@@ -245,7 +261,9 @@ def build_audio(job: Job, spec: dict[str, Any], out_wav: str, stems_dir: str | N
     """Mix the reel's audio into the WAV `out_wav`: the voice job['vo'], the music job['music'] looped, and SFX placed from the job (an impact at
     0, a pop or tick for each headline, whooshes at the scene edges, pops for /temp-1 tiles, ticks at quick cuts, impacts on flashes and
     at job['end_hit'], and for /temp-1 label ticks and punch swooshes). Sounds in job['sfx'] replace the synthesised ones. Levels follow
-    the voice's loudness (job['music_db'], job['music_under'] and job['sfx_db'] override), the music and SFX duck under the words, and
+    the voice's loudness: the bed is set to voice + job['music_under'] (default -15.5) - its own loudness, the SFX to job['sfx_db'] (default -15)
+    + voice + 29, or to a given sfx_db as it is; job['music_db'] (default -29) and the default sfx_db are only the fixed levels used when the voice
+    or the music cannot be read or measured. The music and SFX duck under the words, and
     the result is normalised to -14 LUFS with a true peak of at most -1.5 dBTP (a second pass corrects a miss of more than 0.3 LU). With
     `stems_dir` the pre-loudnorm vo / music / sfx stems are written there as WAVs for tools/audio_audit.py."""
     sr = 48000; dur = job['duration']; n = int(sr * dur); sfx = np.zeros(n, np.float32)
