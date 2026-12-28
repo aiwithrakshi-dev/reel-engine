@@ -2,12 +2,14 @@
 """One-command delivery audit for a finished reel -> qc_report.md (PASS / FIX per check).
 
   python3 tools/qc_audit.py final_reel_60fps.mp4 --tlog part1.mp4.tlog.json part2.mp4.tlog.json \
-      --hook zoom_punch --srt captions.srt --cover cover.png --sheets qc/ --out qc_report.md
+      --hook zoom_punch --new-reel --srt captions.srt --cover cover.png --sheets qc/ --out qc_report.md
 
 Checks: 1080x1920 · 60 fps (r_frame_rate 60/1, frames ≈ 60 × duration) · H.264 + AAC · length (15-90 s sweet spot,
 180 s max) · file size (< 4 GB; warn > 300 MB) · loudness −14 LUFS ±1 · true peak ≤ −1 dBTP · every headline typed
-≥ 0.25 s before its scene change (tlog) · hook not used in the last 5 reels (hook_log.md) · captions present, ≤ 30
-chars per line (SRT; the cue times are not checked) · cover inside the 3:4 grid crop · optional safe-zone contact sheets at 12 fps.
+≥ 0.25 s before its scene change (tlog) · hook not used in the last 5 reels (hook_log.md; give --new-reel when this reel is
+not logged yet, otherwise the newest row is taken to be this reel's own and only the 4 before it count) · captions present,
+≤ 30 chars per line (SRT; the cue times are not checked) · cover inside the 3:4 grid crop · optional safe-zone contact
+sheets at 12 fps.
 """
 from __future__ import annotations
 import argparse, json, math, os, re, subprocess, sys
