@@ -2,15 +2,25 @@
 """Build the publish package for one rendered reel: everything that goes into the Drive day folder.
 
   python3 tools/reel_package.py --video out.mp4 --job job.json --title "Android Studio BYOA" \
-      --caption caption.txt [--qc qc_report.md] [--thumb-t 12.6] [--date 2026-11-21] --out pkg/
+      --caption caption.txt [--qc qc_report.md] [--thumb-t 12.6 | --thumb cover.png] [--date 2026-11-21] [--brand global] --out pkg/
+
+Without --job give --template N (1-16). --thumb uses your own cover (1080x1920, at least 1080x1440) instead of a frame of the reel, and then --thumb-t is not used.
 
 Writes pkg/:
   <slug>_60fps.mp4          the reel (copied)
   <slug>_thumbnail.jpg      1080x1920 cover frame (+ <slug>_thumbnail_grid.jpg 1080x1440 3:4 profile-grid crop)
   caption.html              Instagram caption (4 lines + 5 lowercase hashtags), uploaded as a Google Doc
   timeline.html             per-second edit timeline: hook, headlines, scenes, captions, SFX, checks; uploaded as a Google Doc
-  qc_report.md              copied; its table is also embedded in the timeline Doc
+  qc_report.md              copied with --qc; its table is also embedded in the timeline Doc
   manifest.json             what drive_publish.py uploads and where
+
+With --post post.json (the file tools/reel_outputs.py describes) --caption is not needed: caption.html is built from the post, and the
+package also gets the rest of the final outputs:
+  <slug>_4k_60fps.mp4       2160x3840 60 fps master; the slow step, skipped with --no-4k
+  caption.txt               caption + hashtags, then the alt text, the pinned comment and the DM reply
+  dm_message.txt            the DM reply alone
+  <slug>_dm_<doc>.pdf/.docx the DM document, when post.json has "dm_doc" (needs node and LibreOffice)
+It also puts post.json's "thumb_title" on the cover and the grid crop, and prints "caption checks: PASS" or "FIX ..." with the failed checks.
 """
 from __future__ import annotations
 import os, sys, json, math, re, shutil, argparse, subprocess, datetime, html
