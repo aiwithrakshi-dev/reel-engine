@@ -6,6 +6,9 @@
 plan.json: {template, hook, music, title, word_fix: {"index": "text"}, glossary,
             headlines: [{label, big, label_t, big_t}], scenes: [{t0, t1, image, title, credit?, in?}], sfx: {...},
             punch_scale (default 1.06), music_db (default -29), caption_px (default 50)}
+music_db is a fixed fallback: the render sets the music bed from the voice's loudness and uses music_db only when it cannot measure
+the voice or the bed (engine/template_render.py build_audio). To move the bed, add music_under (LU under the voice, default -15.5)
+to job.json by hand: this script does not copy it from plan.json.
 Computes: face zone in reel px (incl. the punch-in growth), dy, punch cut list, headline 'until' + type-on speed
 (so every word is typed >= 0.25 s before the next beat), reel duration (VO end + 0.82 s hard ending), end hit.
 job.json holds aroll and vo as full paths, so <reel_dir> may be given relative (the audit tools read the job from inside the folder).
