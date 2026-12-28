@@ -60,6 +60,19 @@ class ReelFolderChecks(unittest.TestCase):
                 self.job(text); err = self.run_script()
                 self.assertIn(said, err); self.assertIn('reel.mp4 was not changed', err)
 
+    def test_a_soundfile_that_cannot_be_imported_stops_in_one_line_before_anything_is_mixed(self):
+        # a stand-in soundfile that raises ImportError goes first on PYTHONPATH, so this holds on a machine that has the library too
+        stubs = os.path.join(self.rd, 'stubs'); os.mkdir(stubs)
+        with open(os.path.join(stubs, 'soundfile.py'), 'w', encoding='utf-8') as f: f.write("raise ImportError(\"No module named 'soundfile'\")\n")
+        self.job('{"template": 1, "duration": 2.5, "vo": "v.wav", "music": "m.mp3"}')
+        r = subprocess.run([sys.executable, SCRIPT, self.rd], capture_output=True, text=True, encoding='utf-8',
+                           env={**os.environ, 'PYTHONPATH': stubs + os.pathsep + os.environ.get('PYTHONPATH', '')})
+        self.assertNotIn('Traceback', r.stderr); self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertTrue(r.stderr.startswith("remix_audio.py needs soundfile and pyloudnorm (No module named 'soundfile')"), r.stderr)
+        self.assertIn('pip install -r requirements.txt', r.stderr); self.assertIn('reel.mp4 was not changed', r.stderr)
+        with open(os.path.join(self.rd, 'reel.mp4'), 'rb') as f: self.assertEqual(f.read(), b'not really a video')
+        self.assertEqual(sorted(os.listdir(self.rd)), ['job.json', 'reel.mp4', 'stubs'])   # no remix.wav or scratch file
+
 
 if __name__ == '__main__':
     unittest.main()

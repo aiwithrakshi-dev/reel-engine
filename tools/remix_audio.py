@@ -28,6 +28,9 @@ if isinstance(dur, bool) or not isinstance(dur, (int, float)) or not 0 < dur < f
     sys.exit(f"{rd}/job.json: duration must be the reel's length in seconds, a number above 0 (got {dur!r}): reel.mp4 was not changed")
 for k in ('vo', 'music'):
     if not isinstance(job[k], str): sys.exit(f"{rd}/job.json: {k} must be the file name of the {'voice' if k == 'vo' else 'music'} (got {job[k]!r}): reel.mp4 was not changed")
+try:   # build_audio imports both after the checks above and before it writes anything: a missing one was a ModuleNotFoundError traceback
+    import soundfile, pyloudnorm
+except ImportError as e: sys.exit(f'remix_audio.py needs soundfile and pyloudnorm ({e}): pip install -r requirements.txt, or run tools/doctor.py to see what is missing (reel.mp4 was not changed)')
 try:
     try: build_audio(job, spec, 'remix.wav')
     except subprocess.CalledProcessError: sys.exit("ffmpeg could not mix the vo and music named in job.json (its message is above): reel.mp4 was not changed")
