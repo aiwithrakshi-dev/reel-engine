@@ -1,14 +1,14 @@
 """Tests for the early exits of tools/audio_audit.py: what it says, and that it makes nothing, when it is given no reel folder,
-a folder without job.json, a machine without ffmpeg, or a prep.json it cannot use.
+a folder without job.json, a machine without ffmpeg, a machine without one of its Python libraries, or a prep.json it cannot use.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
 audio_audit.py is a script (importing it would start an audit), so each test runs it as a program with `subprocess`. The exits in
-EarlyExits come before the script imports NumPy, soundfile and pyloudnorm and need only the standard library; WordRows needs those
-libraries (it is skipped without them). No test rebuilds any audio.
+EarlyExits come before the script imports NumPy, soundfile and pyloudnorm and need only the standard library; MissingLibrary stands in a
+soundfile that cannot be imported; WordRows needs the real libraries (it is skipped without them). No test rebuilds any audio.
 """
-import importlib.util, json, os, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 SCRIPT = os.path.join(ROOT, 'tools', 'audio_audit.py')
@@ -45,6 +45,23 @@ class EarlyExits(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stderr.strip(), 'ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'qc')))
+
+
+@unittest.skipUnless(shutil.which('ffmpeg'), 'the library check comes after the ffmpeg check, so it needs ffmpeg on the PATH')
+class MissingLibrary(unittest.TestCase):
+    def test_a_library_that_cannot_be_imported_stops_in_one_line_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stubs = os.path.join(tmp, 'stubs'); os.mkdir(stubs); reel = os.path.join(tmp, 'reel'); os.mkdir(reel)
+            with open(os.path.join(stubs, 'soundfile.py'), 'w', encoding='utf-8') as f: f.write("raise ImportError(\"No module named 'soundfile'\")\n")
+            with open(os.path.join(reel, 'job.json'), 'w', encoding='utf-8') as f: json.dump({}, f)
+            env = {**os.environ, 'PYTHONPATH': stubs + os.pathsep + os.environ.get('PYTHONPATH', '')}
+            r = subprocess.run([sys.executable, SCRIPT, reel], capture_output=True, text=True, env=env)
+            made_qc = os.path.exists(os.path.join(reel, 'qc'))
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertTrue(r.stderr.startswith('audio_audit.py needs numpy, soundfile and pyloudnorm'), r.stderr)
+        self.assertIn('pip install -r requirements.txt', r.stderr); self.assertIn('nothing was audited', r.stderr)
+        self.assertFalse(made_qc)
 
 
 @unittest.skipUnless(all(importlib.util.find_spec(m) for m in ('numpy', 'soundfile', 'pyloudnorm', 'cv2')), 'needs the audio and video libraries')

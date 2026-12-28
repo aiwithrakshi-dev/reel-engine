@@ -16,7 +16,8 @@ import sys, os, json, subprocess, shutil
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 if not os.path.isfile(os.path.join(sys.argv[1], 'job.json')): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} not found: <reel_dir> is the folder with the reel's job.json")
 if not shutil.which('ffmpeg'): sys.exit('ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')   # it used to be a traceback, after the mix was rebuilt
-import numpy as np, soundfile as sf, pyloudnorm as pyln
+try: import numpy as np, soundfile as sf, pyloudnorm as pyln
+except ImportError as e: sys.exit(f'audio_audit.py needs numpy, soundfile and pyloudnorm ({e}): pip install -r requirements.txt, or run tools/doctor.py to see what is missing (nothing was audited)')   # it used to be a ModuleNotFoundError traceback
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', 'engine'))
 
 rd = os.path.abspath(sys.argv[1]); os.chdir(rd)
