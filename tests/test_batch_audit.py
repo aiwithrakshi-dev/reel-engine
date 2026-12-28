@@ -1,16 +1,22 @@
-"""Tests for the pure helpers in tools/batch_audit.py: ts() (SRT time stamps), norm() (the word tokens the audit
-compares between the captions and what Whisper heard) and last_line() (why a sub-tool stopped, in one line).
+"""Tests for tools/batch_audit.py: its pure helpers, ts() (SRT time stamps), norm() (the word tokens the audit compares between the
+captions and what Whisper heard) and last_line() (why a sub-tool stopped, in one line), and the checks the script makes on its folder
+and job.json before it starts any slow step.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
 
-batch_audit.py is a script: importing it would start an audit (it reads a reel folder, loads Whisper and OpenCV). So the
-tests take only the definitions they need (ts, norm, last_line and the number-word table NUM) out of the file with `ast` and run those.
-Nothing but the standard library is needed.
+batch_audit.py is a script: importing it would start an audit (it reads a reel folder, loads Whisper and OpenCV). So the helper
+tests take only the definitions they need (ts, norm, last_line and the number-word table NUM) out of the file with `ast` and run those;
+they need nothing but the standard library. The other classes run the whole script as a program on a made-up reel folder and read what it
+says: MissingTools and SceneCheck need only the standard library, while JobFieldShapes and MissingLibrary need ffmpeg and ffprobe on
+the PATH and NumPy, OpenCV and Pillow, because the script checks for them before those messages (they are skipped without).
 """
 import ast, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+# the script's later checks come after its ffprobe / ffmpeg check and its NumPy, OpenCV and (through the engine) Pillow imports
+HAS_TOOLS = bool(shutil.which('ffprobe') and shutil.which('ffmpeg') and all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')))
+NEEDS_TOOLS = 'needs ffmpeg and ffprobe on the PATH and NumPy, OpenCV and Pillow: the script checks for them before this message'
 
 
 def _load():
@@ -153,8 +159,7 @@ class MissingTools(unittest.TestCase):
         self.assertEqual(r.stderr.strip(), 'ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
 
 
-@unittest.skipUnless(shutil.which('ffprobe') and shutil.which('ffmpeg') and all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')),
-                     'the library check comes after the program check and the engine imports, so it needs ffmpeg, NumPy, OpenCV and Pillow')
+@unittest.skipUnless(HAS_TOOLS, NEEDS_TOOLS)
 class MissingLibrary(unittest.TestCase):
     """A faster-whisper (or soundfile) that cannot be imported stops the audit before qc_audit.py runs and before qc/ is made: the import
     used to come after the slow qc_audit step and ended in a ModuleNotFoundError traceback. soundfile is an empty stand-in module and
@@ -193,6 +198,7 @@ class SceneCheck(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(tmp, 'qc')))
 
 
+@unittest.skipUnless(HAS_TOOLS, NEEDS_TOOLS)
 class JobFieldShapes(unittest.TestCase):
     """A job.json whose `hook` is not text or whose `words` are not [text, start, end] rows is refused before any tool is run:
     it used to end in a TypeError from subprocess.run (hook) or a ValueError from unpacking (words) once the audit was under way."""
