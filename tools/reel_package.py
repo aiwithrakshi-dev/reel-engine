@@ -240,6 +240,8 @@ def main() -> None:
         if cw < 1080 or ch < 1440: ap.error(f'--thumb {a.thumb} is {cw}x{ch}: the 1080x1440 profile-grid crop needs at least that much (the cover is 1080x1920)')
     if a.post:   # checked before the copy and the 4K master, which a missing key used to follow with a KeyError
         import reel_outputs as RO; post = RO.read_post(a.post, RO.POST_KEYS + ('keyword',), ap.error)
+        gone = RO.missing_tools(post, a.no_4k)   # node, zip and soffice for a "dm_doc": reel_outputs.py asks before it makes --out, this used to find out after the copy and the thumbnails
+        if gone: ap.error(f"{', '.join(gone)} not installed or not on PATH: run tools/doctor.py to see what is missing")
     else: post = None
     if a.job:   # checked before anything is copied: a job.json that was not the render's (no template, no words) used to end in a KeyError, or a traceback, with a half-built --out
         try: job = _load_json(a.job)

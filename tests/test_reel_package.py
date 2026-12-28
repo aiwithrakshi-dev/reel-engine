@@ -2,7 +2,7 @@
 folder, the m:ss.cc times in the timeline Doc, the caption checks in the caption Doc, the QC table copied from qc_report.md into the
 timeline Doc, the job.json checks, the UTF-8 file helpers _read, _write and _load_json), the checks main makes on its arguments and input
 files before it copies or creates anything (--video, --thumb, --thumb-t, --job, --title, --caption and --qc, a reel that is too small, the
-tools that must be installed, an --out that is a file or already holds an input), and two runs of the whole script on a 1 s clip.
+tools that must be installed (also node, zip and soffice for a --post with a DM document), an --out that is a file or already holds an input), and two runs of the whole script on a 1 s clip.
 
 Run from the repo root:
     python3 -m unittest discover -s tests -v
@@ -349,6 +349,34 @@ class ToolsCheck(MainChecks):
                 self.assertEqual(code, 2)
                 self.assertIn(f'{gone} is not installed or not on PATH', err)
                 self.assertEqual(calls, []); self.assertFalse(os.path.exists(self.out))
+
+
+class PostToolsCheck(MainChecks):
+    """With --post, the programs the post needs (node, zip and soffice for a "dm_doc") are looked for before anything is copied or created,
+    as tools/reel_outputs.py does: the packager used to find out after the copy and the thumbnails, in a traceback, with a half-built --out."""
+    POST = {'slug': 's', 'keyword': 'MODEL', 'caption': ['Gemini 4 line', 'two', 'Comment MODEL'], 'hashtags': ['#a'], 'alt_text': 'alt',
+            'pinned_comment': 'pin', 'dm_message': 'hi', 'dm_doc': {'title': 'Guide'}}
+
+    def stops(self, post, *extra, installed=('ffprobe', 'ffmpeg')):
+        _write(os.path.join(self.dir, 'post.json'), json.dumps(post))
+        return self.run_main(self.probe(stdout='12.5\n', code=0), '--post', os.path.join(self.dir, 'post.json'), *extra, installed=installed)
+
+    def test_a_dm_document_without_node_zip_or_soffice_stops_with_one_line_naming_them(self):
+        code, err, calls = self.stops(self.POST)
+        self.assertEqual(code, 2)
+        self.assertIn('node, zip, soffice not installed or not on PATH: run tools/doctor.py to see what is missing', err)
+        self.assertTrue(all(c[0] == 'ffprobe' for c in calls)); self.assertFalse(os.path.exists(self.out))   # the reel was probed; nothing else ran, nothing was made
+
+    def test_only_the_missing_ones_are_named(self):
+        _, err, _ = self.stops(self.POST, installed=('ffprobe', 'ffmpeg', 'node', 'zip'))
+        self.assertIn('error: soffice not installed or not on PATH', err)
+
+    def test_a_post_without_a_dm_document_needs_nothing_extra(self):
+        post = {k: v for k, v in self.POST.items() if k != 'dm_doc'}
+        with self.assertRaises(self.Reached): self.stops(post)
+
+    def test_with_every_program_installed_the_package_build_begins(self):
+        with self.assertRaises(self.Reached): self.stops(self.POST, installed=('ffprobe', 'ffmpeg', 'node', 'zip', 'soffice'))
 
 
 class ThumbCheck(MainChecks):
