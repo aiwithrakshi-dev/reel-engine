@@ -8,7 +8,7 @@ batch_audit.py is a script: importing it would start an audit (it reads a reel f
 tests take only the definitions they need (ts, norm, last_line and the number-word table NUM) out of the file with `ast` and run those.
 Nothing but the standard library is needed.
 """
-import ast, json, os, re, subprocess, sys, tempfile, unittest
+import ast, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -151,6 +151,31 @@ class MissingTools(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(reel, 'qc')))   # nothing was made
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stderr.strip(), 'ffprobe is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')
+
+
+@unittest.skipUnless(shutil.which('ffprobe') and shutil.which('ffmpeg') and all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')),
+                     'the library check comes after the program check and the engine imports, so it needs ffmpeg, NumPy, OpenCV and Pillow')
+class MissingLibrary(unittest.TestCase):
+    """A faster-whisper (or soundfile) that cannot be imported stops the audit before qc_audit.py runs and before qc/ is made: the import
+    used to come after the slow qc_audit step and ended in a ModuleNotFoundError traceback. soundfile is an empty stand-in module and
+    faster_whisper one that raises ImportError, both first on PYTHONPATH, so the test does not depend on what this machine has installed."""
+
+    def test_a_library_that_cannot_be_imported_stops_the_audit_in_one_line_before_anything_is_made(self):
+        job = {'words': [['hello', 0.0, 0.4]], 'hook': 'zoom_punch', 'scenes': [], 'face': {'x0': 0, 'x1': 1, 'cap_top': 0, 'chin': 1}}
+        with tempfile.TemporaryDirectory() as tmp:
+            stubs = os.path.join(tmp, 'stubs'); os.mkdir(stubs); reel = os.path.join(tmp, 'reel'); os.mkdir(reel)
+            open(os.path.join(stubs, 'soundfile.py'), 'w').close()
+            with open(os.path.join(stubs, 'faster_whisper.py'), 'w', encoding='utf-8') as f: f.write("raise ImportError(\"No module named 'faster_whisper'\")\n")
+            with open(os.path.join(reel, 'job.json'), 'w', encoding='utf-8') as f: json.dump(job, f)
+            with open(os.path.join(reel, 'reel.mp4'), 'wb') as f: f.write(b'x')
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'batch_audit.py'), reel], capture_output=True, text=True,
+                               env={**os.environ, 'PYTHONPATH': stubs + os.pathsep + os.environ.get('PYTHONPATH', '')})
+            made = sorted(os.listdir(reel))
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertTrue(r.stderr.startswith("batch_audit.py's dialogue check needs soundfile and faster-whisper (No module named 'faster_whisper')"), r.stderr)
+        self.assertIn('pip install soundfile faster-whisper', r.stderr); self.assertIn('nothing was audited', r.stderr)
+        self.assertEqual(made, ['job.json', 'reel.mp4'])   # no qc/, captions.srt or qc_report.md
 
 
 class SceneCheck(unittest.TestCase):

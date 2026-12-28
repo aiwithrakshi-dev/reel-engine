@@ -57,6 +57,8 @@ try: job_glossary = read_json(in_reel(gl)) if isinstance(gl, str) else gl
 except (OSError, ValueError) as e: sys.exit(f"{os.path.join(rd, 'job.json')}: the glossary file {gl} cannot be read ({e}): nothing was audited")
 if not (job_glossary is None or (isinstance(job_glossary, dict) and all(isinstance(v, str) for v in job_glossary.values()))):
     sys.exit(f"{os.path.join(rd, 'job.json')}: \"glossary\" must be one object of verified spellings, like {{\"Juni\": \"Junie\"}} (or the path of a JSON file holding one): nothing was audited")
+try: import soundfile, faster_whisper   # the dialogue check imports both, after qc_audit.py has run: a missing one used to be a ModuleNotFoundError traceback there
+except ImportError as e: sys.exit(f"batch_audit.py's dialogue check needs soundfile and faster-whisper ({e}): pip install soundfile faster-whisper (requirements.txt lists both), or run tools/doctor.py to see what is missing (nothing was audited)")
 qc = os.path.join(rd, 'qc'); os.makedirs(qc, exist_ok=True)
 words = fix_words([tuple(w) for w in job_words], job_glossary)
 chunks = chunk_words(words, max_words=7, max_chars=30)
