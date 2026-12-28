@@ -1,5 +1,17 @@
 """Graphics library for the kinetic-type reel (1080x1920 @ 30 fps).
 All layers are float32 RGBA (straight alpha, 0..1); the canvas is float32 RGB 0..255.
+
+What is here:
+  compositing     over, add, over_c, scale_layer, rotate_layer, to_layer
+  type            BigWord (heavy red 3D italic, one sprite per letter), Label (small italic words), pill, font
+  cards, icons    card, icon, pop_scale (the 0 / 62 / 108 / 100 % overshoot pop)
+  pixel blocks    make_blocks (precompute), draw_blocks (paint one frame)
+  whole frame     neon_streak, halftone_ring, swoosh, radial_blur, vertical_smear, negative, magenta_ghost, rgb_ghost, grain
+
+Frame numbers (a, j, f, t0, step) are plain counts on the caller's clock, and every effect is timed in 30-fps steps (FPS = 30). The
+60-fps builds (examples/day4_android_studio/render_day4_60.py) keep that timing: they pass neon_streak, halftone_ring and swoosh j + 0.5
+for the in-between frame, and grain the 60-fps frame number. Importing this module looks up the two Inter Tight font files
+(engine/paths.py font_path) and raises FileNotFoundError until ./setup.sh has fetched them.
 """
 from __future__ import annotations
 import numpy as np, cv2, math, random
