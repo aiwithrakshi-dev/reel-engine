@@ -15,7 +15,7 @@ need a job, so they are not run here, but _lavender, _t7_word and flash are, on 
 JSON, the build_audio scratch file and the tiny test videos (MJPEG in an .avi, which OpenCV can write everywhere; the Source tests
 are skipped where it cannot).
 """
-import io, json, os, subprocess, sys, tempfile, types, unittest
+import io, json, os, re, subprocess, sys, tempfile, types, unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -1397,6 +1397,62 @@ class BuildAudioSfxBed(unittest.TestCase):
         self.assertEqual(bed[start + L - k - 1], np.float32(1.44)); self.assertEqual(bed[start + L - 1], 0)
         self.assertEqual(np.count_nonzero(bed[start + L:int((9.5 - 0.18) * self.SR)]), 0)
         fade = bed[start + L - k:start + L]; self.assertTrue((np.diff(fade) <= 0).all()); self.assertLess(fade[k // 2], 1.44 / 2)
+
+
+class BuildAudioLevels(unittest.TestCase):
+    """The dB that build_audio hands to ffmpeg's volume filters for the music bed and the SFX bed. soundfile, pyloudnorm and ffmpeg are replaced
+    as in BuildAudioScratchFile; the fake soundfile.read gives vo.wav, music.wav and any other file (the mix, read for the second pass) each
+    a constant of their own and the fake meter turns that constant into the loudness the test wants, so the voice and the bed measure whatever
+    `voice` and `bed` say. The auto-level sets the bed to voice + music_under - bed loudness, and the SFX to sfx_db (default -15) + voice + 29;
+    job['music_db'] (default -29) and the default sfx_db are only what is used when the auto-level cannot run."""
+
+    def levels(self, voice=-20.0, bed=-30.0, read_fails=False, **job_fields):
+        """(music dB, SFX dB, what build_audio printed to stderr) for a 0.1 s template-2 job with `job_fields` added."""
+        calls = []; marks = {'vo.wav': 1.0, 'music.wav': 2.0}; loud = {1.0: voice, 2.0: bed}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        fake_sf = types.ModuleType('soundfile')
+        fake_sf.write = lambda path, data, sr: open(path, 'wb').close()
+        def fake_read(path, **k):
+            if read_fails and path in marks: raise RuntimeError('cannot read ' + path)   # not the mix, which the second pass reads
+            return np.full((480, 2), marks.get(path, 3.0), np.float32), 48000
+        fake_sf.read = fake_read
+        fake_pyln = types.ModuleType('pyloudnorm')
+        fake_pyln.Meter = lambda sr: types.SimpleNamespace(integrated_loudness=lambda y: loud.get(float(y.flat[0]), -14.0))   # the mix: on target, no second pass
+        job = {'template': 2, 'duration': 0.1, 'vo': 'vo.wav', 'music': 'music.wav', **job_fields}
+        with mock.patch.dict(sys.modules, {'soundfile': fake_sf, 'pyloudnorm': fake_pyln}), \
+             mock.patch.object(tr.subprocess, 'run', lambda cmd, check=False, **k: calls.append(cmd)), mock.patch('sys.stderr', new=io.StringIO()) as err:
+            tr.build_audio(job, {'energy': 'calm'}, os.path.join(tmp.name, 'mix.wav'))
+        fc = calls[0][calls[0].index('-filter_complex') + 1]
+        music = re.search(r'\[1:a\][^;]*?volume=(-?[\d.]+)dB', fc).group(1); sfx = re.search(r'\[2:a\]volume=(-?[\d.]+)dB', fc).group(1)
+        return float(music), float(sfx), err.getvalue()
+
+    def test_the_bed_and_the_sfx_follow_the_loudness_of_the_voice(self):
+        self.assertEqual(self.levels(voice=-20.0, bed=-30.0)[:2], (-5.5, -6.0))      # -20 - 15.5 + 30 and -15 + (-20 + 29)
+        self.assertEqual(self.levels(voice=-14.0, bed=-30.0)[:2], (0.5, 0.0))        # a voice 6 LU louder raises both by 6
+        self.assertEqual(self.levels(voice=-20.0, bed=-24.0)[:2], (-11.5, -6.0))     # a louder bed file is turned down by the difference; the SFX do not care
+
+    def test_music_under_moves_the_bed_and_sfx_db_replaces_the_sfx_level(self):
+        self.assertEqual(self.levels(music_under=-10)[:2], (0.0, -6.0))
+        self.assertEqual(self.levels(sfx_db=-5)[:2], (-5.5, -5.0))                   # taken as it is: the voice is not added to it
+        self.assertEqual(self.levels(music_under=-10, sfx_db=-5)[:2], (0.0, -5.0))
+
+    def test_the_auto_level_says_what_it_chose(self):
+        self.assertIn('audio auto-level: voice -20.0 LUFS, bed -30.0 -> -5.5 dB, sfx -6.0 dB', self.levels()[2])
+
+    def test_music_db_does_not_change_the_bed_while_the_voice_and_the_bed_can_be_measured(self):
+        for music_db in (-29, -16, -40):
+            with self.subTest(music_db=music_db):
+                self.assertEqual(self.levels(music_db=music_db)[:2], (-5.5, -6.0))
+
+    def test_music_db_and_the_default_sfx_level_are_used_when_a_loudness_cannot_be_measured(self):
+        for kw in (dict(voice=float('-inf')), dict(bed=float('-inf'))):               # a silent voice or bed file: no finite loudness
+            with self.subTest(kw=kw):
+                self.assertEqual(self.levels(**kw)[:2], (-29.0, -15.0))                # music_db defaults to -29, sfx_db to -15
+                self.assertEqual(self.levels(music_db=-16, sfx_db=-8, **kw)[:2], (-16.0, -8.0))
+
+    def test_a_voice_or_bed_file_that_cannot_be_read_falls_back_the_same_way_and_says_so(self):
+        music, sfx, said = self.levels(read_fails=True, music_db=-16)
+        self.assertEqual((music, sfx), (-16.0, -15.0)); self.assertIn('audio auto-level skipped: cannot read vo.wav', said)
 
 
 class ReelDrawDispatch(unittest.TestCase):
