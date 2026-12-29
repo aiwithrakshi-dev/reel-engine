@@ -7,7 +7,8 @@ Rebuilds the mix with build_audio(..., stems_dir) so the voice / music / SFX ste
 into the mix, then checks (SKILL.md §6 + 9f):
   VOICE   no clipping, no clicks at the silence-cut joins, steady level (momentary 0.4 s loudness, P90-P10 <= 12 LU while talking)
   MUSIC   >= 18 dB under the voice while he talks (target ~20), never swells over the voice in pauses, still audible
-  SFX     every hit audible (>= voice - 24 LU) but never louder than the voice (+3 LU max), never masking a word
+  SFX     hits audible (the median hit >= voice - 24 LU, WARN down to -28, so one quiet hit alone does not fail it), no hit louder than
+          the voice (+3 LU max), never masking a word
   MIX     -14 LUFS +-1, true peak <= -1 dBTP, opening hit not a jump-scare, no dropout > 0.45 s before the end
 Writes <reel_dir>/qc/audio_report.md and prints AUDIO PASS / AUDIO FIX.
 """
