@@ -4,8 +4,8 @@
   python3 tools/qc_audit.py final_reel_60fps.mp4 --tlog part1.mp4.tlog.json part2.mp4.tlog.json \
       --hook zoom_punch --new-reel --srt captions.srt --cover cover.png --sheets qc/ --out qc_report.md
 
-Checks: 1080x1920 · 60 fps (r_frame_rate 60/1, frames ≈ 60 × duration) · H.264 + AAC · length (15-90 s sweet spot,
-180 s max) · file size (< 4 GB; warn > 300 MB) · loudness −14 LUFS ±1 · true peak ≤ −1 dBTP · every headline typed
+Checks: 1080x1920 · 60 fps (r_frame_rate 60/1, frames ≈ 60 × duration) · H.264 + AAC · length (15-90 s; over 90 s is a FIX,
+the 180 s ceiling in the row label is not tested on its own) · file size (< 4 GB; warn > 300 MB) · loudness −14 LUFS ±1 · true peak ≤ −1 dBTP · every headline typed
 ≥ 0.25 s before its scene change (tlog) · hook not used in the last 5 reels (hook_log.md; give --new-reel when this reel is
 not logged yet, otherwise the newest row is taken to be this reel's own and only the 4 before it count) · captions present,
 ≤ 30 chars per line (SRT; the cue times are not checked) · cover inside the 3:4 grid crop · optional safe-zone contact
@@ -145,7 +145,7 @@ def main() -> None:
     chk('Resolution 1080×1920', (v['width'], v['height']) == (1080, 1920), f"{v['width']}×{v['height']}")
     chk('60 fps (constant)', v['r_frame_rate'] == '60/1' and abs(nf - 60 * dur) <= 3, f"{v['r_frame_rate']}, {nf} frames for {dur:.2f} s")
     chk('H.264 video + AAC audio', v['codec_name'] == 'h264' and au is not None and au['codec_name'] == 'aac', f"{v['codec_name']} + {au['codec_name'] if au else 'no audio'}")
-    chk('Length 15–90 s (180 s max for recommendations)', 15 <= dur <= 90 if dur <= 180 else False, f'{dur:.1f} s')
+    chk('Length 15–90 s (180 s max for recommendations)', 15 <= dur <= 90, f'{dur:.1f} s')   # over 90 s is a FIX; the 180 s in the label is not tested on its own
     chk('File size < 4 GB (warn > 300 MB)', size < 300e6, f'{size / 1e6:.0f} MB')
     I, P = loudness(a.video)
     chk('Loudness −14 LUFS ±1', I is not None and abs(I + 14) <= 1, f'{I} LUFS')
