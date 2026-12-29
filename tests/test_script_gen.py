@@ -809,7 +809,10 @@ class Main(TempDir):
         self.assertEqual(code, 2); self.assertIn(f'--islands {gone}: cannot read it', err)
         for name, text, said in (('isl.py', 'x = 1\n', 'defines no ISL'), ('isl.json', 'not json', 'is not a valid islands file'),
                                  ('isl2.json', '[[1]]', 'is not a valid islands file'), ('isl2.py', 'ISL = [(0, "a")]\n', 'is not a valid islands file'),
-                                 ('isl3.py', 'ISL = [(0\n', 'is not a valid islands file'), ('isl4.json', '[[0, Infinity]]', 'is not a pair of finite times')):
+                                 ('isl3.py', 'ISL = [(0\n', 'is not a valid islands file'), ('isl4.json', '[[0, Infinity]]', 'is not a pair of finite times'),
+                                 ('isl5.py', 'ISL = [(0, undefined_name)]\n', 'running it raised NameError'),
+                                 ('isl6.py', 'import not_a_real_module_xyz\nISL = [(0, 1)]\n', 'running it raised ModuleNotFoundError'),
+                                 ('isl7.py', 'ISL = [(0, 1)]\nraise RuntimeError("boom")\n', 'running it raised RuntimeError (boom)')):
             with self.subTest(name, text=text):
                 path = self.path(name, text)
                 code, _, err = self.run_main('--words', words, '--islands', path)

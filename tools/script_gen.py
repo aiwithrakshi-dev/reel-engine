@@ -421,6 +421,8 @@ def main() -> None:
     except OSError as e: ap.error(f'--islands {a.islands}: cannot read it ({e.strerror})')
     except KeyError: ap.error(f'--islands {a.islands} defines no ISL: a .py islands file needs ISL = [(a, b), ...]')
     except (ValueError, TypeError, SyntaxError) as e: ap.error(f'--islands {a.islands} is not a valid islands file ({e}): expected a JSON list or ISL = [(a, b), ...] of start, end seconds')
+    # a .py islands file is run, so any other error it raises (a NameError, a failed import, a RuntimeError) was a traceback, not a message
+    except Exception as e: ap.error(f'--islands {a.islands}: running it raised {type(e).__name__} ({e}); a .py islands file is run as it stands and must set ISL = [(a, b), ...] without an error')
     gl = read_input('--glossary', a.glossary) if a.glossary else {}
     if not isinstance(gl, dict): ap.error(f'--glossary {a.glossary} must be one JSON object of verified spellings, like {{"Juni": "Junie"}}')
     bad = next((k for k, v in gl.items() if not isinstance(v, str)), None)   # a number, null or list as the spelling was a TypeError, but only once a caption held the key
