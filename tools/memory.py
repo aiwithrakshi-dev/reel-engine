@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Reel memory: what every LLM/agent reads before editing, so each run starts smarter than the last.
 
-  memory/content_log.json   every delivered reel (date, brand, language, template, hook, title, headlines, Drive links, QC)
+  memory/content_log.json   every delivered reel (date, brand, language, template, hook, title, duration, headlines, notes, and the Drive
+                            links when drive_publish.py logged it; a `qc` value is kept if a manifest has one, but no tool writes one yet)
   memory/lessons.md         hand-kept corrections from Rakshith (never auto-deleted)
   memory/CONTEXT.md         generated digest = rules + recent reels + blocked hooks + template rotation + lessons
 
