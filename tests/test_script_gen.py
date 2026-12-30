@@ -359,12 +359,18 @@ class ReadJson(TempDir):
         self.assertEqual(read_json(p), {'words': [KANNADA]})
 
     def test_the_file_is_closed_again(self):
-        import gc, warnings
+        # The opened file is kept here, so a leak shows as a file still open. (A ResourceWarning turned into an error inside
+        # gc.collect() only prints "Exception ignored in ..." and never fails the test: the old version passed on leaking code.)
         p = self.path('a.json', '[1, 2]')
-        with warnings.catch_warnings():
-            warnings.simplefilter('error', ResourceWarning)
+        opened, real_open = [], open
+        def spy(*a, **k):
+            f = real_open(*a, **k); opened.append(f); return f
+        with mock.patch('builtins.open', spy):
             self.assertEqual(read_json(p), [1, 2])
-            gc.collect()
+        still_open = [f.name for f in opened if not f.closed]
+        for f in opened: f.close()
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(still_open, [])
 
     def test_a_missing_file_raises_file_not_found(self):
         with self.assertRaises(FileNotFoundError):
