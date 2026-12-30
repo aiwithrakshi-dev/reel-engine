@@ -92,7 +92,6 @@ for i, u in enumerate(urls):
     if len(rows) >= a.max: break
     ext = os.path.splitext(urllib.parse.urlparse(u).path)[1].lower() or '.jpg'
     if ext not in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mov'): ext = '.jpg'
-    if u.startswith('//'): u = 'https:' + u
     p = os.path.join(a.out, f'm{a.start + i:02d}{ext}')
     if os.path.exists(p): continue
     if not get(u, p): continue
