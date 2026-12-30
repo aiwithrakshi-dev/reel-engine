@@ -163,7 +163,7 @@ class StyleT1:
             f30 = (t - h['big_t']) * 30.0
             step = h.get('step', 1.0)
             starts = [int(round(k * step)) for k in range(len(bw.letters))]
-            # halftone band behind the word (head band only), 6 frames after the first letter
+            # halftone band behind the word (head band only): blooms out over its first 14 frames (60 fps), from the moment its first letter starts
             j = int((t - h['big_t']) * FPS)
             if 0 <= j < 14: self._t1_halftone(c, j, cap_top, base)
             # glint: a light sweep across the word once it is typed
