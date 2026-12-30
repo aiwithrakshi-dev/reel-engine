@@ -657,12 +657,18 @@ class FileHelpers(unittest.TestCase):
         self.assertEqual(_load_json(p), {'title': KANNADA})
 
     def test_reading_and_writing_leave_no_open_file_behind(self):
-        import gc, warnings
+        # Every file the helpers open is kept here, so a leak shows as a file still open. (A ResourceWarning turned into an error inside
+        # gc.collect() only prints "Exception ignored in ..." and never fails the test: the old version passed on leaking code.)
         p = os.path.join(self.dir, 'x.json')
-        with warnings.catch_warnings():
-            warnings.simplefilter('error', ResourceWarning)
+        opened, real_open = [], open
+        def spy(*a, **k):
+            f = real_open(*a, **k); opened.append(f); return f
+        with mock.patch('builtins.open', spy):
             _write(p, '{"a": 1}'); _read(p); _load_json(p)
-            gc.collect()
+        still_open = [f.name for f in opened if not f.closed]
+        for f in opened: f.close()
+        self.assertEqual(len(opened), 3)
+        self.assertEqual(still_open, [])
 
     def test_a_missing_file_is_a_file_not_found_error(self):
         for fn in (_read, _load_json):
