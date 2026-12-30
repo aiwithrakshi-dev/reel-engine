@@ -19,7 +19,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'engine'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import reel_package
-from reel_package import slugify, iso_date, fmt, caption_html, qc_html, timeline_html, job_problems, _read, _write, _load_json
+from reel_package import slugify, iso_date, fmt, caption_html, qc_html, timeline_html, job_problems, file_problems, _read, _write, _load_json
 
 
 class Slugify(unittest.TestCase):
@@ -276,6 +276,33 @@ class JobProblems(unittest.TestCase):
 KANNADA = '\u0cb9\u0cc7\u0c97\u0cc6 \u0c87\u0ca6\u0cc6 \u2014 \u2705'     # Kannada, an em dash and an emoji: the characters a caption can hold
 
 
+class FileProblems(unittest.TestCase):
+    """file_problems: the JSON read from a words or glossary file must have the shape fix_words unpacks."""
+
+    def test_rows_and_a_glossary_of_the_right_shape_have_no_problems(self):
+        self.assertEqual(file_problems('words', [['hi', 0, 1.5], ('there', 1.5, 2)]), [])
+        self.assertEqual(file_problems('words', []), [])
+        self.assertEqual(file_problems('glossary', {'Juni': 'Junie'}), [])
+        self.assertEqual(file_problems('glossary', {}), [])
+        self.assertEqual(file_problems('glossary', None), [])   # fix_words skips a glossary that is empty
+
+    def test_words_of_another_shape_are_named_without_offering_a_path(self):
+        self.assertEqual(file_problems('words', {'a': 1}), ["words must be a list of [word, start, end] (got {'a': 1})"])
+        self.assertEqual(file_problems('words', None), ['words must be a list of [word, start, end] (got None)'])
+        self.assertEqual(file_problems('words', [['hi', 0, 1], ['x']]), ["words[1] must be [word, start, end] with the times in seconds (got ['x'])"])
+
+    def test_a_glossary_that_is_not_word_to_spelling_text_is_named(self):
+        for loaded in (['x'], {'a': 1}, 'g.json'):
+            with self.subTest(loaded=loaded):
+                self.assertEqual(len(file_problems('glossary', loaded)), 1)
+        self.assertEqual(file_problems('glossary', ['x']), ['glossary must be {word: spelling}'])
+
+    def test_a_path_inside_the_file_is_not_followed(self):
+        for key in ('words', 'glossary'):
+            with self.subTest(key=key):
+                self.assertEqual(file_problems(key, 'other.json'), [f"{key} must be the data itself, not another path (got 'other.json')"])
+
+
 class MainChecks(unittest.TestCase):
     """main checks --video and --thumb before it copies or creates anything; ffprobe and the copy are fakes here."""
 
@@ -492,6 +519,18 @@ class JobCheck(MainChecks):
                 code, err, job = self.run_job(json.dumps({'template': 1, 'words': [] if key == 'glossary' else path, 'glossary': path if key == 'glossary' else None}))
                 self.assertEqual(code, 2); self.assertIn(f'--job {job}: {key} {path!r} cannot be read as JSON', err); self.assertIn(said, err)
                 self.assertFalse(os.path.exists(self.out))   # the missing path used to be a FileNotFoundError after the video was copied
+
+    def test_a_words_or_glossary_file_of_the_wrong_shape_is_named_before_anything_is_made(self):
+        """These ended in a ValueError (words) or an AttributeError (glossary) inside fix_words, after the video was copied."""
+        fine = os.path.join(self.dir, 'fine.json'); _write(fine, '[["hi", 0, 1]]')
+        for key, content, said in (('words', '{"a": 1}', 'words must be a list of [word, start, end] (got {'), ('words', '[["hi", 0]]', 'words[0] must be [word, start, end]'),
+                                   ('words', '"fine.json"', 'words must be the data itself, not another path'), ('glossary', '["x"]', 'glossary must be {word: spelling}'),
+                                   ('glossary', '{"a": 1}', 'glossary must be {word: spelling}')):
+            path = os.path.join(self.dir, 'shape.json'); _write(path, content)
+            with self.subTest(key=key, content=content):
+                code, err, job = self.run_job(json.dumps({'template': 1, 'words': path if key == 'words' else fine, 'glossary': path if key == 'glossary' else None}))
+                self.assertEqual(code, 2); self.assertIn(f'--job {job}: {key} {path!r} cannot be used: {said}', err)
+                self.assertFalse(os.path.exists(self.out))
 
     def test_a_job_that_cannot_make_the_timeline_is_stopped_before_anything_is_made(self):
         text = json.dumps({'template': 1, 'words': [['hi']], 'flash': 'x', 'duration': 'abc', 'banner': [1], 'glossary': ['a'],

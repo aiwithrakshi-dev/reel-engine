@@ -195,6 +195,13 @@ def job_problems(job: dict[str, Any]) -> list[str]:
     return out
 
 
+def file_problems(key: str, loaded: Any) -> list[str]:
+    """What is wrong with the JSON read from the file a job's `key` ('words' or 'glossary') names, one sentence each (empty when it
+    can be used): the same rules job_problems applies to an inline value, except that a path inside the file is not followed."""
+    if isinstance(loaded, str): return [f'{key} must be the data itself, not another path (got {loaded[:30]!r})']
+    return [p.replace(' or the path of a JSON file', '') for p in job_problems({'words': [], key: loaded})]   # the file's own content is data, so "or the path" would mislead
+
+
 def main() -> None:
     """Check the arguments and every input file first, then build the package in --out: the reel and its thumbnails, the
     caption and timeline HTML, (with --post) the 4K master, caption.txt, DM reply and DM document, and manifest.json."""
@@ -255,8 +262,10 @@ def main() -> None:
         if found: ap.error(f"--job {a.job} cannot be used for the timeline Doc: {'; '.join(found[:5])}" + (f' (and {len(found) - 5} more)' if len(found) > 5 else ''))
         for key in ('words', 'glossary'):   # job_problems does not look inside a path: a missing or broken one used to stop timeline_html after the copy
             if isinstance(job.get(key), str):
-                try: _load_json(job[key])
+                try: loaded = _load_json(job[key])
                 except (OSError, ValueError) as e: ap.error(f"--job {a.job}: {key} {job[key]!r} cannot be read as JSON ({e})")
+                found = file_problems(key, loaded)   # a words file of the wrong shape ended in a ValueError, a glossary one in an AttributeError, inside fix_words after the copy
+                if found: ap.error(f"--job {a.job}: {key} {job[key]!r} cannot be used: {'; '.join(found[:5])}" + (f' (and {len(found) - 5} more)' if len(found) > 5 else ''))
     else: job = dict(template=a.template or 1, headlines=[], scenes=[], words=[], duration=0, hook=None)   # was '?', which manifest.json and then memory/content_log.json kept as the reel's hook, so it took one of the last-5 places
     for flag, src in (('caption', None if a.post else a.caption), ('qc', a.qc)):   # both are read as UTF-8 only after the copy: Notepad's "Unicode" (UTF-16) used to end in a UnicodeDecodeError
         if src:
