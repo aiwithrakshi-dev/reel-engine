@@ -44,8 +44,16 @@ try:
     import templates, face_guard, hooks, captions, template_render, template_styles_b; line(len(templates.TEMPLATES) >= 16 and len(hooks.HOOKS) >= 11, f'{len(templates.TEMPLATES)} templates, {len(hooks.HOOKS)} hooks')
 except Exception as e: line(False, f'engine import: {e}')
 try:
-    import assets; av = assets.available()
-    print('  OK  asset library: ' + ', '.join(f"{k} {sum(v.values())}" for k, v in av.items()) if av else '  --  asset library empty: python3 tools/magnific_library.py pull (Drive) — templates still render without it')
+    import assets, glob; av = assets.available(); how = 'asset library'
+    if not av:   # `pull` unpacks the Drive ZIPs but writes no asset_index.csv (only `build` does), while assets.files() finds the files by their folders: count them the same way
+        how = 'asset library (counted from its folders: there is no asset_index.csv)'
+        for d in sorted(glob.glob(os.path.join(assets.LIB, '*s'))):
+            kind = os.path.basename(d)[:-1]
+            if kind.startswith('_') or not os.path.isdir(d): continue
+            for t in sorted(glob.glob(os.path.join(d, '*'))):
+                n = sum(os.path.isfile(f) for f in glob.glob(os.path.join(t, '*')))
+                if n: av.setdefault(kind, {})[os.path.basename(t)] = n
+    print(f'  OK  {how}: ' + ', '.join(f"{k} {sum(v.values())}" for k, v in av.items()) if av else '  --  asset library empty: python3 tools/magnific_library.py pull (Drive) — templates still render without it')
 except Exception as e: print(f'  --  asset library: {e}')
 # node -e looks for packages from the folder it runs in; dm_doc.js looks from tools/ upwards (setup.sh installs docx in the repo root), so ask from there
 print('  OK  DM documents: node + docx + soffice + zip' if shutil.which('node') and shutil.which('soffice') and shutil.which('zip') and subprocess.run(['node','-e',"require('docx')"],capture_output=True,cwd=os.path.join(ROOT,'tools')).returncode==0
