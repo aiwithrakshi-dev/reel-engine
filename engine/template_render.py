@@ -589,8 +589,9 @@ class Reel(StylesB, StyleT1):
     # ---------------------------------------------------------------- temp-3 Editorial Script
     def _t3_headline(self, c: np.ndarray, t: float, idx: int, h: dict[str, Any], top_y: float, check_face: bool = True) -> None:
         """/temp-3 headline `h` (number `idx`) with its label at x 90 from label_t and then, from big_t, its big word: a tilted accent-colour
-        Playfair italic word written on from the left when h['script'] is set (default: on odd-numbered headlines), otherwise a heavy word that
-        lands from 1.18x scale, with an optional h['accent'] script word beside it. `top_y` is the label's y."""
+        Playfair italic word written on from the left when h['script'] is truthy or `idx` is odd (`idx` counts from 0, so the 2nd, 4th, ... headline
+        of the job; h['script']=false does not switch it off there), otherwise a heavy word that lands from 1.18x scale, with an optional
+        h['accent'] script word beside it. `top_y` is the label's y."""
         a = t - h['label_t']; lab = text(h['label'], 'inter:800', 42, shadow=(0, 3, 8, 0.6), maxw=820)
         box = comp(c, lab, 90, top_y, anchor='l', alpha=ease_out(a / 0.12)); self.check(box, 'label', t, check_face)
         if t < h['big_t']: return
