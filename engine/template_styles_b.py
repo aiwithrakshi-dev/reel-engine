@@ -31,8 +31,8 @@ def squeeze(lay: np.ndarray, k: float) -> np.ndarray:
 
 
 def outline_text(s: str, spec: str, size: int, col: str, width: int = 4, maxw: int | None = None) -> np.ndarray:
-    """RGBA layer with only the outline of `s` (a `width` px ring in colour `col`, hollow inside). The font shrinks in 6 % steps, down
-    to 30 px, until the line fits `maxw`."""
+    """RGBA layer with only the outline of `s` (a `width` px ring in colour `col`, hollow inside). The font shrinks in 6 % steps until the
+    line fits `maxw`, and stops once it is 30 px or less (the last step can land just under 30: 31 px becomes 29 px)."""
     T = _tr(); f = T.font(spec, size)
     while maxw and f.getlength(s) > maxw and size > 30: size = int(size * 0.94); f = T.font(spec, size)
     asc, desc = f.getmetrics(); pad = width + 20; w = int(f.getlength(s)) + 2 * pad; h = asc + desc + 2 * pad
