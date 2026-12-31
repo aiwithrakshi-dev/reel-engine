@@ -7,8 +7,10 @@ Run from the repo root:
 audio_audit.py is a script (importing it would start an audit), so each test runs it as a program with `subprocess`. The exits in
 EarlyExits come before the script imports NumPy, soundfile and pyloudnorm and need only the standard library; MissingLibrary stands in a
 soundfile that cannot be imported; WordRows needs the real libraries (it is skipped without them). No test rebuilds any audio.
+LoudnessHelpers takes `mom` and `integ`, the two loudness measurements every check is built on, out of the script with `ast` and runs
+them on made-up tones (it needs NumPy and pyloudnorm and is skipped without them).
 """
-import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
+import ast, importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 SCRIPT = os.path.join(ROOT, 'tools', 'audio_audit.py')
@@ -74,6 +76,68 @@ class WordRows(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, 'qc')))
         self.assertEqual(r.returncode, 1)
         self.assertIn('words must be [[word, start, end], ...]', r.stderr)
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ('numpy', 'pyloudnorm')), 'needs NumPy and pyloudnorm')
+class LoudnessHelpers(unittest.TestCase):
+    """`mom` (momentary loudness every 100 ms) and `integ` (integrated loudness of the windows a mask picks), run on 1 kHz tones.
+    A 1 kHz tone of amplitude 0.1 measures -20.04 LUFS as the script feeds it to the meter (the same samples in both channels), and every
+    doubling of the amplitude adds 6.02 LU."""
+    SR = 48000
+
+    @classmethod
+    def setUpClass(cls):
+        import numpy as np, pyloudnorm as pyln
+        cls.np = np
+        with open(SCRIPT, encoding='utf-8') as f: tree = ast.parse(f.read(), SCRIPT)
+        keep = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('mom', 'integ')]
+        cls.tc = np.arange(20) * 0.1 + 0.2                  # window centres, as the script works them out
+        ns = {'np': np, 'sr': cls.SR, 'tc': cls.tc, 'meter': pyln.Meter(cls.SR, block_size=0.4)}
+        exec(compile(ast.Module(keep, []), SCRIPT, 'exec'), ns)
+        cls.mom, cls.integ = staticmethod(ns['mom']), staticmethod(ns['integ'])
+
+    def tone(self, amp, secs):
+        return amp * self.np.sin(2 * self.np.pi * 1000 * self.np.arange(int(secs * self.SR)) / self.SR)
+
+    def mask(self, first, last):
+        m = self.np.zeros(len(self.tc), bool); m[first:last] = True; return m
+
+    def test_mom_gives_one_value_every_100_ms_and_one_for_a_clip_no_longer_than_its_window(self):
+        for secs, n in ((2.0, 16), (1.0, 6), (0.5, 1)):
+            with self.subTest(secs=secs):
+                self.assertEqual(len(self.mom(self.tone(0.1, secs))), n)
+
+    def test_mom_reads_a_steady_tone_as_one_level_and_6_db_more_for_twice_the_amplitude(self):
+        quiet, loud = self.mom(self.tone(0.1, 2.0)), self.mom(self.tone(0.2, 2.0))
+        self.assertAlmostEqual(float(quiet.mean()), -20.04, delta=0.2); self.assertLess(float(quiet.max() - quiet.min()), 0.05)
+        self.assertAlmostEqual(float(loud.mean() - quiet.mean()), 6.02, delta=0.05)
+
+    def test_mom_follows_the_level_through_time(self):
+        m = self.mom(self.np.concatenate([self.tone(0.01, 1.0), self.tone(0.1, 1.0)]))     # 20 dB quieter for the first second
+        self.assertAlmostEqual(float(m[0]), -40.04, delta=0.3); self.assertAlmostEqual(float(m[-1]), -20.04, delta=0.3)
+        self.assertTrue(self.np.all(self.np.diff(m) >= -1e-6), m)
+
+    def test_mom_is_minus_70_for_silence_and_for_anything_quieter(self):
+        for name, y in (('digital silence', self.np.zeros(self.SR)), ('a tone near -80 dBFS', self.tone(1e-4, 1.0)), ('a tone under 1e-5', self.tone(5e-6, 1.0))):
+            with self.subTest(name):
+                self.assertTrue(self.np.all(self.mom(y) == -70.0), self.mom(y))
+
+    def test_integ_measures_the_selected_windows_like_the_meter_would(self):
+        self.assertAlmostEqual(self.integ(self.tone(0.1, 3.0), self.mask(2, 8)), -20.04, delta=0.2)
+
+    def test_integ_ignores_what_is_outside_the_selected_windows(self):
+        mask, tone = self.mask(2, 8), self.tone(0.1, 3.0)
+        inside = self.np.zeros(len(tone), bool)
+        for c in self.tc[mask]: inside[int((c - 0.05) * self.SR):int((c + 0.05) * self.SR)] = True
+        quiet_outside = self.np.where(inside, tone, 0.0); loud_outside = self.np.where(inside, tone, self.tone(0.5, 3.0))
+        self.assertAlmostEqual(self.integ(quiet_outside, mask), self.integ(loud_outside, mask), places=9)
+        self.assertAlmostEqual(self.integ(loud_outside, mask), -20.04, delta=0.2)
+
+    def test_integ_is_minus_70_for_under_half_a_second_of_windows_nothing_picked_or_silence(self):
+        tone = self.tone(0.1, 3.0)
+        self.assertEqual(self.integ(tone, self.mask(2, 6)), -70.0)                  # four windows are 0.4 s
+        self.assertEqual(self.integ(tone, self.mask(0, 0)), -70.0)
+        self.assertEqual(self.integ(self.np.zeros(3 * self.SR), self.mask(2, 8)), -70.0)       # enough audio, but the meter finds no loudness in it
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and all(importlib.util.find_spec(m) for m in ('numpy', 'cv2', 'PIL')),
