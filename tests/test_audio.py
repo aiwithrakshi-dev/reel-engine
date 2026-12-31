@@ -7,7 +7,8 @@ Run from the repo root:
 audio.py is a script: importing it does the whole Day 4 audio job (it reads the per-reel folder, loads the music with librosa, runs
 ffmpeg and writes the WAV files). So the tests take only those functions out of the file with `ast` (the way tests/test_batch_audit.py
 does for batch_audit.py) and run them with the sample rate SR and a seeded random generator `rng` given here. They need NumPy and SciPy
-and write nothing. The effects that go through librosa's STFT (bandsweep, s_zap, s_whoosh, s_riser, s_swish) are not tested here.
+and write nothing. The effects that go through librosa's STFT (bandsweep, s_zap, s_whoosh, s_riser, s_swish) are tested in LibrosaEffects,
+which is skipped when librosa is not installed (librosa is imported only there, so the other tests do not wait for it).
 
 The random effects are checked for what has to hold for any seed (length, bounds, which part is fixed, which frequencies can come
 up), so a change of NumPy's random stream does not break them.
@@ -21,7 +22,8 @@ except ImportError: signal = None
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 SR = 48000
-NAMES = ('sh', 'env', 'sine_sweep', 'lp', 'hp', 's_impact', 's_glitch', 's_tick', 's_blip', 's_boom', 's_pop', 'place')
+NAMES = ('sh', 'env', 'sine_sweep', 'lp', 'hp', 's_impact', 's_glitch', 's_tick', 's_blip', 's_boom', 's_pop', 'place',
+         'bandsweep', 's_zap', 's_whoosh', 's_riser', 's_swish')
 
 
 def _functions():
@@ -30,10 +32,11 @@ def _functions():
     return path, [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in NAMES]
 
 
-def load(seed=3):
-    """The functions, in a fresh namespace with SR and a generator seeded `seed` (audio.py seeds its own with 3)."""
+def load(seed=3, librosa=None):
+    """The functions, in a fresh namespace with SR and a generator seeded `seed` (audio.py seeds its own with 3). `librosa` is the module
+    the STFT effects (bandsweep and what is built on it) call; the other functions do not use it."""
     path, keep = _functions()
-    ns = {'np': np, 'signal': signal, 'subprocess': subprocess, 'math': math, 'SR': SR, 'rng': np.random.default_rng(seed)}
+    ns = {'np': np, 'signal': signal, 'subprocess': subprocess, 'math': math, 'SR': SR, 'rng': np.random.default_rng(seed), 'librosa': librosa}
     exec(compile(ast.Module(keep, []), path, 'exec'), ns)
     return ns
 
@@ -52,6 +55,11 @@ def tone(freq, secs=1.0):
 
 def peak_hz(x):
     return np.abs(np.fft.rfft(x)).argmax() * SR / len(x)
+
+
+def centroid(x):
+    """Where the energy of `x` sits: its spectral centroid in Hz."""
+    s = np.abs(np.fft.rfft(x)); return float((s * np.fft.rfftfreq(len(x), 1 / SR)).sum() / s.sum())
 
 
 @unittest.skipIf(signal is None, 'SciPy is needed for the filters')
@@ -173,6 +181,87 @@ class Effects(Base):
         a, b = load(1)['s_pop'](), load(2)['s_pop']()
         np.testing.assert_array_equal(a[60:], b[60:])
         self.assertFalse(np.array_equal(a[:10], b[:10])); self.assertFalse(np.array_equal(a[50:60], b[50:60]))
+
+
+@unittest.skipIf(signal is None, 'SciPy is needed for the filters')
+class LibrosaEffects(unittest.TestCase):
+    """The effects that go through librosa's STFT. Their noise is random, so each check is one that holds for any seed (three are tried)."""
+    SEEDS = (1, 2, 3)
+
+    @classmethod
+    def setUpClass(cls):
+        try: import librosa
+        except ImportError: raise unittest.SkipTest('librosa is needed for the STFT effects')
+        cls.librosa = librosa
+
+    def fns(self, seed=3):
+        return load(seed, self.librosa)
+
+    def test_bandsweep_has_the_length_asked_for_and_its_peak_is_1(self):
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                y = self.fns(seed)['bandsweep'](24000, 400, 7000, 0.5)
+                self.assertEqual(len(y), 24000); self.assertTrue(np.all(np.isfinite(y)))
+                self.assertTrue(0.999 < float(np.abs(y).max()) <= 1.0)          # divided by its own peak (plus 1e-9)
+
+    def test_bandsweep_moves_its_band_from_f0_to_f1_in_either_direction(self):
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                ns = self.fns(seed); n = 24000; t = n // 3
+                up = ns['bandsweep'](n, 400, 7000, 0.5); down = ns['bandsweep'](n, 7000, 400, 0.5)
+                a, b, c = (centroid(up[i * t:(i + 1) * t]) for i in range(3))
+                self.assertTrue(a < b < c and a < 2500 and c > 4500, (a, b, c))
+                a, b, c = (centroid(down[i * t:(i + 1) * t]) for i in range(3))
+                self.assertTrue(a > b > c and a > 4500 and c < 2500, (a, b, c))
+
+    def test_bandsweep_with_f0_equal_to_f1_stays_near_that_frequency(self):
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                ns = self.fns(seed)
+                low, high = centroid(ns['bandsweep'](SR, 500, 500, 0.3)), centroid(ns['bandsweep'](SR, 4000, 4000, 0.3))
+                self.assertLess(low, 1000); self.assertTrue(3500 < high < 5500, high)
+
+    def test_the_noise_is_the_same_for_the_same_seed_and_not_for_another(self):
+        np.testing.assert_array_equal(self.fns(3)['bandsweep'](4800, 400, 7000), self.fns(3)['bandsweep'](4800, 400, 7000))
+        self.assertFalse(np.array_equal(self.fns(3)['bandsweep'](4800, 400, 7000), self.fns(4)['bandsweep'](4800, 400, 7000)))
+
+    def test_lengths_follow_the_docstrings(self):
+        ns = self.fns()
+        self.assertEqual(len(ns['s_zap']()), int(SR * 0.42)); self.assertEqual(len(ns['s_swish']()), int(SR * 0.16))
+        for L in (0.3, 0.38): self.assertEqual(len(ns['s_whoosh'](L)), int(SR * L))
+        for L in (0.5, 1.0): self.assertEqual(len(ns['s_riser'](L)), int(SR * L))
+        self.assertEqual(len(ns['s_whoosh']()), int(SR * 0.38))             # the default length
+
+    def test_zap_whoosh_and_swish_are_bounded_and_fade_in_and_out(self):
+        for seed in self.SEEDS:
+            ns = self.fns(seed)
+            for name, x, ceiling in (('zap', ns['s_zap'](), 0.6), ('whoosh', ns['s_whoosh'](), 0.6), ('swish', ns['s_swish'](), 0.4)):
+                with self.subTest(seed=seed, effect=name):
+                    n = len(x); mid = rms(x[2 * n // 5:3 * n // 5])
+                    self.assertTrue(np.all(np.isfinite(x))); self.assertLess(float(np.abs(x).max()), ceiling)
+                    self.assertLess(abs(float(x[0])), 1e-3); self.assertLess(abs(float(x[-1])), 1e-3)
+                    self.assertLess(rms(x[:n // 10]), 0.3 * mid)                # a sine window: quiet at both ends, loudest in the middle
+                    self.assertLess(rms(x[-n // 10:]), 0.3 * mid)
+
+    def test_the_whoosh_is_the_250_to_3500_hz_sweep_under_a_sine_squared_window_at_0_6(self):
+        n = int(SR * 0.3)                                       # the same seed gives the same noise, so the whole sound can be rebuilt
+        expect = self.fns(3)['bandsweep'](n, 250, 3500, 0.7) * np.sin(np.linspace(0, np.pi, n)) ** 2 * 0.6
+        np.testing.assert_allclose(self.fns(3)['s_whoosh'](0.3), expect, atol=1e-12)
+
+    def test_the_swish_sits_higher_in_the_spectrum_than_the_whoosh(self):
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                ns = self.fns(seed)
+                whoosh, swish = centroid(ns['s_whoosh']()), centroid(ns['s_swish']())
+                self.assertTrue(1200 < whoosh < 3500, whoosh); self.assertTrue(3500 < swish < 6000, swish)
+
+    def test_the_riser_gets_louder_every_quarter_and_stays_under_0_65(self):
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                x = self.fns(seed)['s_riser'](1.0); q = len(x) // 4
+                loud = [rms(x[i * q:(i + 1) * q]) for i in range(4)]
+                self.assertTrue(loud[0] < loud[1] < loud[2] < loud[3], loud); self.assertGreater(loud[3], 10 * loud[0])
+                self.assertTrue(np.all(np.isfinite(x))); self.assertLess(float(np.abs(x).max()), 0.65)     # at most 0.5 of noise plus 0.15 of sine
 
 
 class Place(Base):
