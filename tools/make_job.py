@@ -3,7 +3,7 @@
 
   python3 tools/make_job.py <reel_dir> plan.json            -> <reel_dir>/job.json
 
-plan.json: {template, hook, music, title, word_fix: {"index": "text"}, glossary,
+plan.json: {template, hook (a name from engine/hooks.py), music, title, word_fix: {"index": "text"}, glossary,
             headlines: [{label, big, label_t, big_t}], scenes: [{t0, t1, image, title, credit?, in?}], sfx: {...},
             punch_scale (default 1.06), music_db (default -29), caption_px (default 50)}
 music_db is a fixed fallback: the render sets the music bed from the voice's loudness and uses music_db only when it cannot measure
@@ -91,6 +91,12 @@ if 'sfx' in plan and not (isinstance(plan['sfx'], dict) and all(isinstance(v, st
 try: known = int(plan.get('template', 1)) in TEMPLATES
 except (TypeError, ValueError): known = False
 if not known: bad.append(f"template must be a number from {min(TEMPLATES)} to {max(TEMPLATES)} (got {plan['template']!r})")
+# the renderer looks the hook up in engine/hooks.py HOOKS: a misspelt name (`zoom_puch`) was written into job.json and ended in a KeyError at render time.
+# hooks.py imports NumPy and OpenCV, which the checks above do not need, so it is imported only here and the check is skipped when they are missing
+if isinstance(plan.get('hook'), str):
+    try: from hooks import HOOKS
+    except ImportError: HOOKS = None
+    if HOOKS is not None and plan['hook'] not in HOOKS: bad.append(f"hook {plan['hook']!r} is not one of the hooks in engine/hooks.py ({', '.join(sorted(HOOKS))})")
 if bad: sys.exit(f'{planp}:\n  ' + '\n  '.join(bad) + '\n(plan.json format: run tools/make_job.py with no arguments)')
 for k, v in plan.get('word_fix', {}).items(): words[int(k)][0] = v
 words = [w for w in words if w[0].strip()]

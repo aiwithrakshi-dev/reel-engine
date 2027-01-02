@@ -209,6 +209,15 @@ class PlanProblems(Base):
                 with self.subTest(key=key, value=value):
                     self.fails(f'{key} is not text', plan=dict(PLAN, **{key: value}))
 
+    def test_a_hook_that_engine_hooks_does_not_have_is_refused_and_the_message_lists_the_real_ones(self):
+        # a typo such as `zoom_puch` used to be written into job.json and ended in a KeyError at render time (engine/hooks.py HOOKS[name])
+        try: import numpy, cv2   # hooks.py imports both; without them make_job skips this check
+        except ImportError: self.skipTest('NumPy and OpenCV are needed to import engine/hooks.py')
+        said = self.fails('hook \'zoom_puch\' is not one of the hooks in engine/hooks.py', plan=dict(PLAN, hook='zoom_puch'))
+        for name in ('zoom_punch', 'neg_flash', 'face_punch'): self.assertIn(name, said)
+        for name in ('', 'Zoom_Punch', 'zoom punch'):
+            with self.subTest(hook=name): self.fails('is not one of the hooks in engine/hooks.py', plan=dict(PLAN, hook=name))
+
     def test_a_null_title_is_allowed_because_log_delivery_falls_back_to_the_folder_name(self):
         self.write('plan.json', dict(PLAN, title=None)); self.assertEqual(self.run_script().returncode, 0); self.assertIsNone(self.job()['title'])
 
