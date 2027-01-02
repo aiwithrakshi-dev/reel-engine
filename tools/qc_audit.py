@@ -114,6 +114,8 @@ def main() -> None:
     ap.add_argument('--sheets', help='folder to write the 12 fps safe-zone contact sheets into (runs tools/safe_zone_check.py)')
     ap.add_argument('--out', default='qc_report.md', help='report file to write (default qc_report.md)')
     a = ap.parse_args(); R = []
+    # the hook check is `if a.hook:` below, so --new-reel without --hook was dropped without a word and the report had no hook row at all
+    if a.new_reel and not a.hook: ap.error('--new-reel needs --hook: it says how to count the newest hook_log.md row, and there is no hook to check without one')
     # a mistyped path used to end in a traceback after the loudness pass, with no qc_report.md written
     missing = [f'--{k} {p}' for k, ps in (('tlog', a.tlog), ('srt', [a.srt]), ('cover', [a.cover])) for p in ps if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))

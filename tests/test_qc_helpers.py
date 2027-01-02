@@ -365,6 +365,13 @@ class MainInputs(TempFiles):
         self.assertEqual(code, 2)
         self.assertIn(f'--sheets {sheets} is a file: give a folder', err)
 
+    def test_new_reel_without_a_hook_stops_before_any_check_because_it_would_change_nothing(self):
+        code, err = self.run_main('--new-reel')
+        self.assertEqual(code, 2)
+        self.assertIn('--new-reel needs --hook', err)
+        with self.assertRaises(self.Reached):   # with a hook it is accepted and the checks start
+            self.run_main('--new-reel', '--hook', 'zoom_punch')
+
     def test_a_missing_cover_is_reported_as_not_found(self):
         code, err = self.run_main('--cover', os.path.join(tempfile.gettempdir(), 'no_such_cover_for_qc_audit.png'))
         self.assertEqual(code, 2)
