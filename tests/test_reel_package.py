@@ -324,6 +324,7 @@ class MainChecks(unittest.TestCase):
             if size and 'stream=width,height' in cmd: return self.probe(stdout=size + '\n', code=0)
             return probe_result
         argv = ['reel_package.py', '--video', self.video, '--title', 'T', '--caption', os.path.join(self.dir, 'cap.txt'), '--out', self.out, *extra]
+        if '--job' not in extra and '--template' not in extra: argv += ['--template', '2']   # main refuses a run with neither (test_a_run_with_neither_job_nor_template_is_refused)
         with mock.patch.object(sys, 'argv', argv), mock.patch.object(reel_package.subprocess, 'run', run), \
                 mock.patch.object(reel_package.shutil, 'which', lambda tool: tool if tool in installed else None), \
                 mock.patch.object(reel_package.shutil, 'copy', side_effect=self.Reached), contextlib.redirect_stderr(err):
@@ -565,6 +566,24 @@ class TitleCheck(MainChecks):
     def test_a_title_with_a_word_in_it_goes_on_to_build_the_package(self):
         with self.assertRaises(self.Reached):
             self.run_main(self.probe(stdout='12.5\n', code=0), '--title', '  Android Studio  ')
+
+
+class TemplateOrJobCheck(MainChecks):
+    """Without --job the template comes from --template (the help and the usage say so): a run with neither stops up front, it used to
+    package the reel as /temp-1 and drive_publish.py then logged that template."""
+
+    def test_a_run_with_neither_job_nor_template_is_refused_before_anything_is_probed_or_made(self):
+        calls, err = [], io.StringIO()
+        argv = ['reel_package.py', '--video', self.video, '--title', 'T', '--caption', os.path.join(self.dir, 'cap.txt'), '--out', self.out]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.object(reel_package.subprocess, 'run', lambda *a, **k: calls.append(a)), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            reel_package.main()
+        self.assertEqual(cm.exception.code, 2); self.assertIn('needs --job job.json, or --template N (1-16)', err.getvalue())
+        self.assertEqual(calls, []); self.assertFalse(os.path.exists(self.out))
+
+    def test_a_template_alone_goes_on_to_build_the_package(self):
+        with self.assertRaises(self.Reached):
+            self.run_main(self.probe(stdout='12.5\n', code=0), '--template', '3')
 
 
 class TextInputCheck(MainChecks):

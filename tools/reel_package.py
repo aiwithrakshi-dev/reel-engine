@@ -222,6 +222,8 @@ def main() -> None:
     if not (a.caption or a.post): ap.error('needs the Instagram caption: --caption caption.txt or --post post.json')
     # a blank title (--title "" or an unset variable in quotes) used to build a package whose Drive folder and two Docs have no name: " — Caption"
     if not a.title.strip(): ap.error('--title is blank: it names the Drive folder and the Docs, so give the reel a title')
+    # the help and the usage say so, but the code took `a.template or 1`: a forgotten flag packaged a /temp-N reel as /temp-1, and drive_publish.py then logged that template in memory/content_log.json
+    if not (a.job or a.template): ap.error('needs --job job.json, or --template N (1-16) when there is no job.json: without either the reel would be recorded as /temp-1')
     missing = [f'--{k} {p}' for k, p in [('video', a.video), ('job', a.job), ('caption', a.caption), ('post', a.post), ('qc', a.qc),
                                          ('thumb', a.thumb)] if p and not os.path.isfile(p)]
     if missing: ap.error('file not found: ' + ', '.join(missing))
