@@ -52,7 +52,8 @@ def neg_flash(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None
 # ------------------------------------------------------------------ 2. pixel assemble: giant red mosaic resolves
 def pixel_assemble(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
     """Hook 2, 12 frames: a red-tinted mosaic that resolves into the frame. Each 2-frame step pixelates the frame into cells of
-    144, 96, 64, 40, 24 and 12 px, mixes in red at 55, 40, 25, 12, 5 and 0 %, and scatters 10, 8, 6, 4, 3 and 2 red / pink
+    about 144, 96, 64, 40, 24 and 12 px (W // size columns by H // size rows, each one colour: the first cells are about 154 x
+    148 px, the last 12 x 12), mixes in red at 55, 40, 25, 12, 5 and 0 %, and scatters 10, 8, 6, 4, 3 and 2 red / pink
     blocks over x 120-900, y 320-1200. `face` is not used."""
     k = g // 2; sizes = [144, 96, 64, 40, 24, 12]
     if k >= len(sizes): return
@@ -137,8 +138,9 @@ def rgb_converge(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> N
 
 # ------------------------------------------------------------------ 7. halftone iris: frame opens from his face through a red dot ring
 def halftone_iris(c: np.ndarray, g: int, face: tuple[int, int] = (540, 760)) -> None:
-    """Hook 7, 16 frames (one step per frame): a circle centred on `face` opens from a radius of 40 px to 1540 px (ease-out),
-    showing the frame inside and black outside. A ring of red halftone dots on an 18 px grid rides just outside its edge."""
+    """Hook 7, 16 frames (one step per frame): a circle centred on `face` opens with an ease-out, from a radius of 239 px on the
+    first frame to 1540 px on the last (40 + 1500 * (1 - (1 - p) ** 2.2), with p = (frame + 1) / 16). It shows the frame inside
+    and black outside. A ring of red halftone dots on an 18 px grid rides just outside its edge."""
     n = 16
     if g >= n: return
     cx, cy = face; p = (g + 1) / n; r = 40 + 1500 * (1 - (1 - p) ** 2.2)
