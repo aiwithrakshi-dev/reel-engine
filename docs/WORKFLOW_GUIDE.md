@@ -75,7 +75,7 @@ Options that are not in the commands above (`-h` lists every option of a tool):
 | `script_gen.py` | `--hook NAME` | Use this opener from `engine/hooks.py` (default: picked by the energy, not one of the last 5) |
 | `script_gen.py` | `--business` | Uses the business music bed whatever the energy |
 | `script_gen.py` | `--hook-log FILE` | The `hook_log.md` that the last 5 hooks are read from (default: the one in `skill/aiwithrakshith-kinetic-reel-editor/references/`) |
-| `script_gen.py` | `--caption-style karaoke\|chip` | The caption style written into every chunk (default `karaoke`) |
+| `script_gen.py` | `--caption-style karaoke\|chip` | The caption style set on every caption chunk in memory (default `karaoke`). None of the files written (`edl.json`, `edl.csv`, `captions.srt`, `plan.md`) uses it yet, so `karaoke` and `chip` write the same files |
 | `script_gen.py` | `--lang kn`, `--phrases FILE` | A Kannada video: the plan is built from `phrases.json` (`[[kannada, english, start, end], ...]`, source seconds) instead of `--words`; use it with `--brand kannada`. Each phrase becomes English caption chunks timed to its Kannada span, and the headline label comes from the Kannada phrase |
 | `script_gen.py` | `--glossary FILE` | JSON of verified spellings, `{"Juni": "Junie"}`, applied to the captions before the plan is drawn |
 | `script_gen.py` | `--interactive` | Walks the headlines in the terminal: Enter keeps one, a new BIG WORD or `label \| BIG WORD` replaces it, `-` drops it. It needs a terminal: if the input ends, the run stops before anything is written |
