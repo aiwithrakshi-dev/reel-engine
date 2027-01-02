@@ -74,5 +74,24 @@ class ReelFolderChecks(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.rd)), ['job.json', 'reel.mp4', 'stubs'])   # no remix.wav or scratch file
 
 
+class HelpFlag(unittest.TestCase):
+    """-h and --help print the usage on stdout and exit 0; any other option, or no folder, is still the usage on stderr with exit 1."""
+
+    def run_script(self, *args):
+        return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, encoding='utf-8')
+
+    def test_h_and_help_print_the_usage_on_stdout_and_exit_0(self):
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                r = self.run_script(flag)
+                self.assertEqual((r.returncode, r.stderr), (0, '')); self.assertIn('python3 tools/remix_audio.py <reel_dir>', r.stdout)
+
+    def test_another_option_or_no_folder_is_still_the_usage_on_stderr_with_exit_1(self):
+        for args in ([], ['--nope']):
+            with self.subTest(args=args):
+                r = self.run_script(*args)
+                self.assertEqual((r.returncode, r.stdout), (1, '')); self.assertIn('python3 tools/remix_audio.py <reel_dir>', r.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

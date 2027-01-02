@@ -12,6 +12,7 @@ too, so a window that was never scanned can't pass as CLEAN. Exit 1 if anything 
 from __future__ import annotations
 import sys, os, json, math, cv2, numpy as np
 from collections.abc import Sequence
+if len(sys.argv) == 2 and sys.argv[1] in ('-h', '--help'): print(__doc__); sys.exit(0)   # asking for help is not an error: the usage goes to stdout, exit 0
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: nothing was scanned, so don't report CLEAN
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASCADE = 'haarcascade_frontalface_default.xml'   # models/ first, else the copy in OpenCV's own data folder

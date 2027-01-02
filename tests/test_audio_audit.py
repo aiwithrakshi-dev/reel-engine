@@ -32,7 +32,14 @@ class EarlyExits(unittest.TestCase):
         self.assertIn('python3 tools/audio_audit.py <reel_dir>', r.stderr)
 
     def test_an_option_instead_of_a_folder_prints_the_usage_too(self):
-        self.assertIn('Audio audit for a template reel', run_script('--help').stderr)
+        r = run_script('--nope')
+        self.assertEqual(r.returncode, 1); self.assertIn('Audio audit for a template reel', r.stderr)
+
+    def test_h_and_help_print_the_usage_on_stdout_and_exit_0(self):
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                r = run_script(flag)
+                self.assertEqual((r.returncode, r.stderr), (0, '')); self.assertIn('Audio audit for a template reel', r.stdout)
 
     def test_a_folder_without_job_json_is_named(self):
         r = run_script(self.dir)

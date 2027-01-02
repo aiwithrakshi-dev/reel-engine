@@ -4,6 +4,7 @@
   python3 tools/remix_audio.py <reel_dir>      -> rebuilds the mix from job.json, muxes it into reel.mp4 (-c:v copy)
 """
 import sys, os, json, subprocess, shutil
+if len(sys.argv) == 2 and sys.argv[1] in ('-h', '--help'): print(__doc__); sys.exit(0)   # asking for help is not an error: the usage goes to stdout, exit 0
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 missing = [os.path.join(sys.argv[1], f) for f in ('job.json', 'reel.mp4') if not os.path.isfile(os.path.join(sys.argv[1], f))]
 if missing: sys.exit(f"{' and '.join(missing)} not found: <reel_dir> is the folder with the rendered reel.mp4 and its job.json")

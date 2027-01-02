@@ -111,10 +111,16 @@ class MoveDown(Base):
 
 class Inputs(Base):
     def test_without_a_reel_folder_and_a_plan_the_usage_is_printed(self):
-        for args in ([], ['-h'], [self.rd]):
+        for args in ([], ['--nope'], [self.rd]):
             with self.subTest(args=args):
                 r = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, encoding='utf-8')
                 self.assertEqual(r.returncode, 1); self.assertIn('make_job.py <reel_dir> plan.json', r.stderr); self.assertNotIn('Traceback', r.stderr)
+
+    def test_h_and_help_print_the_usage_on_stdout_and_exit_0(self):
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                r = subprocess.run([sys.executable, SCRIPT, flag], capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual((r.returncode, r.stderr), (0, '')); self.assertIn('make_job.py <reel_dir> plan.json', r.stdout)
 
     def test_a_reel_folder_without_the_prep_output_names_both_files(self):
         os.remove(os.path.join(self.rd, 'prep.json')); os.remove(os.path.join(self.rd, 'words.json'))

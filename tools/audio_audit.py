@@ -14,6 +14,7 @@ Writes <reel_dir>/qc/audio_report.md and prints AUDIO PASS / AUDIO FIX.
 """
 from __future__ import annotations
 import sys, os, json, subprocess, shutil
+if len(sys.argv) == 2 and sys.argv[1] in ('-h', '--help'): print(__doc__); sys.exit(0)   # asking for help is not an error: the usage goes to stdout, exit 0
 if len(sys.argv) < 2 or sys.argv[1].startswith('-'): sys.exit(__doc__)   # no reel folder given: show the usage above
 if not os.path.isfile(os.path.join(sys.argv[1], 'job.json')): sys.exit(f"{os.path.join(sys.argv[1], 'job.json')} not found: <reel_dir> is the folder with the reel's job.json")
 if not shutil.which('ffmpeg'): sys.exit('ffmpeg is not installed or not on PATH: run tools/doctor.py to see what is missing (nothing was audited)')   # it used to be a traceback, after the mix was rebuilt

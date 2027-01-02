@@ -261,6 +261,14 @@ class Run(unittest.TestCase):
         code, out, err = self.scan()
         self.assertEqual(code, 1); self.assertIn('python3 tools/broll_face_scan.py <reel_dir>', err); self.assertNotIn('FACE SCAN', out + err)
 
+    def test_h_and_help_print_the_usage_on_stdout_and_exit_0_and_another_option_does_not(self):
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                r = subprocess.run([sys.executable, SCAN, flag], capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual((r.returncode, r.stderr), (0, '')); self.assertIn('python3 tools/broll_face_scan.py <reel_dir>', r.stdout); self.assertNotIn('FACE SCAN', r.stdout)
+        r = subprocess.run([sys.executable, SCAN, '--nope'], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual((r.returncode, r.stdout), (1, '')); self.assertIn('python3 tools/broll_face_scan.py <reel_dir>', r.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
