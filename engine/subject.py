@@ -4,8 +4,9 @@ RVM (matte.py) mattes the person only, and the chair is static, so `combined_alp
 made by chair_mask.py) and trims wood-coloured pixels that are not the chair.
 
 Importing this module reads chair_mask.png from $REEL_REEL_DIR, or from $REEL_WORK (default /home/claude/work) when that is not
-set, and fails with an AttributeError ('NoneType' has no attribute 'astype') when the file is not there. A strip at the left edge
-(x < 165, y 640-995) is always cut out of the matte."""
+set, and fails with an AttributeError ('NoneType' has no attribute 'astype') when the file is not there. A patch at the left edge
+is always cut out of the matte (EXCL): the polygon (0,640) (165,640) (165,860) (120,995) (0,995), so it is x < 165 from y 640 to
+860 and narrows to x < 120 at y 995, with its edge blurred by 3 px."""
 from __future__ import annotations
 import cv2, numpy as np
 import os as _os; CHAIR=cv2.imread(_os.path.join(_os.environ.get('REEL_REEL_DIR') or _os.environ.get('REEL_WORK','/home/claude/work'),'chair_mask.png'),0).astype(np.float32)/255
