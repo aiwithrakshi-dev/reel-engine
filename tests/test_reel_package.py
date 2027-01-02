@@ -656,6 +656,30 @@ class NoJob(unittest.TestCase):
         self.assertIn('?</td>', _read(os.path.join(d, 'pkg', 'timeline.html')))
 
 
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'needs ffmpeg and ffprobe')
+class ThumbTimeNote(unittest.TestCase):
+    """The whole script on a 1 s clip: a --thumb-t past the end is clamped to 0.1 s before the end, and says so on stderr (the default time is clamped without a note)."""
+
+    def run_script(self, *extra):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); d = tmp.name
+        video = os.path.join(d, 'reel.mp4')
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=1080x1920:r=30:d=1', '-pix_fmt', 'yuv420p', video], check=True)
+        _write(os.path.join(d, 'cap.txt'), 'a caption')
+        r = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'tools', 'reel_package.py'), '--video', video, '--template', '2', '--title', 'Thumb time',
+                            '--caption', os.path.join(d, 'cap.txt'), '--out', os.path.join(d, 'pkg'), *extra], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(d, 'pkg', 'thumb_time_thumbnail.jpg')))       # the package is still built
+        return r.stderr
+
+    def test_a_thumb_t_past_the_end_says_which_frame_the_cover_is(self):
+        err = self.run_script('--thumb-t', '5')
+        self.assertIn('note: --thumb-t 5 s is past the end of the 1.00 s reel', err); self.assertIn('its frame at 0.90 s', err)
+
+    def test_a_thumb_t_inside_the_reel_and_the_default_time_print_no_note(self):
+        self.assertNotIn('note:', self.run_script('--thumb-t', '0.5'))
+        self.assertNotIn('note:', self.run_script())
+
+
 class SameFileCheck(MainChecks):
     """An input that is already the file the package would write is refused before anything is copied."""
 

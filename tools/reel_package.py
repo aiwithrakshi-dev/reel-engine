@@ -5,6 +5,7 @@
       --caption caption.txt [--qc qc_report.md] [--thumb-t 12.6 | --thumb cover.png] [--date 2026-11-21] [--brand global] --out pkg/
 
 Without --job give --template N (1-16). --thumb uses your own cover (1080x1920, at least 1080x1440) instead of a frame of the reel, and then --thumb-t is not used.
+A --thumb-t past the end of the reel takes the frame 0.1 s before the end and says so on stderr (tools/reel_outputs.py refuses such a time instead).
 
 Writes pkg/:
   <slug>_60fps.mp4          the reel (copied)
@@ -213,7 +214,7 @@ def main() -> None:
     ap.add_argument('--qc', help='qc_report.md: copied into the package, its table is also embedded in the timeline Doc')
     ap.add_argument('--post', help='post.json: SEO caption, alt text, pinned comment, DM message + DM document spec (tools/reel_outputs.py)')
     ap.add_argument('--no-4k', action='store_true', help='with --post, skip the 4K 60 fps master (it is the slow step)')
-    ap.add_argument('--thumb-t', type=thumb_second, help="second of the reel to take the thumbnail frame from (default: 0.6 s after the last headline's big word, else 40 percent of the way into the reel)")
+    ap.add_argument('--thumb-t', type=thumb_second, help="second of the reel to take the thumbnail frame from (default: 0.6 s after the last headline's big word, else 40 percent of the way into the reel); past the end of the reel it takes the frame 0.1 s before the end, with a note")
     ap.add_argument('--thumb', help='cover image (1080x1920) to use as the thumbnail instead of a frame of the reel')
     ap.add_argument('--date', type=iso_date, default=datetime.date.today().isoformat(), help='delivery date as YYYY-MM-DD (default: today); it picks the Drive day folder')
     ap.add_argument('--brand', default='global', help='brand written into the post details and the manifest (default global)')
@@ -291,6 +292,10 @@ def main() -> None:
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', th, '-vf', 'crop=1080:1440:0:240', tg], check=True)
     else:
         t = a.thumb_t if a.thumb_t is not None else (job['headlines'][-1]['big_t'] + 0.6 if job.get('headlines') else dur * 0.4)
+        # the frame is clamped to 0.1 s before the end; for a --thumb-t the user typed that meant a different cover from the one asked for, with no word about it
+        # (tools/reel_outputs.py refuses such a time). The default time is clamped without a note: nobody chose it.
+        if a.thumb_t is not None and a.thumb_t > dur - 0.1:
+            print(f'note: --thumb-t {a.thumb_t:g} s is past the end of the {dur:.2f} s reel, so the cover is its frame at {dur - 0.1:.2f} s', file=sys.stderr)
         thumbnail(vid, min(t, dur - 0.1), th, tg)
     meta = {'date': a.date, 'brand': a.brand, 'template': f"/temp-{n} {spec['name']}", 'hook': job.get('hook') or '?', 'duration': f'{dur:.2f} s',
             'video': os.path.basename(vid), 'reference style': spec['ref']}
