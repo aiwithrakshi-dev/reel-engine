@@ -190,7 +190,8 @@ class Scale(unittest.TestCase):
 
 class DocumentedFrames(unittest.TestCase):
     """What the hook docstrings promise for particular frames, checked on the pixels (not how the hook looks): the colour of the squares
-    in neg_flash, the shifts in rgb_converge and the red frame in face_punch. Frames are seeded noise, so exact colours cannot occur by chance."""
+    in neg_flash, the shifts in rgb_converge, the strips of strip_slam, the bars of letterbox_open, the blinds of shutter_blinds and the
+    red frame in face_punch. Frames are seeded noise, so exact colours cannot occur by chance."""
     CYAN = np.array(hooks.CYAN, np.float32); RED = np.array(hooks.RED, np.float32)
 
     def painted(self, c, colour):
@@ -235,6 +236,60 @@ class DocumentedFrames(unittest.TestCase):
                 self.assertEqual(all(bool((e == self.RED).all()) for e in edge), g // 2 == 2)
         c = noise_frame(); hooks.face_punch(c, 4)
         self.assertFalse(bool((c[14, 540] == self.RED).all()))                  # only the edge, not the picture
+
+    def test_strip_slam_cuts_five_strips_and_the_first_two_sit_194_px_right_and_594_px_left_of_home_on_the_third_step(self):
+        o = noise_frame(); c = o.copy(); hooks.strip_slam(c, 4); hh = hooks.H // 5
+        s0, s1, s2, rest = slice(0, hh), slice(hh, 2 * hh), slice(2 * hh, 3 * hh), slice(3 * hh, None)
+        self.assertTrue(np.array_equal(c[s0, 200:], o[s0, 6:hooks.W - 194]))                  # strip 0 (from the right) has moved 194 px in, left of it is black and a 12 px red edge sits at x 188
+        self.assertTrue(bool((c[s0, :188] == 0).all())); self.assertTrue(bool((c[s0, 188:200] == self.RED).all()))
+        self.assertTrue(np.array_equal(c[s1, :480], o[s1, 594:1074]))                         # strip 1 (from the left) is shifted 594 px left of home: its right end is at x 486, the red edge 480-492
+        self.assertTrue(bool((c[s1, 480:492] == self.RED).all())); self.assertTrue(bool((c[s1, 492:] == 0).all()))
+        self.assertTrue(bool((c[s2, :1074] == 0).all())); self.assertTrue(bool((c[s2, 1074:] == self.RED).all()))   # strip 2 is just starting: off screen, only its red leading edge shows
+        self.assertTrue(bool((c[rest] == 0).all()))                                           # strips 3 and 4 have not started: black
+
+    def test_strip_slam_overshoots_by_4_percent_of_the_width_and_gives_the_frame_back_at_the_end(self):
+        o = noise_frame(); c = o.copy(); hooks.strip_slam(c, 6); hh = hooks.H // 5          # step 3: strip 0 is 43 px (4 % of 1080) past home, with no red edge any more
+        self.assertTrue(np.array_equal(c[:hh, :hooks.W - 43], o[:hh, 43:])); self.assertTrue(bool((c[:hh, hooks.W - 43:] == 0).all()))
+        for g in (16, 17, 18):
+            c = o.copy(); hooks.strip_slam(c, g); self.assertTrue(np.array_equal(c, o), g)
+
+    def test_letterbox_open_opens_the_bars_from_the_face_line_by_0_8_25_50_75_92_and_100_percent_of_1100_px(self):
+        o = noise_frame(); cy = 760
+        for k, half in enumerate((0, 88, 275, 550, 825, 1012, 1100)):
+            with self.subTest(step=k):
+                top, bot = max(0, cy - half), min(hooks.H, cy + half); c = o.copy(); hooks.letterbox_open(c, 2 * k)
+                self.assertTrue(bool((c[:max(0, top - 3)] == 0).all())); self.assertTrue(bool((c[bot + 3:] == 0).all()))   # black beyond the 6 px edge lines
+                for y in (top, bot):
+                    edge = c[max(0, y - 3):min(hooks.H, y + 3)]
+                    if k >= 2: self.assertTrue(bool((edge == self.RED).all()))                # red 6 px line on both bar edges
+                if k >= 2: self.assertTrue(np.array_equal(c[top + 3:bot - 3], o[top + 3:bot - 3]))   # the picture between the bars is untouched
+        c = o.copy(); hooks.letterbox_open(c, 14); self.assertTrue(np.array_equal(c, o))    # after the last step nothing is drawn
+
+    def test_letterbox_open_draws_the_4_px_white_centre_line_on_the_first_two_steps_only(self):
+        for k in range(7):
+            with self.subTest(step=k):
+                c = noise_frame(); hooks.letterbox_open(c, 2 * k)
+                self.assertEqual(bool((c[758:762] == 255).all()), k < 2)
+
+    def test_shutter_blinds_start_from_the_middle_and_the_others_follow_one_step_later_for_every_two_blinds_out(self):
+        red_edges = lambda c: [i for i in range(12) if bool((c[:, i * 90:i * 90 + 3] == self.RED).all())]
+        for k, red in ((0, [5, 6, 7]), (1, list(range(3, 10))), (2, list(range(1, 12))), (3, [0, 1, 2, 3, 4, 8, 9, 10, 11])):
+            with self.subTest(step=k):
+                c = noise_frame(); hooks.shutter_blinds(c, 2 * k); self.assertEqual(red_edges(c), red)   # a 3 px red line at the left edge of a blind in its first three steps
+
+    def test_shutter_blinds_sit_on_a_dark_background_and_open_from_their_centres_to_30_70_and_100_percent_of_90_px(self):
+        dark = np.array((14, 6, 8), np.float32); o = noise_frame()
+        c = o.copy(); hooks.shutter_blinds(c, 0)
+        self.assertTrue(bool((c[:, :450] == dark).all())); self.assertTrue(bool((c[:, 453:540] == dark).all()))    # every blind is closed in its first step
+        for k, share in ((1, 0.3), (2, 0.7)):                                                 # blind 6 lies in x 540-630; its red edge is x 540-543
+            c = o.copy(); hooks.shutter_blinds(c, 2 * k)
+            cols = np.where((c[:, 543:630] != dark).any(2).any(0))[0] + 543; width = int(cols.max() - cols.min()) + 1
+            self.assertLessEqual(abs(width - share * 90), 1, k)                               # int(90 * 0.7) is 62 in floating point: one px short of 63 is allowed
+            self.assertAlmostEqual((int(cols.min()) + int(cols.max())) / 2, 584.5, delta=1, msg=k)
+            self.assertTrue(np.array_equal(c[:, cols.min():cols.max() + 1], o[:, cols.min():cols.max() + 1]), k)   # the picture shows through unchanged
+        c = o.copy(); hooks.shutter_blinds(c, 6); self.assertTrue(np.array_equal(c[:, 540:630], o[:, 540:630]))    # step 3: fully open, and no red edge any more
+        for g in (16, 17, 18):
+            c = o.copy(); hooks.shutter_blinds(c, g); self.assertTrue(np.array_equal(c, o), g)   # the last blind has opened: the frame is whole again
 
 
 if __name__ == '__main__':
