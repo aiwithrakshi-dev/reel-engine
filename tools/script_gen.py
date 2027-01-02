@@ -385,7 +385,7 @@ def main() -> None:
                     'aiwithrakshith-kinetic-reel-editor', 'references', 'hook_log.md'),
                     help='hook_log.md to read the last 5 hooks from (default: the one in skill/aiwithrakshith-kinetic-reel-editor/references/)')
     ap.add_argument('--glossary', help='JSON of verified spellings, e.g. {"Juni": "Junie"}')
-    ap.add_argument('--caption-style', default='karaoke', choices=['karaoke', 'chip'], help='caption style written into every chunk (default karaoke)')
+    ap.add_argument('--caption-style', default='karaoke', choices=['karaoke', 'chip'], help='caption style set on every caption chunk in memory (default karaoke); none of the files written (edl, srt, plan.md) uses it yet, so both choices write the same files')
     ap.add_argument('--interactive', action='store_true', help='accept or edit each headline in the terminal')
     ap.add_argument('--out', default='plan', help='folder for edl.json, edl.csv, plan.md, captions.srt and instagram_caption_draft.txt (default plan)')
     a = ap.parse_args()
