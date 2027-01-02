@@ -571,7 +571,10 @@ class MainReport(TempFiles):
     def test_a_loudness_that_ffmpeg_did_not_print_is_a_fix_not_a_crash(self):
         report = self.run_main(loud=(None, None))[1]
         self.assertEqual(self.failed(report), ['Loudness −14 LUFS ±1', 'True peak ≤ −1 dBTP'])
-        self.assertEqual(self.rows(report)['Loudness −14 LUFS ±1'], ('FIX', 'None LUFS'))
+        self.assertEqual(self.rows(report)['Loudness −14 LUFS ±1'], ('FIX', 'no reading: ffmpeg printed no loudness (no audio track?)'))   # not "None LUFS"
+        self.assertEqual(self.rows(report)['True peak ≤ −1 dBTP'], ('FIX', 'no reading: ffmpeg printed no true peak (no audio track?)'))
+        report = self.run_main(loud=(-14.0, None))[1]
+        self.assertEqual(self.rows(report)['Loudness −14 LUFS ±1'], ('PASS', '-14.0 LUFS'))               # a figure that is there is still shown as it was
 
     def test_a_file_without_a_video_stream_stops_with_one_line_and_writes_no_report(self):
         code, report, _ = self.run_main(self.info(video=False))

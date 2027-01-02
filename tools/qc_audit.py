@@ -150,8 +150,9 @@ def main() -> None:
     chk('Length 15–90 s (180 s max for recommendations)', 15 <= dur <= 90, f'{dur:.1f} s')   # over 90 s is a FIX; the 180 s in the label is not tested on its own
     chk('File size < 4 GB (warn > 300 MB)', size < 300e6, f'{size / 1e6:.0f} MB')
     I, P = loudness(a.video)
-    chk('Loudness −14 LUFS ±1', I is not None and abs(I + 14) <= 1, f'{I} LUFS')
-    chk('True peak ≤ −1 dBTP', P is not None and P <= -1.0, f'{P} dBTP')
+    # None is ffmpeg printing no figure, as for a reel with no audio track: the detail said "None LUFS" / "None dBTP"
+    chk('Loudness −14 LUFS ±1', I is not None and abs(I + 14) <= 1, f'{I} LUFS' if I is not None else 'no reading: ffmpeg printed no loudness (no audio track?)')
+    chk('True peak ≤ −1 dBTP', P is not None and P <= -1.0, f'{P} dBTP' if P is not None else 'no reading: ffmpeg printed no true peak (no audio track?)')
     if a.tlog:
         rows = tlog_holds(a.tlog); bad = [r for r in rows if r[1] < 0.25]
         # a tlog with no entries (`{}`, or a render that was cut off before the first headline) used to PASS here as "0 headlines; all OK" with nothing checked
