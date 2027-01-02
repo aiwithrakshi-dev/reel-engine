@@ -70,6 +70,9 @@ nums = [(k, plan[k]) for k in ('punch_scale', 'music_db', 'caption_px') if k in 
 nums += [(f'headlines[{i}].{k}', h[k]) for i, h in enumerate(plan.get('headlines', [])) for k in ('label_t', 'big_t') if k in h]
 nums += [(f'scenes[{i}].{k}', s[k]) for i, s in enumerate(plan.get('scenes', [])) for k in ('t0', 't1') if k in s]
 bad += [f'{k} is not a number' for k, v in nums if not isnum(v)]
+# the renderer shows a scene only while t0 <= t < t1 (Reel.scene_at), so a t1 that is not after t0 is a scene that is never drawn, and nothing said so
+bad += [f"scenes[{i}].t1 ({s['t1']:g}) must be after t0 ({s['t0']:g}): a scene is shown only while t0 <= t < t1"
+        for i, s in enumerate(plan.get('scenes', [])) if isnum(s.get('t0')) and isnum(s.get('t1')) and s['t1'] <= s['t0']]
 # a scale under 1 shrinks the face zone the face guard protects (0.5 made it smaller than the face, -3 put the chin above the cap) and a size of 0 or less draws no captions
 if isnum(plan.get('punch_scale')) and plan['punch_scale'] < 1: bad.append(f"punch_scale is {plan['punch_scale']:g}: 1 means no punch-in, a value under 1 would shrink the face zone")
 if isnum(plan.get('caption_px')) and plan['caption_px'] <= 0: bad.append(f"caption_px is {plan['caption_px']:g}: the caption size in pixels must be more than 0")

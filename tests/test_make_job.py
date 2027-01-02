@@ -183,6 +183,12 @@ class PlanProblems(Base):
             with self.subTest(key=key): self.fails(f'{key} is not a number', plan=dict(PLAN, **{key: '1'}))
             with self.subTest(key=key, value='nan'): self.fails(f'{key} is not a number', plan=dict(PLAN, **{key: float('nan')}))
 
+    def test_a_scene_that_ends_before_or_when_it_starts_is_refused_because_the_renderer_would_never_show_it(self):
+        for t0, t1 in ((5, 3), (2, 2)):
+            with self.subTest(t0=t0, t1=t1):
+                self.fails(f'scenes[0].t1 ({t1}) must be after t0 ({t0})', plan=dict(PLAN, scenes=[{'t0': t0, 't1': t1, 'title': 't'}]))
+        self.fails('scenes[1].t1 (2) must be after t0 (3)', plan=dict(PLAN, scenes=[{'t0': 1, 't1': 2}, {'t0': 3, 't1': 2}]))
+
     def test_a_punch_scale_under_1_or_a_caption_size_of_0_or_less_is_refused(self):
         for value in (0.5, 0, -3):   # 0.5 gave a face zone smaller than the face and -3 put the chin above the cap, with exit 0
             with self.subTest(punch_scale=value): self.fails(f'punch_scale is {value:g}: 1 means no punch-in', plan=dict(PLAN, punch_scale=value))
