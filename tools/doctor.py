@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks that this machine can render every template: Python, ffmpeg (libx264, loudnorm, sidechaincompress) and ffprobe, the Python
 modules, Pillow's RAQM shaping for Kannada, the text-layer guard lint, every font file, the templates and hooks, and
-the optional extras (matte model, transcription, Drive API, asset library, DM documents).
+the optional extras (the onnxruntime module the matte needs, transcription, Drive API, asset library, DM documents). The matte's model
+file (work/models/rvm_resnet50_fp32.onnx, which ./setup.sh downloads) is not looked for, so READY does not promise it is there.
 
   python3 tools/doctor.py     # "  OK" = fine, "  !!" = fix it, "  --" = optional; prints READY (exit 0) or NOT READY (exit 1)
 
