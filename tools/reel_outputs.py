@@ -56,7 +56,9 @@ def thumbnail(video: str, out_jpg: str, out_grid: str, t: float | None = None, s
 
 def title_overlay(jpg: str, title: str, sub: str | None = None, grid: str | None = None, y: int = 250, serif: bool = True) -> None:
     """Cover title above the cap for templates that keep the talking head clean (e.g. /temp-2): white type with a soft
-    shadow, centred on the safe-zone centre line x 512, kept inside y 250-460 so the face and the 3:4 grid crop stay clear."""
+    shadow, centred on the safe-zone centre line x 512, kept inside y 250-460 so the face and the 3:4 grid crop stay clear.
+    A title wider than 860 px is set smaller, 6 px at a time; one that still does not fit at 6 px (hundreds of characters) ends the run
+    with a one-line message and leaves `jpg` as it was."""
     from PIL import ImageFilter
     im = Image.open(jpg).convert('RGBA'); lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); sh = Image.new('RGBA', im.size, (0, 0, 0, 0))
     d, ds = ImageDraw.Draw(lay), ImageDraw.Draw(sh)
@@ -67,7 +69,10 @@ def title_overlay(jpg: str, title: str, sub: str | None = None, grid: str | None
         except Exception: pass
         return f
     fa = F('PlayfairDisplay-Italic%5Bwght%5D.ttf' if serif else 'InterTight%5Bwght%5D.ttf', 132, 600 if serif else 900)
-    while d.textlength(title, font=fa) > 860: fa = F('PlayfairDisplay-Italic%5Bwght%5D.ttf' if serif else 'InterTight%5Bwght%5D.ttf', fa.size - 6, 600 if serif else 900)
+    while d.textlength(title, font=fa) > 860:
+        # the size drops 6 px a step (132, 126 ... 6), and the next one would be 0: Pillow then raised "font size must be greater than 0, not 0" for a title of about 200 characters or more
+        if fa.size <= 6: sys.exit(f'thumb_title is too long for the cover ({len(title)} characters): it does not fit in 860 px even at 6 px, so shorten it')
+        fa = F('PlayfairDisplay-Italic%5Bwght%5D.ttf' if serif else 'InterTight%5Bwght%5D.ttf', fa.size - 6, 600 if serif else 900)
     rows = [(title, fa, y)] + ([(sub, F('Inter%5Bopsz,wght%5D.ttf', 46, 600), y + fa.size + 16)] if sub else [])
     for t, f, yy in rows:
         w = d.textlength(t, font=f); ds.text((512 - w / 2 + 3, yy + 6), t, font=f, fill=(0, 0, 0, 160)); d.text((512 - w / 2, yy), t, font=f, fill=(255, 255, 255, 255))

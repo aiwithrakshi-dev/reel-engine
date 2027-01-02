@@ -297,6 +297,14 @@ class Overlays(unittest.TestCase):
         self.assertGreater(ImageFont.load_default(sizes[-2]).getlength('A very long title that cannot possibly fit in the width'), 860)
         cols = self.changed()[1]; self.assertLessEqual(int(cols.max()) - int(cols.min()), 860)
 
+    def test_a_title_that_does_not_fit_even_at_6_px_is_refused_in_one_line_and_the_cover_is_left_alone(self):
+        with open(self.jpg, 'rb') as f: before = f.read()
+        with self.assertRaises(SystemExit) as cm: ro.title_overlay(self.jpg, 'W' * 400, 'new model', self.grid)      # the size used to go 132 ... 6, 0 and Pillow raised ValueError
+        self.assertIn('thumb_title is too long for the cover (400 characters)', str(cm.exception))
+        self.assertEqual([size for _, size in self.fonts][-1], 6)                                                    # it shrank to 6 px and stopped before asking for a size of 0
+        with open(self.jpg, 'rb') as f: self.assertEqual(f.read(), before)
+        self.assertFalse(os.path.exists(self.grid))
+
     def test_y_moves_the_title_down(self):
         ro.title_overlay(self.jpg, 'Gemini 4', y=250); top = int(self.changed()[0].min())
         Image.fromarray(np.full((1920, 1080, 3), self.BASE, np.uint8)).save(self.jpg, quality=95)
