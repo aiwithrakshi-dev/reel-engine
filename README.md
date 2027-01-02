@@ -360,10 +360,13 @@ cd reel-engine
 ```
 Needs Python 3.9+, ffmpeg with libx264 and the `loudnorm` and `sidechaincompress` filters, and ffprobe (`apt install ffmpeg` / `brew install ffmpeg` bring all of them; `tools/doctor.py` checks each). Works on Linux, macOS and WSL.
 
-> **Paths:** every path comes from `engine/paths.py`. Defaults live inside the repo (`work/`, `work/fonts`,
+> **Paths:** the paths come from `engine/paths.py`. Defaults live inside the repo (`work/`, `work/fonts`,
 > `work/models`); override with `REEL_WORK`, `REEL_FONTS`, `REEL_MODELS`, `REEL_ASSETS` (the pulled asset library,
 > `work/assets`), `REEL_D4` (Day 4 example media) or `REEL_REEL_DIR` (the current reel's folder for the house-style
-> scripts). `REEL_HOME` moves the repo root that the defaults are built from. Media is never committed: put the raw video
+> scripts). `REEL_HOME` moves the repo root that the defaults are built from. Two of these are read where they are used, not in
+> `paths.py`: `REEL_ASSETS` (`engine/assets.py`, `tools/magnific_library.py`) and `REEL_REEL_DIR`, which `engine/audio.py`,
+> `master.py`, `subject.py` and `export_matte.py` read for themselves. Without it they work in `/home/claude/work` or
+> `/home/claude/d4`, so set it on any other machine. Media is never committed: put the raw video
 > and B-roll in `work/<reel>/` on each machine.
 
 ### Running the tests
