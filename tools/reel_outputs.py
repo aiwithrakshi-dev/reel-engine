@@ -15,7 +15,7 @@ post.json:
     "caption": ["hook line with the main keyword", "one fact", "Comment MODEL ... CTA"], "hashtags": ["#gemini4", ...],
     "alt_text": "...", "pinned_comment": "...", "dm_message": "... {link} ...",
     "thumb_title": "optional cover title (templates without an on-screen headline)", "thumb_sub": "optional line",
-    "dm_doc": { ...spec for tools/dm_doc.js... } }
+    "dm_doc": { ...spec for tools/dm_doc.js..., "watermark": "optional one-line text for the page watermark (default: AI with Rakshith)" } }
 seo_keywords: the main search keyword(s); the first caption line must contain one. Without it the check falls back to
 the line's own first word, which always passes, so set it on every post.
 """
@@ -131,6 +131,13 @@ def post_problems(post: Any, need: Iterable[str] = POST_KEYS) -> list[str]:
     probs += [f'"{k}" must be text' for k in ('slug', 'keyword', 'alt_text', 'pinned_comment', 'dm_message') if k in post and not isinstance(post[k], str)]
     probs += [f'"{k}" must be text' for k in ('thumb_title', 'thumb_sub') if post.get(k) is not None and not isinstance(post[k], str)]
     if isinstance(post.get('dm_doc'), dict) and not isinstance(post['dm_doc'].get('title', ''), str): probs.append('"dm_doc" title must be text')
+    # title_overlay and watermark_png set these in one line of Pillow type, and Pillow refuses a line break ("can't measure length of
+    # multiline text"); a watermark that is not text ended in a TypeError. Both came after the cover (and the 4K master) were made.
+    probs += [f'"{k}" cannot hold a line break: the cover type is set as one line' for k in ('thumb_title', 'thumb_sub') if isinstance(post.get(k), str) and '\n' in post[k]]
+    if isinstance(post.get('dm_doc'), dict) and 'watermark' in post['dm_doc']:
+        wm = post['dm_doc']['watermark']
+        if not isinstance(wm, str): probs.append('"dm_doc" watermark must be text')
+        elif '\n' in wm: probs.append('"dm_doc" watermark cannot hold a line break: it is set as one line')
     if isinstance(post.get('slug'), str) and (not post['slug'].strip() or re.search(r'[/\\]', post['slug'])): probs.append('"slug" names the output files: it cannot be empty or contain / or \\')
     return probs
 

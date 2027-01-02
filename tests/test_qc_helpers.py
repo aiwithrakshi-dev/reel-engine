@@ -320,6 +320,22 @@ class PostProblems(unittest.TestCase):
         self.assertEqual(post_problems(self.edited(thumb_title=4, thumb_sub=['x'])), ['"thumb_title" must be text', '"thumb_sub" must be text'])
         self.assertEqual(post_problems(self.edited(thumb_title=0, thumb_sub=False)), ['"thumb_title" must be text', '"thumb_sub" must be text'])   # falsy is not null
 
+    def test_a_line_break_in_the_cover_title_or_line_is_refused_because_pillow_cannot_measure_it(self):
+        line = '"{}" cannot hold a line break: the cover type is set as one line'
+        self.assertEqual(post_problems(self.edited(thumb_title='Gemini\n4', thumb_sub='new\nmodel')), [line.format('thumb_title'), line.format('thumb_sub')])
+        self.assertEqual(post_problems(self.edited(thumb_title='Gemini 4', thumb_sub='new\nmodel')), [line.format('thumb_sub')])
+        self.assertEqual(post_problems(self.edited(thumb_title='Gemini 4', thumb_sub='new model')), [])
+
+    def test_the_dm_document_watermark_is_one_line_of_text_when_it_is_given(self):
+        for value in (123, None, ['a'], True):
+            with self.subTest(value=value):
+                self.assertEqual(post_problems(self.edited(dm_doc=dict(self.post['dm_doc'], watermark=value))), ['"dm_doc" watermark must be text'])
+        self.assertEqual(post_problems(self.edited(dm_doc=dict(self.post['dm_doc'], watermark='AI with\nRakshith'))),
+                         ['"dm_doc" watermark cannot hold a line break: it is set as one line'])
+        doc = dict(self.post['dm_doc']); doc.pop('watermark', None)
+        self.assertEqual(post_problems(self.edited(dm_doc=doc)), [])                                  # left out: the default text is used
+        self.assertEqual(post_problems(self.edited(dm_doc=dict(doc, watermark='My brand'))), [])
+
     def test_the_dm_document_title_must_be_text(self):
         doc = dict(self.post['dm_doc'], title=7)
         self.assertEqual(post_problems(self.edited(dm_doc=doc)), ['"dm_doc" title must be text'])
