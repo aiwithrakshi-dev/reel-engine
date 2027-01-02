@@ -88,6 +88,18 @@ class LogDelivery(unittest.TestCase):
     def test_a_whole_number_of_seconds_is_a_good_duration(self):
         self.assertEqual(self.run_script(dict(JOB, duration=30)).returncode, 0)
 
+    def test_a_date_that_is_not_yyyy_mm_dd_is_a_usage_error_and_nothing_is_logged(self):
+        for date in ('5 Dec', '2026-13-01', '2026-02-30', '18/12/2026', ''):    # the logs are sorted by this string: "5 Dec" would sit above every real date
+            with self.subTest(date=date):
+                r = self.run_script(JOB, '--date', date)
+                self.assertEqual(r.returncode, 2); self.assertIn(f"--date: {date!r} is not a date in the form YYYY-MM-DD", r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+        self.assertEqual(len(self.rows()), 1); self.assertFalse(os.path.exists(os.path.join(self.repo, 'memory', 'content_log.json')))
+
+    def test_a_date_without_leading_zeros_is_written_as_yyyy_mm_dd(self):
+        r = self.run_script(JOB, '--date', '2026-1-5'); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('| 2026-01-05 | Gemini 4 is here (/temp-2) |', self.rows()[0])
+
     def test_a_music_that_is_not_a_file_name_is_a_message_not_a_traceback(self):
         r = self.run_script(dict(JOB, music=['a.mp3']))
         self.assertEqual(r.returncode, 1); self.assertIn('music must be the music file', r.stderr); self.assertNotIn('Traceback', r.stderr)
