@@ -366,6 +366,17 @@ Needs Python 3.9+, ffmpeg with libx264 and the `loudnorm` and `sidechaincompress
 > scripts). `REEL_HOME` moves the repo root that the defaults are built from. Media is never committed: put the raw video
 > and B-roll in `work/<reel>/` on each machine.
 
+### Running the tests
+```bash
+python3 -m unittest discover -s tests      # or: python3 -m pytest -q -rs
+```
+NumPy, OpenCV and Pillow must be installed: without OpenCV several test files fail while they are collected, they are not skipped.
+A test that needs anything else the machine does not have is skipped with its reason (`-v` with unittest, `-rs` with pytest
+print them): ffmpeg and ffprobe (the whole-run tests of the prep, package, audio-audit, batch-audit and remix tools), SciPy
+(the audio filters and the master's oversampling), librosa (the STFT sound effects), pyloudnorm (the loudness measurements),
+`regex` (the Kannada grapheme-cluster path) and Node with the `docx` package (the DM document). `./setup.sh` or
+`pip install -r requirements.txt` installs the Python ones. A skipped test is a check this machine did not make, not a pass.
+
 ### Render commands
 A hand-built reel renders at 60 fps from the template `examples/day4_android_studio/render_day4_60.py`, with the hook set by `HOOK=<name>` (a `/temp-N` reel takes `"hook"` from job.json and renders with `engine/template_render.py`, see above). Its frame numbers are 60 fps frames. Every
 effect keeps its 30-fps timing, while rings, neon streaks, swooshes, screen push-ins and grain get real in-between frames.
